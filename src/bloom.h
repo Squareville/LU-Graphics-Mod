@@ -6,7 +6,7 @@ namespace lu {
 struct Bloom;
 Bloom* create_bloom() noexcept;
 void destroy_bloom(Bloom*);
-void begin_bloom(Bloom*, IDirect3DDevice9*, const Msaa&, DWORD, const D3DRECT*, DWORD, float, DWORD);
+void begin_bloom(Bloom*, IDirect3DDevice9*, const Msaa&, DWORD, const D3DRECT*, DWORD, float, DWORD, bool);
 void before_clear(Bloom*, IDirect3DDevice9*, DWORD);
 void change_target(Bloom*, IDirect3DDevice9*, DWORD, IDirect3DSurface9*);
 void change_depth(Bloom*, IDirect3DDevice9*, IDirect3DSurface9*);

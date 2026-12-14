@@ -34,6 +34,41 @@ sampler2D NearHalo : register(s2);
 sampler2D MidHalo : register(s3);
 sampler2D FarHalo : register(s4);
 
+float4 MarkUnlit() : COLOR0
+{
+    return float4(0, 0, 0, 1);
+}
+
+// Use the same resolved brightness for the diagnostic and the actual bloom.
+float UnlitGate(float3 scene)
+{
+    return smoothstep(0.75, 1.0, max(scene.r, max(scene.g, scene.b)));
+}
+
+float4 CombineEmission(float2 uv : TEXCOORD0) : COLOR0
+{
+    float4 source = tex2D(InnerHalo, uv);
+    if (any(source.rgb > 0)) return source;
+    float3 scene = tex2D(Scene, uv).rgb;
+    return float4(scene * (source.a * UnlitGate(scene)), 0);
+}
+
+// Debug reads level zero before any filtering. Ignore stale data on empty frames.
+float4 HasDraws : register(c0);
+float4 DebugEmission(float2 uv : TEXCOORD0) : COLOR0
+{
+    float4 source = tex2D(InnerHalo, uv);
+    float3 scene = tex2D(Scene, uv).rgb;
+    if (HasDraws.x && any(source.rgb > 0)) return float4(0, 1, 0, 1);
+    if (HasDraws.x && source.a > 0) {
+        float gate = UnlitGate(scene);
+        float yellow = 0.5 + 0.5 * gate;
+        return gate > 0 ? float4(yellow, yellow, 0, 1) : float4(0, 0, 1, 1);
+    }
+    float gray = dot(scene, float3(0.299, 0.587, 0.114)) * 0.4;
+    return float4(gray.xxx, 1);
+}
+
 float4 ComposeAuthored(float2 uv : TEXCOORD0) : COLOR0
 {
     float3 stock = tex2D(Scene, uv).rgb;

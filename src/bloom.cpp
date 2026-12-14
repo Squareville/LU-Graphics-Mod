@@ -15,11 +15,14 @@ namespace {
 #include "ExtractTexture.h"
 #include "ExtractVertexTexture.h"
 #include "ComposeAuthored.h"
+#include "DebugEmission.h"
+#include "MarkUnlit.h"
+#include "CombineEmission.h"
 #include "Downsample.h"
 #include "Blur.h"
 #include "MsaaPublish.h"
 
-enum class EmissivePigment { brick, vertex, texture, vertex_texture };
+enum class EmissivePigment { brick, vertex, texture, vertex_texture, unlit };
 struct EmissiveMaterial {
     EmissivePigment pigment;
     bool super;
@@ -33,7 +36,7 @@ struct Workspace {
         DWORD quality = 0;
     } targets;
     std::array<Com<IDirect3DPixelShader9>, 4> extract;
-    Com<IDirect3DPixelShader9> decimate, blur, compose, publish;
+    Com<IDirect3DPixelShader9> decimate, blur, compose, publish, debug, unlit, combine;
     unsigned idle_frames = 0;
 };
 
@@ -117,6 +120,8 @@ HRESULT qualify_emissive_material(IDirect3DDevice9* device, EmissiveMaterial mat
 
     const auto geometry = qualify_stable_indexed_geometry(device);
     if (FAILED(geometry)) return geometry;
+    // The c3/c4 contract applies only to authored emission.
+    if (material.pigment == EmissivePigment::unlit) return S_OK;
     std::array<float, 4> emissive{}, fade{};
     if (FAILED(api->GetPixelShaderConstantF(device, 3, emissive.data(), 1)) ||
         FAILED(api->GetPixelShaderConstantF(device, 4, fade.data(), 1)) ||
@@ -142,8 +147,8 @@ HRESULT qualify_emissive_material(IDirect3DDevice9* device, EmissiveMaterial mat
 }
 
 HRESULT render(IDirect3DDevice9* device, IDirect3DSurface9* color, std::span<const IndexedReplay> draws,
-               std::span<const EmissiveMaterial> materials, Workspace& work) {
-    if (!color || draws.empty() || draws.size() != materials.size()) return E_INVALIDARG;
+               std::span<const EmissiveMaterial> materials, Workspace& work, bool debug) {
+    if (!color || (!debug && draws.empty()) || draws.size() != materials.size()) return E_INVALIDARG;
     auto* api = device->lpVtbl;
     D3DSURFACE_DESC desc{}, ds{};
     IDirect3DSurface9* bound = nullptr;
@@ -165,7 +170,13 @@ HRESULT render(IDirect3DDevice9* device, IDirect3DSurface9* color, std::span<con
         if (shader) return S_OK;
         return create_pixel_shader(device, reinterpret_cast<const DWORD*>(code), shader);
     };
+    bool has_unlit = false;
     for (const auto& material : materials) {
+        if (material.pigment == EmissivePigment::unlit) {
+            has_unlit = true;
+            if (FAILED(hr = ensure_shader(MarkUnlit,work.unlit))) return hr;
+            continue;
+        }
         const auto index = static_cast<size_t>(material.pigment);
         if (index >= entries.size()) return E_INVALIDARG;
         if (FAILED(hr = ensure_shader(entries[index],work.extract[index]))) return hr;
@@ -175,6 +186,8 @@ HRESULT render(IDirect3DDevice9* device, IDirect3DSurface9* color, std::span<con
         FAILED(hr = ensure_shader(ComposeAuthored,work.compose)) ||
         FAILED(hr = ensure_shader(MsaaPublish,work.publish)) ||
         FAILED(hr = prepare_targets(device,desc,work))) return hr;
+    if (has_unlit && !debug && FAILED(hr = ensure_shader(CombineEmission,work.combine))) return hr;
+    if (debug && FAILED(hr = ensure_shader(DebugEmission,work.debug))) return hr;
     auto& targets = work.targets;
     IDirect3DStateBlock9* block = nullptr;
     hr = api->CreateStateBlock(device, D3DSBT_ALL, &block);
@@ -184,16 +197,22 @@ HRESULT render(IDirect3DDevice9* device, IDirect3DSurface9* color, std::span<con
     D3DVIEWPORT9 view{};
     if (FAILED(hr = api->GetViewport(device, &view))) return hr;
     hr = api->StretchRect(device, color, nullptr, targets.scene.surface.get(), nullptr, D3DTEXF_NONE);
-    if (SUCCEEDED(hr)) hr = draw_depth_equal_replay(device, sampled ? targets.sampled_extract : targets.levels[0], draws,
+    if (SUCCEEDED(hr) && !draws.empty()) hr = draw_depth_equal_replay(device, sampled ? targets.sampled_extract : targets.levels[0], draws,
         [&](size_t i) {
             const auto material = materials[i];
-            const float scale[]{material.super ? 10.0f : 1.0f, 0, 0, 0};
+            if (material.pigment == EmissivePigment::unlit) {
+                // Tag coverage in the unused FP16 alpha channel. Leave authored RGB intact.
+                auto status = api->SetRenderState(device, D3DRS_COLORWRITEENABLE, D3DCOLORWRITEENABLE_ALPHA);
+                if (SUCCEEDED(status)) status = api->SetPixelShader(device, work.unlit.get());
+                return status;
+            }
+            const float scale[]{material.super ? 15.0f : 1.0f, 0, 0, 0};
             auto status = api->SetPixelShader(device, work.extract[static_cast<size_t>(material.pigment)].get());
             if (SUCCEEDED(status)) status = api->SetPixelShaderConstantF(device, 12, scale, 1);
             if (SUCCEEDED(status)) status = isolate_linear_table_fog(device);
             return status;
         });
-    if (SUCCEEDED(hr) && sampled)
+    if (SUCCEEDED(hr) && sampled && !draws.empty())
         hr = api->StretchRect(device,targets.sampled_extract.surface.get(),nullptr,targets.levels[0].surface.get(),nullptr,D3DTEXF_NONE);
     const auto pass = [&](TextureTarget& target, IDirect3DPixelShader9* shader, const TextureTarget& input, float x, float y) {
         if (SUCCEEDED(hr)) {
@@ -202,9 +221,15 @@ HRESULT render(IDirect3DDevice9* device, IDirect3DSurface9* color, std::span<con
         }
     };
     const auto pixel = [](UINT n) { return 1.0f / static_cast<float>(n); };
+    if (SUCCEEDED(hr) && !debug && has_unlit) {
+        // Reuse the full-resolution blur scratch texture for the combined FP16 input.
+        hr = draw_pixel_pass(device, targets.horizontal[0].surface.get(), desc.Width, desc.Height,
+            work.combine.get(), targets.scene.texture.get(), D3DTEXF_POINT, {}, targets.levels[0].texture.get());
+        if (SUCCEEDED(hr)) std::swap(targets.horizontal[0], targets.levels[0]);
+    }
     // Level zero holds the resolved emission. Blur each scale before reducing
     // it so narrow highlights contribute smoothly to the next wider halo.
-    for (size_t i = 0; i < targets.levels.size(); ++i) {
+    for (size_t i = 0; !debug && i < targets.levels.size(); ++i) {
         auto& level = targets.levels[i];
         if (i) {
             const auto& input = targets.levels[i - 1];
@@ -215,11 +240,16 @@ HRESULT render(IDirect3DDevice9* device, IDirect3DSurface9* color, std::span<con
     }
     IDirect3DTexture9* const wide[]{targets.levels[1].texture.get(), targets.levels[2].texture.get(),
                                   targets.levels[3].texture.get()};
-    if (SUCCEEDED(hr)) hr = draw_pixel_pass(device, targets.output.surface.get(), desc.Width, desc.Height,
+    if (SUCCEEDED(hr) && debug) {
+        const float active[]{draws.empty() ? 0.0f : 1.0f, 0, 0, 0};
+        hr = draw_pixel_pass(device, color, desc.Width, desc.Height, work.debug.get(),
+            targets.scene.texture.get(), D3DTEXF_POINT, active, targets.levels[0].texture.get());
+    }
+    if (SUCCEEDED(hr) && !debug) hr = draw_pixel_pass(device, targets.output.surface.get(), desc.Width, desc.Height,
         work.compose.get(), targets.scene.texture.get(), D3DTEXF_LINEAR, {}, targets.levels[0].texture.get(), false, wide);
 
     // Keep original samples untouched outside the halo. Do not write scene depth.
-    if (SUCCEEDED(hr)) hr = draw_pixel_pass(device, color, desc.Width, desc.Height,
+    if (SUCCEEDED(hr) && !debug) hr = draw_pixel_pass(device, color, desc.Width, desc.Height,
         work.publish.get(), targets.output.texture.get(), D3DTEXF_POINT, {}, targets.scene.texture.get());
     for (DWORD stage = 0; stage < 5; ++stage) {
         const auto status = api->SetTexture(device, stage, nullptr);
@@ -287,6 +317,79 @@ constexpr Pair catalog[]{
      {EmissivePigment::texture, true}},
 };
 
+// Stock basicshaders.fxo (bace46f66bfd49c24c6a7d010487e0b0102a67e73bdadd7e1e9a41096901d19f)
+// and legopplighting.fxo above. Basic_NoLighting_VertColor also matches GrayBubble_Ghost.
+constexpr Pair unlit_catalog[]{
+    // Technique_Basic_Material_NoLighting
+    {"59c4d353447e8f6122efebae6b0d3ecc1bfe6f5d40a0bfe6e5829df2ed86d08e",
+     "76311ecc4bcacd09667aecb467db91cc3d8d4eca1cd2b1ca36eba77e5728777f",
+     {EmissivePigment::unlit, false}},
+    // Technique_Basic_Material_NoLighting_NoTexture
+    {"915c3d376275ed9b255c2f5d87402ae9a6be067a1b1e2efabe9c673604a27f2a",
+     "76311ecc4bcacd09667aecb467db91cc3d8d4eca1cd2b1ca36eba77e5728777f",
+     {EmissivePigment::unlit, false}},
+    // Technique_Basic_NoLighting_VertColor_NoTexture
+    {"27802beefd87e9c490e2fd6a882b81ada99279ab77572e9c2048d3c17c890c9c",
+     "1944404d9b1d5fb43c3c8be79e644ceb7644c1ed22a16c007141e97cf7ac5350",
+     {EmissivePigment::unlit, false}},
+    // Technique_Basic_NoLighting
+    {"59c4d353447e8f6122efebae6b0d3ecc1bfe6f5d40a0bfe6e5829df2ed86d08e",
+     "ec6dc279294504ca389a209809034cacae12f14a03b47a20d202890df3d8e8ef",
+     {EmissivePigment::unlit, false}},
+    // Technique_Basic_NoLighting_AnimAlpha
+    {"030a2a6b38dbdee0493a35c371456adce0793c28d467ce52f9c9943da6ec4778",
+     "ec6dc279294504ca389a209809034cacae12f14a03b47a20d202890df3d8e8ef",
+     {EmissivePigment::unlit, false}},
+    // Technique_Basic_NoLighting_VertColor
+    {"59c4d353447e8f6122efebae6b0d3ecc1bfe6f5d40a0bfe6e5829df2ed86d08e",
+     "1944404d9b1d5fb43c3c8be79e644ceb7644c1ed22a16c007141e97cf7ac5350",
+     {EmissivePigment::unlit, false}},
+    // Technique_Basic_NoLighting_VertColor_UVScrolling_SimpleV
+    {"59c4d353447e8f6122efebae6b0d3ecc1bfe6f5d40a0bfe6e5829df2ed86d08e",
+     "ae8fe3a4181d9eaeb42281074f930d818be248af9d1555d1d7ff6ac01c321281",
+     {EmissivePigment::unlit, false}},
+    // Technique_Basic_NoLighting_VertColor_NoTexture_Skinned
+    {"27802beefd87e9c490e2fd6a882b81ada99279ab77572e9c2048d3c17c890c9c",
+     "5a979dce140ccc7f32725a0205247dcb5f76064db8b9f2d9e5cadaca67d9eb17",
+     {EmissivePigment::unlit, false}},
+    // Technique_Basic_NoLighting_Skinned
+    {"59c4d353447e8f6122efebae6b0d3ecc1bfe6f5d40a0bfe6e5829df2ed86d08e",
+     "0ce02726304c58bfd175ee0d374508295c89bded6e614a73c592b05285fe9621",
+     {EmissivePigment::unlit, false}},
+    // Technique_Basic_NoLighting_VertColor_Skinned
+    {"59c4d353447e8f6122efebae6b0d3ecc1bfe6f5d40a0bfe6e5829df2ed86d08e",
+     "5a979dce140ccc7f32725a0205247dcb5f76064db8b9f2d9e5cadaca67d9eb17",
+     {EmissivePigment::unlit, false}},
+    // Technique_Basic_NoLighting_VertColor_UVScrolling_SimpleV_Skinned
+    {"59c4d353447e8f6122efebae6b0d3ecc1bfe6f5d40a0bfe6e5829df2ed86d08e",
+     "2f7580b6927d73b1e75a13bd180e1f09fe9fcc5fafcfb41992af82f6edf3527a",
+     {EmissivePigment::unlit, false}},
+    // Technique_TwoLayersAdded_NoLighting_VertColor_UVScrolling
+    {"f21bea53292eeecbd1d3da2b2767ffd04d71ec116037b632e08e50885e2f277a",
+     "d418e104f0257bfd074c74da1c0f66a54a9bcdc528f8daec455fa3e3481a0692",
+     {EmissivePigment::unlit, false}},
+    // Technique_TwoLayersAdded_NoLighting_VertColor_UVScrolling_Skinned
+    {"f21bea53292eeecbd1d3da2b2767ffd04d71ec116037b632e08e50885e2f277a",
+     "1efa84f253ce487abb163d5206ba1615e95d26eb44d3bdff911359ec846ddc44",
+     {EmissivePigment::unlit, false}},
+    // Technique_TwoLayersBlended_NoLighting__VertColor_UVScrolling
+    {"050dfabc790b4aebc27e996d068f0a3fc66fa8e76dddd63ae3e332fd24655988",
+     "d418e104f0257bfd074c74da1c0f66a54a9bcdc528f8daec455fa3e3481a0692",
+     {EmissivePigment::unlit, false}},
+    // Technique_TwoLayersBlended_NoLighting__VertColor_UVScrolling_Skinned
+    {"050dfabc790b4aebc27e996d068f0a3fc66fa8e76dddd63ae3e332fd24655988",
+     "1efa84f253ce487abb163d5206ba1615e95d26eb44d3bdff911359ec846ddc44",
+     {EmissivePigment::unlit, false}},
+    // Technique_LEGOPPLightingTextured_NL
+    {"d8fe58dd0e07c4c9e64e9544e642193eb4a7d989012c880a0879370b9b8a6f3f",
+     "822f3a18126cb1d5c8b8eb2b79c4b98bde6a1d3e502fd97820ff39a581e17d63",
+     {EmissivePigment::unlit, false}},
+    // Technique_LEGOPPLightingVertColorSkinned_NL
+    {"95b601979f7ad64c0a8db4a697480c04a61dcde1a428b5e9825f07b7a4d6bcea",
+     "3db4ab7a0e32d67f1eef92400f1af80da18aa347d4feb5959c4216b800f44cb7",
+     {EmissivePigment::unlit, false}},
+};
+
 // Retain the shader while its pointer acts as a cache key. Reset frees the cache.
 template<class T> struct Programs {
     struct Entry { Com<T> shader; std::string hash; };
@@ -323,7 +426,7 @@ struct Bloom {
     std::vector<IndexedReplay> draws;
     std::vector<EmissiveMaterial> materials;
     std::string_view pixel;
-    bool used = false;
+    bool used = false, debug = false;
 };
 
 Bloom* create_bloom() noexcept {
@@ -349,7 +452,7 @@ void present_bloom(Bloom* b) {
 }
 
 void begin_bloom(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, DWORD count, const D3DRECT* rects,
-                 DWORD flags, float z, DWORD stencil) {
+                 DWORD flags, float z, DWORD stencil, bool debug) {
     if (!b || !(flags & (D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER))) return;
     cancel_bloom(b);
     constexpr auto all = D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL;
@@ -373,12 +476,13 @@ void begin_bloom(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, DWORD count, con
     IDirect3DSurface9* depth = nullptr;
     if (FAILED(api->GetDepthStencilSurface(d, &depth)) || !depth) return;
     b->depth.reset(depth);
+    b->debug = debug;
     b->scene = std::move(target);
 }
 
 // Submit the queued draws while the original depth and color pair is still bound.
 void before_clear(Bloom* b, IDirect3DDevice9* d, DWORD flags) {
-    if (b && !b->draws.empty() && (flags & D3DCLEAR_ZBUFFER) && !(flags & D3DCLEAR_TARGET)) {
+    if (b && (b->debug || !b->draws.empty()) && (flags & D3DCLEAR_ZBUFFER) && !(flags & D3DCLEAR_TARGET)) {
         finish_bloom(b, d);
     }
 }
@@ -404,10 +508,10 @@ void touch_surface(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, IDirect3DSurfa
 
 void finish_bloom(Bloom* b, IDirect3DDevice9* d) {
     if (!b || !b->scene) return;
-    if (!b->draws.empty()) {
+    if (b->debug || !b->draws.empty()) {
         b->used = true;
         try {
-            render(d, b->scene.get(), b->draws, b->materials, b->work);
+            render(d, b->scene.get(), b->draws, b->materials, b->work, b->debug);
         } catch (const std::bad_alloc&) {}
     }
     cancel_bloom(b);
@@ -435,7 +539,11 @@ void record_emitter(Bloom* b, IDirect3DDevice9* d, D3DPRIMITIVETYPE type, INT ba
     if (!b || !b->scene || b->pixel.empty() || !count ||
         (type != D3DPT_TRIANGLELIST && type != D3DPT_TRIANGLESTRIP)) return;
     std::string_view vertex;
-    for (const auto& pair : catalog) {
+    auto candidates = std::span<const Pair>(catalog);
+    if (std::any_of(std::begin(unlit_catalog), std::end(unlit_catalog),
+            [&](const Pair& pair) { return b->pixel == pair.ps; }))
+        candidates = unlit_catalog;
+    for (const auto& pair : candidates) {
         if (b->pixel != pair.ps) continue;
         if (vertex.empty()) {
             IDirect3DVertexShader9* vs = nullptr;

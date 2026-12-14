@@ -5,7 +5,7 @@
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 namespace {
-D3DMULTISAMPLE_TYPE ReadSamples(bool& bloom) {
+D3DMULTISAMPLE_TYPE ReadSamples(bool& bloom, bool& debug) {
     wchar_t path[MAX_PATH]{}, value[16]{};
     const auto size = GetModuleFileNameW(reinterpret_cast<HMODULE>(&__ImageBase), path, MAX_PATH);
     if (!size || size >= MAX_PATH) return D3DMULTISAMPLE_NONE;
@@ -14,6 +14,8 @@ D3DMULTISAMPLE_TYPE ReadSamples(bool& bloom) {
         return D3DMULTISAMPLE_NONE;
     GetPrivateProfileStringW(L"Bloom", L"Enabled", L"1", value, 16, path);
     bloom = !wcscmp(value, L"1");
+    GetPrivateProfileStringW(L"Bloom", L"Debug", L"0", value, 16, path);
+    debug = bloom && !wcscmp(value, L"1");
     GetPrivateProfileStringW(L"MSAA", L"Samples", L"4", value, 16, path);
     if (!wcscmp(value, L"4")) return D3DMULTISAMPLE_4_SAMPLES;
     if (!wcscmp(value, L"2")) return D3DMULTISAMPLE_2_SAMPLES;
@@ -35,7 +37,7 @@ struct FactoryProxy {
     IDirect3D9 iface;
     IDirect3D9* native;
     D3DMULTISAMPLE_TYPE samples;
-    bool bloom;
+    bool bloom, debug;
     std::atomic<ULONG> references{1};
 };
 
@@ -45,6 +47,8 @@ struct DeviceProxy {
     FactoryProxy* factory;
     lu::Msaa msaa{};
     bool available = true;
+    bool showEmission = factory->debug;
+    bool keyDown = false;
     lu::Bloom* bloom = nullptr;
     ~DeviceProxy() { lu::destroy_bloom(bloom); }
     std::atomic<ULONG> references{1};
@@ -126,6 +130,14 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* iface, const RECT* src, cons
                                   HWND window, const RGNDATA* dirty) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
+    if (proxy->factory->debug) {
+        DWORD pid = 0;
+        GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+        const bool down = pid == GetCurrentProcessId() && (GetAsyncKeyState(VK_F9) & 0x8000);
+        if (down && !proxy->keyDown && (GetAsyncKeyState(VK_CONTROL) & 0x8000))
+            proxy->showEmission = !proxy->showEmission;
+        proxy->keyDown = down;
+    }
     lu::present_bloom(proxy->bloom);
     proxy->msaa.finish(native);
     return native->lpVtbl->Present(native, src, dst, window, dirty);
@@ -154,7 +166,7 @@ HRESULT STDMETHODCALLTYPE Clear(IDirect3DDevice9* iface, DWORD count, const D3DR
             proxy->msaa.clear(native, proxy->factory->samples, count, rects, flags, color, z, stencil);
         if (proxy->factory->bloom) {
             if (!proxy->bloom) proxy->bloom = lu::create_bloom();
-            lu::begin_bloom(proxy->bloom, native, proxy->msaa, count, rects, flags, z, stencil);
+            lu::begin_bloom(proxy->bloom, native, proxy->msaa, count, rects, flags, z, stencil, proxy->showEmission);
         }
     }
     return status;
@@ -340,9 +352,9 @@ extern "C" IDirect3D9* WINAPI LuDirect3DCreate9(UINT sdk_version) {
     const auto create = module ? reinterpret_cast<decltype(&Direct3DCreate9)>(GetProcAddress(module, "Direct3DCreate9")) : nullptr;
     if (!create) return nullptr;
     auto* native = create(sdk_version);
-    static bool bloom = false;
-    static const auto samples = ReadSamples(bloom);
+    static bool bloom = false, debug = false;
+    static const auto samples = ReadSamples(bloom, debug);
     if (!native || (!bloom && samples == D3DMULTISAMPLE_NONE)) return native;
-    auto* proxy = new (std::nothrow) FactoryProxy{{&factory_table}, native, samples, bloom};
+    auto* proxy = new (std::nothrow) FactoryProxy{{&factory_table}, native, samples, bloom, debug};
     return proxy ? &proxy->iface : native;
 }

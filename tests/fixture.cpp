@@ -17,14 +17,19 @@ void require(bool value, const char* operation) {
 
 // Exercise the production hash policy with the original rigid brick shader pair.
 // CMake verifies the FXO digest. No game shader bytes are shipped with the mod.
-void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled) {
+void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool debug, const wchar_t* basic) {
     auto* api = d->lpVtbl;
     FILE* file = nullptr;
     require(!_wfopen_s(&file, path, L"rb"), "open world effect");
     DWORD vertex[331]{}, pixel[311]{};
     require(!fseek(file, 116888, SEEK_SET) && fread(vertex, sizeof vertex, 1, file) == 1 &&
             !fseek(file, 129656, SEEK_SET) && fread(pixel, sizeof pixel, 1, file) == 1, "read brick shaders");
+    DWORD superPixel[397]{};
+    require(!fseek(file, 99132, SEEK_SET) && fread(superPixel, sizeof superPixel, 1, file) == 1, "read super brick");
     fclose(file);
+    IDirect3DPixelShader9* superPS = nullptr;
+    check(api->CreatePixelShader(d, superPixel, &superPS), "super brick PS");
+    Com<IDirect3DPixelShader9> superRef(superPS);
     IDirect3DVertexShader9* vs = nullptr;
     IDirect3DPixelShader9* ps = nullptr;
     check(api->CreateVertexShader(d, vertex, &vs), "brick VS");
@@ -39,7 +44,7 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled) {
     Com<IDirect3DSurface9> bref(back);
     D3DSURFACE_DESC desc{};
     check(back->lpVtbl->GetDesc(back, &desc), "size");
-    const float quad[][8]{
+    float quad[][8]{
         {-.25f,-.25f,.5f,0,0,1,0,0}, {-.25f,.25f,.5f,0,0,1,0,1},
         {.25f,-.25f,.5f,0,0,1,1,0}, {.25f,.25f,.5f,0,0,1,1,1}
     };
@@ -56,6 +61,12 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled) {
         std::memcpy(bytes, data, sizeof data);
         check(buffer->lpVtbl->Unlock(buffer), "unlock");
     };
+    // D3D9 pixel centers are integers. Align edges between pixels so the
+    // strength comparison excludes the brightness gate on mixed MSAA edges.
+    for (auto& point : quad) {
+        point[0] -= 1.f / desc.Width;
+        point[1] += 1.f / desc.Height;
+    }
     upload(vb, quad);
     upload(ib, order);
     check(api->SetStreamSource(d, 0, vb, 0, sizeof quad[0]), "bind VB");
@@ -79,8 +90,42 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled) {
     IDirect3DSurface9* read = nullptr;
     check(api->CreateOffscreenPlainSurface(d, width, height, desc.Format, D3DPOOL_SYSTEMMEM, &read, nullptr), "readback");
     Com<IDirect3DSurface9> readRef(read);
-    for (int mode : {0, 1, 2, 4, 5, 6, 3}) {
-        check(api->SetPixelShaderConstantF(d, 3, mode ? white : off, 1), "intensity");
+    Com<IDirect3DVertexShader9> unlitVS;
+    Com<IDirect3DPixelShader9> unlitPS;
+    if (basic && *basic) {
+        // Stock Technique_Basic_Material_NoLighting_NoTexture passes VS c4.rgb through.
+        require(!_wfopen_s(&file, basic, L"rb"), "open basic effect");
+        DWORD basicVertex[205]{}, basicPixel[30]{};
+        require(!fseek(file, 70856, SEEK_SET) && fread(basicVertex, sizeof basicVertex, 1, file) == 1 &&
+                !fseek(file, 18700, SEEK_SET) && fread(basicPixel, sizeof basicPixel, 1, file) == 1, "read basic shaders");
+        fclose(file);
+        IDirect3DVertexShader9* uvs = nullptr;
+        IDirect3DPixelShader9* ups = nullptr;
+        check(api->CreateVertexShader(d, basicVertex, &uvs), "unlit VS");
+        unlitVS.reset(uvs);
+        check(api->CreatePixelShader(d, basicPixel, &ups), "unlit PS");
+        unlitPS.reset(ups);
+    }
+    DWORD fullHalo = 0, halfHalo = 0;
+    for (int mode : {0, 1, 2, 4, 5, 6, 10, 11, 7, 8, 9, 3}) {
+        const bool unlit = mode >= 7 && mode <= 9;
+        if (unlit) {
+            if (!unlitVS) continue;
+            check(api->SetVertexShader(d, unlitVS.get()), "bind unlit VS");
+            check(api->SetPixelShader(d, unlitPS.get()), "bind unlit PS");
+            const float tint[]{mode == 7 ? .5f : mode == 8 ? 1.f : .875f, 0, 0, 1};
+            check(api->SetVertexShaderConstantF(d, 4, tint, 1), "unlit red");
+            check(api->SetVertexShaderConstantF(d, 5, white, 1), "unlit alpha");
+        } else if (mode == 3) {
+            check(api->SetVertexShader(d, vs), "restore VS");
+            check(api->SetPixelShader(d, ps), "restore PS");
+            check(api->SetVertexShaderConstantF(d, 4, identity, 4), "restore world");
+        }
+        // A super brick at 1/15 should match the full authored source, and
+        // saturated unlit red should match the full-strength authored source.
+        if (mode == 11) check(api->SetPixelShader(d, superPS), "bind super brick");
+        const float intensity[]{mode == 10 ? .5f : mode == 11 ? 1.f/15 : mode ? 1.f : 0.f, 1, 1, 1};
+        check(api->SetPixelShaderConstantF(d, 3, intensity, 1), "intensity");
         IDirect3DSurface9* stock = nullptr;
         check(api->GetDepthStencilSurface(d, &stock), "retain stock depth");
         Com<IDirect3DSurface9> stockRef(stock);
@@ -136,7 +181,7 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled) {
         DWORD halo = row[width * 3 / 8 - 3] & 0xffffff;
         DWORD center = row[width / 2] & 0xffffff;
         DWORD farPixel = row[0] & 0xffffff;
-        if (enabled && mode == 1) {
+        if (enabled && !debug && mode == 1) {
             // Sample the dark background outside the glowing vertical edge.
             auto redAt = [&](UINT distance) { return (row[width * 3 / 8 - distance] >> 16) & 255; };
             require(redAt(1) > redAt(8) && redAt(8) > redAt(24) && redAt(24) > 0,
@@ -150,7 +195,28 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled) {
         check(read->lpVtbl->UnlockRect(read), "pixel unlock");
         std::printf("brick mode=%d center=%06lx halo=%06lx far=%06lx\n", mode, center, halo, farPixel);
         require(!farPixel && (mode != 1 || center), "brick coverage");
-        require((enabled && (mode == 1 || mode >= 3)) ? (halo >= 0x10000 && !(halo & 0xffff)) : !halo, "halo mismatch");
+        if (mode == 1) fullHalo = halo;
+        if (mode == 10) halfHalo = halo;
+        if (mode == 11) require(halo == fullHalo, "superemissive scale mismatch");
+        if (unlit) {
+            if (debug || !enabled || mode == 7) require(!halo, "unexpected unlit halo");
+            else if (mode == 8) {
+                require(halo > 0 && halo == fullHalo, "unlit full strength mismatch");
+            }
+            else require(halo > 0 && halo < halfHalo && !(halo & 0xffff), "unlit falloff or color mismatch");
+            if (debug) {
+                if (mode == 7) require(center == 0x0000ff, "dim unlit mask");
+                if (mode == 8) require(center == 0xffff00, "saturated unlit mask");
+                if (mode == 9) require((center >> 16) > 180 && (center >> 16) < 200 &&
+                    ((center >> 8) & 255) == (center >> 16) && !(center & 255), "unlit soft knee");
+            } else require(center && !(center & 0xffff), "unlit red changed");
+        } else if (debug) {
+            const bool gray = (center >> 16) == (center & 255) && ((center >> 8) & 255) == (center & 255);
+            require((mode == 0 || mode == 2) ? gray : center == 0x00ff00, "emission mask mismatch");
+            require(!halo, "blur leaked into mask");
+        } else {
+            require((enabled && (mode == 1 || mode >= 3)) ? (halo >= 0x10000 && !(halo & 0xffff)) : !halo, "halo mismatch");
+        }
         check(api->Present(d, nullptr, nullptr, nullptr, nullptr), "present brick");
     }
     check(original->lpVtbl->Apply(original), "restore fixture state");
@@ -313,7 +379,7 @@ void negative_controls(IDirect3DDevice9* device) {
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
-    require(argc == 3 || argc == 5, "usage: fixture adapter.dll samples");
+    require(argc == 3 || argc >= 6, "usage: fixture adapter.dll samples");
     const auto module = LoadLibraryW(argv[1]);
     require(module != nullptr, "adapter load failed");
     const auto create = reinterpret_cast<IDirect3D9* (WINAPI*)(UINT)>(GetProcAddress(module, "Direct3DCreate9"));
@@ -333,6 +399,7 @@ int wmain(int argc, wchar_t** argv) {
         D3DCREATE_HARDWARE_VERTEXPROCESSING, &p, &device), "CreateDevice");
     const Com<IDirect3DDevice9> device_ref(device);
     const auto samples = static_cast<unsigned>(_wtoi(argv[2]));
+    const bool debug = argc >= 6 && _wtoi(argv[5]) != 0;
     for (unsigned generation = 0; generation < 3; ++generation) {
         if (generation) {
             if (generation == 1) {
@@ -346,10 +413,11 @@ int wmain(int argc, wchar_t** argv) {
             p.BackBufferHeight = generation == 1 ? 512 : 360;
             check(device->lpVtbl->Reset(device, &p), "Reset");
         }
-        if (argc == 5) test_bloom(device, argv[3], _wtoi(argv[4]) != 0);
+        if (argc >= 6) test_bloom(device, argv[3], _wtoi(argv[4]) != 0, debug, argc == 7 ? argv[6] : nullptr);
+        if (debug) continue;
         for (unsigned i = 0; i < 5; ++i) frame(device, samples, generation, i);
     }
-    if (samples) negative_controls(device);
+    if (samples && !debug) negative_controls(device);
     DestroyWindow(window);
     return 0;
 }
