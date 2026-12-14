@@ -27,8 +27,8 @@ struct EmissiveMaterial {
 
 struct Workspace {
     struct Targets {
-        TextureTarget scene, radiance, output, sampled_extract;
-        std::array<TextureTarget, 3> levels, horizontal;
+        TextureTarget scene, output, sampled_extract;
+        std::array<TextureTarget, 4> levels, horizontal;
         D3DMULTISAMPLE_TYPE samples = D3DMULTISAMPLE_NONE;
         DWORD quality = 0;
     } targets;
@@ -83,7 +83,6 @@ HRESULT prepare_targets(IDirect3DDevice9* device, const D3DSURFACE_DESC& desc, W
     next.quality = desc.MultiSampleQuality;
     auto hr = create_texture_target(device,desc.Width,desc.Height,next.scene);
     if (SUCCEEDED(hr)) hr = create_texture_target(device,desc.Width,desc.Height,next.output);
-    if (SUCCEEDED(hr)) hr = create_texture_target(device,desc.Width,desc.Height,next.radiance,float_format);
     if (SUCCEEDED(hr) && next.samples != D3DMULTISAMPLE_NONE) {
         IDirect3DSurface9* surface = nullptr;
         hr = device->lpVtbl->CreateRenderTarget(device,desc.Width,desc.Height,float_format,next.samples,
@@ -91,7 +90,7 @@ HRESULT prepare_targets(IDirect3DDevice9* device, const D3DSURFACE_DESC& desc, W
         next.sampled_extract = {{},Com<IDirect3DSurface9>(surface),desc.Width,desc.Height};
     }
     for (size_t i = 0; SUCCEEDED(hr) && i < next.levels.size(); ++i) {
-        const auto divisor = static_cast<UINT>(2u << i);
+        const auto divisor = static_cast<UINT>(1u << i);
         const auto w = (desc.Width + divisor - 1) / divisor;
         const auto h = (desc.Height + divisor - 1) / divisor;
         hr = create_texture_target(device,w,h,next.levels[i],float_format);
@@ -185,7 +184,7 @@ HRESULT render(IDirect3DDevice9* device, IDirect3DSurface9* color, std::span<con
     D3DVIEWPORT9 view{};
     if (FAILED(hr = api->GetViewport(device, &view))) return hr;
     hr = api->StretchRect(device, color, nullptr, targets.scene.surface.get(), nullptr, D3DTEXF_NONE);
-    if (SUCCEEDED(hr)) hr = draw_depth_equal_replay(device, sampled ? targets.sampled_extract : targets.radiance, draws,
+    if (SUCCEEDED(hr)) hr = draw_depth_equal_replay(device, sampled ? targets.sampled_extract : targets.levels[0], draws,
         [&](size_t i) {
             const auto material = materials[i];
             const float scale[]{material.super ? 10.0f : 1.0f, 0, 0, 0};
@@ -195,7 +194,7 @@ HRESULT render(IDirect3DDevice9* device, IDirect3DSurface9* color, std::span<con
             return status;
         });
     if (SUCCEEDED(hr) && sampled)
-        hr = api->StretchRect(device,targets.sampled_extract.surface.get(),nullptr,targets.radiance.surface.get(),nullptr,D3DTEXF_NONE);
+        hr = api->StretchRect(device,targets.sampled_extract.surface.get(),nullptr,targets.levels[0].surface.get(),nullptr,D3DTEXF_NONE);
     const auto pass = [&](TextureTarget& target, IDirect3DPixelShader9* shader, const TextureTarget& input, float x, float y) {
         if (SUCCEEDED(hr)) {
             const float step[]{x, y, 0, 0};
@@ -203,23 +202,26 @@ HRESULT render(IDirect3DDevice9* device, IDirect3DSurface9* color, std::span<con
         }
     };
     const auto pixel = [](UINT n) { return 1.0f / static_cast<float>(n); };
-    for (size_t i = 0; i < targets.levels.size(); ++i) {
-        const auto& input = i ? targets.levels[i - 1] : targets.radiance;
-        pass(targets.levels[i], work.decimate.get(), input, pixel(input.width), pixel(input.height));
-    }
+    // Level zero holds the resolved emission. Blur each scale before reducing
+    // it so narrow highlights contribute smoothly to the next wider halo.
     for (size_t i = 0; i < targets.levels.size(); ++i) {
         auto& level = targets.levels[i];
+        if (i) {
+            const auto& input = targets.levels[i - 1];
+            pass(level, work.decimate.get(), input, pixel(input.width), pixel(input.height));
+        }
         pass(targets.horizontal[i], work.blur.get(), level, pixel(level.width), 0);
         pass(level, work.blur.get(), targets.horizontal[i], 0, pixel(level.height));
     }
-    IDirect3DTexture9* const wide[]{targets.levels[1].texture.get(), targets.levels[2].texture.get()};
+    IDirect3DTexture9* const wide[]{targets.levels[1].texture.get(), targets.levels[2].texture.get(),
+                                  targets.levels[3].texture.get()};
     if (SUCCEEDED(hr)) hr = draw_pixel_pass(device, targets.output.surface.get(), desc.Width, desc.Height,
         work.compose.get(), targets.scene.texture.get(), D3DTEXF_LINEAR, {}, targets.levels[0].texture.get(), false, wide);
 
     // Keep original samples untouched outside the halo. Do not write scene depth.
     if (SUCCEEDED(hr)) hr = draw_pixel_pass(device, color, desc.Width, desc.Height,
         work.publish.get(), targets.output.texture.get(), D3DTEXF_POINT, {}, targets.scene.texture.get());
-    for (DWORD stage = 0; stage < 4; ++stage) {
+    for (DWORD stage = 0; stage < 5; ++stage) {
         const auto status = api->SetTexture(device, stage, nullptr);
         if (SUCCEEDED(hr) && FAILED(status)) hr = status;
     }
@@ -318,7 +320,6 @@ struct Bloom {
     Programs<IDirect3DVertexShader9> vertices;
     Workspace work;
     Com<IDirect3DSurface9> scene, depth;
-    bool substituted = false;
     std::vector<IndexedReplay> draws;
     std::vector<EmissiveMaterial> materials;
     std::string_view pixel;
@@ -372,21 +373,33 @@ void begin_bloom(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, DWORD count, con
     IDirect3DSurface9* depth = nullptr;
     if (FAILED(api->GetDepthStencilSurface(d, &depth)) || !depth) return;
     b->depth.reset(depth);
-    b->substituted = rt == aa.color.get();
     b->scene = std::move(target);
 }
 
-void change_target(Bloom* b, DWORD slot, IDirect3DSurface9* surface) {
-    if (b && b->scene && (slot ? surface != nullptr : surface != b->scene.get())) cancel_bloom(b);
+// Submit the queued draws while the original depth and color pair is still bound.
+void before_clear(Bloom* b, IDirect3DDevice9* d, DWORD flags) {
+    if (b && !b->draws.empty() && (flags & D3DCLEAR_ZBUFFER) && !(flags & D3DCLEAR_TARGET)) {
+        finish_bloom(b, d);
+    }
 }
 
-void change_depth(Bloom* b, IDirect3DSurface9* surface) {
-    if (b && b->scene && surface != b->depth.get()) cancel_bloom(b);
+void change_target(Bloom* b, IDirect3DDevice9* d, DWORD slot, IDirect3DSurface9* surface) {
+    if (b && b->scene && (slot ? surface != nullptr : surface != b->scene.get())) {
+        finish_bloom(b, d);
+    }
 }
 
-void touch_surface(Bloom* b, IDirect3DSurface9* surface) {
-    if (b && b->scene && (b->substituted || surface == b->scene.get() || surface == b->depth.get()))
-        cancel_bloom(b);
+void change_depth(Bloom* b, IDirect3DDevice9* d, IDirect3DSurface9* surface) {
+    if (b && b->scene && surface != b->depth.get()) {
+        finish_bloom(b, d);
+    }
+}
+
+void touch_surface(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, IDirect3DSurface9* surface) {
+    if (b && b->scene && surface && (surface == aa.stock_color.get() ||
+        surface == b->scene.get() || surface == b->depth.get())) {
+        finish_bloom(b, d);
+    }
 }
 
 void finish_bloom(Bloom* b, IDirect3DDevice9* d) {

@@ -1,5 +1,6 @@
 #include "msaa.h"
 #include <cstdio>
+#include <initializer_list>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -78,8 +79,11 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled) {
     IDirect3DSurface9* read = nullptr;
     check(api->CreateOffscreenPlainSurface(d, width, height, desc.Format, D3DPOOL_SYSTEMMEM, &read, nullptr), "readback");
     Com<IDirect3DSurface9> readRef(read);
-    for (int mode = 0; mode < 4; ++mode) {
+    for (int mode : {0, 1, 2, 4, 5, 6, 3}) {
         check(api->SetPixelShaderConstantF(d, 3, mode ? white : off, 1), "intensity");
+        IDirect3DSurface9* stock = nullptr;
+        check(api->GetDepthStencilSurface(d, &stock), "retain stock depth");
+        Com<IDirect3DSurface9> stockRef(stock);
         check(api->Clear(d, 0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0, 1, 0), "clear");
         check(api->BeginScene(d), "begin brick");
         check(api->DrawIndexedPrimitive(d, D3DPT_TRIANGLELIST, 0, 0, 4, 0, 2), "draw brick");
@@ -99,6 +103,15 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled) {
             check(api->DrawIndexedPrimitive(d, D3DPT_TRIANGLELIST, 0, 0, 4, 0, 2), "occluder");
             check(api->SetVertexShaderConstantF(d, 0, identity, 4), "restore projection");
         }
+        if (mode == 4) {
+            check(api->Clear(d, 0, nullptr, D3DCLEAR_ZBUFFER, 0, 1, 0), "depth clear before overlay");
+        }
+        if (mode == 5) {
+            check(api->SetDepthStencilSurface(d, nullptr), "depth handoff");
+        }
+        if (mode == 6) {
+            check(api->SetRenderTarget(d, 0, back), "scene handoff");
+        }
         if (mode == 3) {
             // Cover the right halo with an opaque green overlay. The left must still glow.
             const float x = width * .625f, y = height * .5f;
@@ -115,6 +128,7 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled) {
             check(api->DrawPrimitiveUP(d, D3DPT_TRIANGLELIST, 1, ui, sizeof ui[0]), "overlay");
         }
         check(api->EndScene(d), "end brick");
+        check(api->SetDepthStencilSurface(d, stock), "restore stock depth");
         check(api->GetRenderTargetData(d, back, read), "read brick");
         D3DLOCKED_RECT lock{};
         check(read->lpVtbl->LockRect(read, &lock, nullptr, D3DLOCK_READONLY), "pixel lock");
@@ -122,11 +136,21 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled) {
         DWORD halo = row[width * 3 / 8 - 3] & 0xffffff;
         DWORD center = row[width / 2] & 0xffffff;
         DWORD farPixel = row[0] & 0xffffff;
+        if (enabled && mode == 1) {
+            // Sample the dark background outside the glowing vertical edge.
+            auto redAt = [&](UINT distance) { return (row[width * 3 / 8 - distance] >> 16) & 255; };
+            require(redAt(1) > redAt(8) && redAt(8) > redAt(24) && redAt(24) > 0,
+                    "expected a soft inner glow and faint outer halo");
+            for (UINT x = 2; x <= 64; ++x)
+                require(redAt(x) <= redAt(x-1) && redAt(x-1) - redAt(x) <= 3, "uneven halo falloff");
+            std::printf("edge red at 1, 8, 24, 64 pixels: %lu %lu %lu %lu\n",
+                        redAt(1), redAt(8), redAt(24), redAt(64));
+        }
         if (mode == 3) require((row[width * 5 / 8 + 3] & 0xffffff) == 0x00ff00, "overlay changed");
         check(read->lpVtbl->UnlockRect(read), "pixel unlock");
         std::printf("brick mode=%d center=%06lx halo=%06lx far=%06lx\n", mode, center, halo, farPixel);
         require(!farPixel && (mode != 1 || center), "brick coverage");
-        require((enabled && (mode == 1 || mode == 3)) ? (halo >= 0x10000 && !(halo & 0xffff)) : !halo, "halo mismatch");
+        require((enabled && (mode == 1 || mode >= 3)) ? (halo >= 0x10000 && !(halo & 0xffff)) : !halo, "halo mismatch");
         check(api->Present(d, nullptr, nullptr, nullptr, nullptr), "present brick");
     }
     check(original->lpVtbl->Apply(original), "restore fixture state");

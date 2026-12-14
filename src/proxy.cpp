@@ -147,6 +147,7 @@ HRESULT STDMETHODCALLTYPE Clear(IDirect3DDevice9* iface, DWORD count, const D3DR
                                D3DCOLOR color, float z, DWORD stencil) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
+    if (proxy->bloom) lu::before_clear(proxy->bloom, native, flags);
     const auto status = native->lpVtbl->Clear(native, count, rects, flags, color, z, stencil);
     if (SUCCEEDED(status) && proxy->available) {
         if (proxy->factory->samples != D3DMULTISAMPLE_NONE)
@@ -172,7 +173,7 @@ HRESULT STDMETHODCALLTYPE SetRenderTarget(IDirect3DDevice9* iface, DWORD slot, I
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
     auto& aa = proxy->msaa;
-    if (proxy->bloom) lu::change_target(proxy->bloom, slot, surface);
+    if (proxy->bloom) lu::change_target(proxy->bloom, native, slot, surface);
     if (aa.color && (slot || surface != aa.color.get())) aa.finish(native);
     return native->lpVtbl->SetRenderTarget(native, slot, surface);
 }
@@ -181,7 +182,7 @@ HRESULT STDMETHODCALLTYPE SetDepthStencilSurface(IDirect3DDevice9* iface, IDirec
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
     auto& aa = proxy->msaa;
-    if (proxy->bloom) lu::change_depth(proxy->bloom, surface);
+    if (proxy->bloom) lu::change_depth(proxy->bloom, native, surface);
     if (aa.color && surface != aa.depth.get()) aa.finish(native);
     return native->lpVtbl->SetDepthStencilSurface(native, surface);
 }
@@ -190,26 +191,26 @@ HRESULT STDMETHODCALLTYPE StretchRect(IDirect3DDevice9* iface, IDirect3DSurface9
                                      IDirect3DSurface9* dst, const RECT* dst_rect, D3DTEXTUREFILTERTYPE filter) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
+    if (proxy->bloom) lu::touch_surface(proxy->bloom, native, proxy->msaa, src);
     proxy->msaa.surface_access(native, src);
-    if (proxy->bloom && !proxy->msaa.color) lu::touch_surface(proxy->bloom, src);
+    if (proxy->bloom) lu::touch_surface(proxy->bloom, native, proxy->msaa, dst);
     proxy->msaa.surface_access(native, dst);
-    if (proxy->bloom && !proxy->msaa.color) lu::touch_surface(proxy->bloom, dst);
     const auto status = native->lpVtbl->StretchRect(native, src, src_rect, dst, dst_rect, filter);
     return status;
 }
 
 HRESULT STDMETHODCALLTYPE GetRenderTargetData(IDirect3DDevice9* iface, IDirect3DSurface9* src, IDirect3DSurface9* dst) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
+    if (proxy->bloom) lu::touch_surface(proxy->bloom, proxy->native, proxy->msaa, src);
     proxy->msaa.surface_access(proxy->native, src);
-    if (proxy->bloom && !proxy->msaa.color) lu::touch_surface(proxy->bloom, src);
     return proxy->native->lpVtbl->GetRenderTargetData(proxy->native, src, dst);
 }
 
 HRESULT STDMETHODCALLTYPE ColorFill(IDirect3DDevice9* iface, IDirect3DSurface9* surface, const RECT* rect, D3DCOLOR color) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
+    if (proxy->bloom) lu::touch_surface(proxy->bloom, native, proxy->msaa, surface);
     proxy->msaa.surface_access(native, surface);
-    if (proxy->bloom && !proxy->msaa.color) lu::touch_surface(proxy->bloom, surface);
     const auto status = native->lpVtbl->ColorFill(native,surface,rect,color);
     return status;
 }
@@ -218,10 +219,10 @@ HRESULT STDMETHODCALLTYPE UpdateSurface(IDirect3DDevice9* iface, IDirect3DSurfac
                                         IDirect3DSurface9* dst, const POINT* point) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
+    if (proxy->bloom) lu::touch_surface(proxy->bloom, native, proxy->msaa, src);
     proxy->msaa.surface_access(native, src);
-    if (proxy->bloom && !proxy->msaa.color) lu::touch_surface(proxy->bloom, src);
+    if (proxy->bloom) lu::touch_surface(proxy->bloom, native, proxy->msaa, dst);
     proxy->msaa.surface_access(native, dst);
-    if (proxy->bloom && !proxy->msaa.color) lu::touch_surface(proxy->bloom, dst);
     const auto status = native->lpVtbl->UpdateSurface(native,src,rect,dst,point);
     return status;
 }

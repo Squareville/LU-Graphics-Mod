@@ -17,8 +17,9 @@ Opaque, stable indexed geometry can contribute brick, vertex, texture and tinted
 texture colors. Blended, cutout, fading and streaming draws are skipped.
 
 The renderer replays eligible draws against scene depth, resolves the FP16
-emission buffer, blurs three scales and composites changed pixels before UI
-or at scene end. It supports native, 2x and 4x samples. An interrupted scene,
+emission buffer and applies a separable Gaussian blur at full, half, quarter
+and eighth resolution. It combines the four scales before UI, depth clears,
+target changes or scene end while the original depth buffer is still available. It supports native, 2x and 4x samples. An interrupted scene,
 unsupported target or overflow of the preview's 256-draw budget skips bloom.
 The renderer allocates bloom targets on demand and releases them after 120 idle
 frames or a device reset. The SDK compiles the shaders into the DLL at build time.
@@ -55,6 +56,10 @@ resolves before UI rendering. The implementation and fixture derive from
 
 On 2026-12-14 the project owner said, “Yes let's do bloom next.” Bloom is
 independent of MSAA and ships disabled for gameplay testing.
+
+On 2026-12-14 the project owner requested bloom that is “high quality, soft,
+and relatively subtle” and said “I would stick with conventional bloom techniques.”
+The only bloom setting is `Enabled`.
 
 ## Distribution
 

@@ -29,15 +29,18 @@ float4 ExtractVertexTexture(float2 uv : TEXCOORD0, float4 pigment : TEXCOORD4) :
 }
 
 sampler2D Scene : register(s0);
-sampler2D NearHalo : register(s1);
-sampler2D MidHalo : register(s2);
-sampler2D FarHalo : register(s3);
+sampler2D InnerHalo : register(s1);
+sampler2D NearHalo : register(s2);
+sampler2D MidHalo : register(s3);
+sampler2D FarHalo : register(s4);
 
 float4 ComposeAuthored(float2 uv : TEXCOORD0) : COLOR0
 {
     float3 stock = tex2D(Scene, uv).rgb;
-    float3 halo = 0.11 * tex2D(NearHalo, uv).rgb + 0.065 * tex2D(MidHalo, uv).rgb
-                + 0.038 * tex2D(FarHalo, uv).rgb;
+    float3 halo = 0.045 * tex2D(InnerHalo, uv).rgb
+                + 0.040 * tex2D(NearHalo, uv).rgb
+                + 0.035 * tex2D(MidHalo, uv).rgb
+                + 0.020 * tex2D(FarHalo, uv).rgb;
     // Compress the halo into the remaining headroom without scaling the stock image.
     float room = saturate(1 - max(stock.r, max(stock.g, stock.b)));
     halo *= room / max(room + max(halo.r, max(halo.g, halo.b)), 1e-6);
