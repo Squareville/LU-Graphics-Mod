@@ -1,0 +1,445 @@
+#include "bloom.h"
+#include "passes.h"
+#include <algorithm>
+#include <bcrypt.h>
+#include <cmath>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
+
+namespace lu {
+namespace {
+#include "ExtractBrick.h"
+#include "ExtractVertex.h"
+#include "ExtractTexture.h"
+#include "ExtractVertexTexture.h"
+#include "ComposeAuthored.h"
+#include "Downsample.h"
+#include "Blur.h"
+#include "MsaaPublish.h"
+
+enum class EmissivePigment { brick, vertex, texture, vertex_texture };
+struct EmissiveMaterial {
+    EmissivePigment pigment;
+    bool super;
+};
+
+struct Workspace {
+    struct Targets {
+        TextureTarget scene, radiance, output, sampled_extract;
+        std::array<TextureTarget, 3> levels, horizontal;
+        D3DMULTISAMPLE_TYPE samples = D3DMULTISAMPLE_NONE;
+        DWORD quality = 0;
+    } targets;
+    std::array<Com<IDirect3DPixelShader9>, 4> extract;
+    Com<IDirect3DPixelShader9> decimate, blur, compose, publish;
+    unsigned idle_frames = 0;
+};
+
+constexpr auto float_format = D3DFMT_A16B16G16R16F;
+
+HRESULT check_formats(IDirect3DDevice9* device, const D3DSURFACE_DESC& depth) {
+    auto* api = device->lpVtbl;
+    D3DCAPS9 caps{};
+    D3DDEVICE_CREATION_PARAMETERS params{};
+    D3DDISPLAYMODE mode{};
+    IDirect3D9* d3d = nullptr;
+    if (FAILED(api->GetDeviceCaps(device, &caps)) || caps.PixelShaderVersion < D3DPS_VERSION(3, 0) ||
+        FAILED(api->GetCreationParameters(device, &params)) || FAILED(api->GetDisplayMode(device, 0, &mode)) ||
+        FAILED(api->GetDirect3D(device, &d3d)) || !d3d) return D3DERR_NOTAVAILABLE;
+    const Com<IDirect3D9> factory(d3d);
+    for (DWORD slot = 1; slot < caps.NumSimultaneousRTs; ++slot) {
+        IDirect3DSurface9* extra = nullptr;
+        api->GetRenderTarget(device, slot, &extra);
+        const Com<IDirect3DSurface9> retained(extra);
+        if (extra) return D3DERR_NOTAVAILABLE;
+    }
+    const auto format = d3d->lpVtbl->CheckDeviceFormat(d3d, params.AdapterOrdinal, params.DeviceType, mode.Format,
+        D3DUSAGE_RENDERTARGET | D3DUSAGE_QUERY_FILTER, D3DRTYPE_TEXTURE, float_format);
+    if (FAILED(format)) return format;
+    auto hr = d3d->lpVtbl->CheckDepthStencilMatch(d3d, params.AdapterOrdinal, params.DeviceType, mode.Format,
+        float_format, depth.Format);
+    if (FAILED(hr) || depth.MultiSampleType == D3DMULTISAMPLE_NONE) return hr;
+    IDirect3DSwapChain9* raw_chain = nullptr;
+    hr = api->GetSwapChain(device,0,&raw_chain);
+    const Com<IDirect3DSwapChain9> chain(raw_chain);
+    D3DPRESENT_PARAMETERS presentation{};
+    if (FAILED(hr) || !chain || FAILED(raw_chain->lpVtbl->GetPresentParameters(raw_chain,&presentation)))
+        return D3DERR_NOTAVAILABLE;
+    DWORD levels = 0;
+    hr = d3d->lpVtbl->CheckDeviceMultiSampleType(d3d,params.AdapterOrdinal,params.DeviceType,float_format,
+        presentation.Windowed,depth.MultiSampleType,&levels);
+    return SUCCEEDED(hr) && levels <= depth.MultiSampleQuality ? D3DERR_NOTAVAILABLE : hr;
+}
+
+HRESULT prepare_targets(IDirect3DDevice9* device, const D3DSURFACE_DESC& desc, Workspace& workspace) {
+    const auto& previous = workspace.targets;
+    if (previous.scene.texture && previous.scene.width == desc.Width && previous.scene.height == desc.Height &&
+        previous.samples == desc.MultiSampleType && previous.quality == desc.MultiSampleQuality) return S_OK;
+    workspace.targets = {};
+    Workspace::Targets next;
+    next.samples = desc.MultiSampleType;
+    next.quality = desc.MultiSampleQuality;
+    auto hr = create_texture_target(device,desc.Width,desc.Height,next.scene);
+    if (SUCCEEDED(hr)) hr = create_texture_target(device,desc.Width,desc.Height,next.output);
+    if (SUCCEEDED(hr)) hr = create_texture_target(device,desc.Width,desc.Height,next.radiance,float_format);
+    if (SUCCEEDED(hr) && next.samples != D3DMULTISAMPLE_NONE) {
+        IDirect3DSurface9* surface = nullptr;
+        hr = device->lpVtbl->CreateRenderTarget(device,desc.Width,desc.Height,float_format,next.samples,
+            next.quality,FALSE,&surface,nullptr);
+        next.sampled_extract = {{},Com<IDirect3DSurface9>(surface),desc.Width,desc.Height};
+    }
+    for (size_t i = 0; SUCCEEDED(hr) && i < next.levels.size(); ++i) {
+        const auto divisor = static_cast<UINT>(2u << i);
+        const auto w = (desc.Width + divisor - 1) / divisor;
+        const auto h = (desc.Height + divisor - 1) / divisor;
+        hr = create_texture_target(device,w,h,next.levels[i],float_format);
+        if (SUCCEEDED(hr)) hr = create_texture_target(device,w,h,next.horizontal[i],float_format);
+    }
+    if (SUCCEEDED(hr)) workspace.targets = std::move(next);
+    return hr;
+}
+
+HRESULT qualify_emissive_material(IDirect3DDevice9* device, EmissiveMaterial material) {
+    auto* api = device->lpVtbl;
+    constexpr std::pair<D3DRENDERSTATETYPE, DWORD> states[]{
+        {D3DRS_ALPHATESTENABLE, FALSE}, {D3DRS_STENCILENABLE, FALSE}, {D3DRS_ALPHABLENDENABLE, FALSE},
+        {D3DRS_ZENABLE, D3DZB_TRUE}, {D3DRS_ZWRITEENABLE, TRUE},
+    };
+    for (const auto [state, expected] : states) {
+        DWORD value = MAXDWORD;
+        if (FAILED(api->GetRenderState(device, state, &value)) || value != expected) return D3DERR_NOTAVAILABLE;
+    }
+    constexpr DWORD rgb = D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE;
+    DWORD writable = 0;
+    if (FAILED(api->GetRenderState(device, D3DRS_COLORWRITEENABLE, &writable)) || (writable & rgb) != rgb)
+        return D3DERR_NOTAVAILABLE;
+
+    const auto geometry = qualify_stable_indexed_geometry(device);
+    if (FAILED(geometry)) return geometry;
+    std::array<float, 4> emissive{}, fade{};
+    if (FAILED(api->GetPixelShaderConstantF(device, 3, emissive.data(), 1)) ||
+        FAILED(api->GetPixelShaderConstantF(device, 4, fade.data(), 1)) ||
+        !std::isfinite(emissive[0]) || emissive[0] <= 0 || emissive[0] > 1 || fade[0] != 1.0f)
+        return D3DERR_NOTAVAILABLE;
+    if (material.pigment == EmissivePigment::brick) {
+        std::array<float, 4> pigment{};
+        if (FAILED(api->GetPixelShaderConstantF(device, 8, pigment.data(), 1)) ||
+            !std::all_of(pigment.begin(), pigment.begin() + 3, [](float c) { return std::isfinite(c) && c >= 0 && c <= 1; }))
+            return D3DERR_NOTAVAILABLE;
+    }
+    if (material.pigment == EmissivePigment::texture || material.pigment == EmissivePigment::vertex_texture) {
+        IDirect3DBaseTexture9* bound = nullptr;
+        const auto hr = api->GetTexture(device, 1, &bound);
+        const Com<IDirect3DBaseTexture9> retained(bound);
+        if (FAILED(hr) || !bound || bound->lpVtbl->GetType(bound) != D3DRTYPE_TEXTURE) return D3DERR_NOTAVAILABLE;
+        auto* texture = reinterpret_cast<IDirect3DTexture9*>(bound);
+        D3DSURFACE_DESC desc{};
+        if (FAILED(texture->lpVtbl->GetLevelDesc(texture, 0, &desc)) ||
+            (desc.Usage & (D3DUSAGE_DYNAMIC | D3DUSAGE_RENDERTARGET))) return D3DERR_NOTAVAILABLE;
+    }
+    return S_OK;
+}
+
+HRESULT render(IDirect3DDevice9* device, IDirect3DSurface9* color, std::span<const IndexedReplay> draws,
+               std::span<const EmissiveMaterial> materials, Workspace& work) {
+    if (!color || draws.empty() || draws.size() != materials.size()) return E_INVALIDARG;
+    auto* api = device->lpVtbl;
+    D3DSURFACE_DESC desc{}, ds{};
+    IDirect3DSurface9* bound = nullptr;
+    const auto query = api->GetDepthStencilSurface(device, &bound);
+    const Com<IDirect3DSurface9> depth(bound);
+    if (FAILED(query) || !bound || FAILED(color->lpVtbl->GetDesc(color, &desc)) ||
+        FAILED(bound->lpVtbl->GetDesc(bound, &ds)) || desc.Format != D3DFMT_X8R8G8B8 || ds.Format != D3DFMT_D24S8 ||
+        ds.MultiSampleType != desc.MultiSampleType || ds.MultiSampleQuality != desc.MultiSampleQuality ||
+        desc.Width != ds.Width || desc.Height != ds.Height) return D3DERR_NOTAVAILABLE;
+    const bool sampled = desc.MultiSampleType != D3DMULTISAMPLE_NONE;
+    if (sampled && desc.MultiSampleType != D3DMULTISAMPLE_2_SAMPLES &&
+        desc.MultiSampleType != D3DMULTISAMPLE_4_SAMPLES) return D3DERR_NOTAVAILABLE;
+    auto hr = check_formats(device, ds);
+    if (FAILED(hr)) return hr;
+
+    constexpr std::array entries{ExtractBrick, ExtractVertex,
+        ExtractTexture, ExtractVertexTexture};
+    const auto ensure_shader = [&](const BYTE* code, Com<IDirect3DPixelShader9>& shader) {
+        if (shader) return S_OK;
+        return create_pixel_shader(device, reinterpret_cast<const DWORD*>(code), shader);
+    };
+    for (const auto& material : materials) {
+        const auto index = static_cast<size_t>(material.pigment);
+        if (index >= entries.size()) return E_INVALIDARG;
+        if (FAILED(hr = ensure_shader(entries[index],work.extract[index]))) return hr;
+    }
+    if (FAILED(hr = ensure_shader(Downsample,work.decimate)) ||
+        FAILED(hr = ensure_shader(Blur,work.blur)) ||
+        FAILED(hr = ensure_shader(ComposeAuthored,work.compose)) ||
+        FAILED(hr = ensure_shader(MsaaPublish,work.publish)) ||
+        FAILED(hr = prepare_targets(device,desc,work))) return hr;
+    auto& targets = work.targets;
+    IDirect3DStateBlock9* block = nullptr;
+    hr = api->CreateStateBlock(device, D3DSBT_ALL, &block);
+    if (FAILED(hr)) return hr;
+    const Com<IDirect3DStateBlock9> saved(block);
+
+    D3DVIEWPORT9 view{};
+    if (FAILED(hr = api->GetViewport(device, &view))) return hr;
+    hr = api->StretchRect(device, color, nullptr, targets.scene.surface.get(), nullptr, D3DTEXF_NONE);
+    if (SUCCEEDED(hr)) hr = draw_depth_equal_replay(device, sampled ? targets.sampled_extract : targets.radiance, draws,
+        [&](size_t i) {
+            const auto material = materials[i];
+            const float scale[]{material.super ? 10.0f : 1.0f, 0, 0, 0};
+            auto status = api->SetPixelShader(device, work.extract[static_cast<size_t>(material.pigment)].get());
+            if (SUCCEEDED(status)) status = api->SetPixelShaderConstantF(device, 12, scale, 1);
+            if (SUCCEEDED(status)) status = isolate_linear_table_fog(device);
+            return status;
+        });
+    if (SUCCEEDED(hr) && sampled)
+        hr = api->StretchRect(device,targets.sampled_extract.surface.get(),nullptr,targets.radiance.surface.get(),nullptr,D3DTEXF_NONE);
+    const auto pass = [&](TextureTarget& target, IDirect3DPixelShader9* shader, const TextureTarget& input, float x, float y) {
+        if (SUCCEEDED(hr)) {
+            const float step[]{x, y, 0, 0};
+            hr = draw_pixel_pass(device, target.surface.get(), target.width, target.height, shader, input.texture.get(), D3DTEXF_LINEAR, step);
+        }
+    };
+    const auto pixel = [](UINT n) { return 1.0f / static_cast<float>(n); };
+    for (size_t i = 0; i < targets.levels.size(); ++i) {
+        const auto& input = i ? targets.levels[i - 1] : targets.radiance;
+        pass(targets.levels[i], work.decimate.get(), input, pixel(input.width), pixel(input.height));
+    }
+    for (size_t i = 0; i < targets.levels.size(); ++i) {
+        auto& level = targets.levels[i];
+        pass(targets.horizontal[i], work.blur.get(), level, pixel(level.width), 0);
+        pass(level, work.blur.get(), targets.horizontal[i], 0, pixel(level.height));
+    }
+    IDirect3DTexture9* const wide[]{targets.levels[1].texture.get(), targets.levels[2].texture.get()};
+    if (SUCCEEDED(hr)) hr = draw_pixel_pass(device, targets.output.surface.get(), desc.Width, desc.Height,
+        work.compose.get(), targets.scene.texture.get(), D3DTEXF_LINEAR, {}, targets.levels[0].texture.get(), false, wide);
+
+    // Keep original samples untouched outside the halo. Do not write scene depth.
+    if (SUCCEEDED(hr)) hr = draw_pixel_pass(device, color, desc.Width, desc.Height,
+        work.publish.get(), targets.output.texture.get(), D3DTEXF_POINT, {}, targets.scene.texture.get());
+    for (DWORD stage = 0; stage < 4; ++stage) {
+        const auto status = api->SetTexture(device, stage, nullptr);
+        if (SUCCEEDED(hr) && FAILED(status)) hr = status;
+    }
+    const auto target = api->SetRenderTarget(device, 0, color);
+    const auto bind_depth = api->SetDepthStencilSurface(device, depth.get());
+    const auto restored = block->lpVtbl->Apply(block);
+    const auto viewport = api->SetViewport(device, &view);
+    for (auto status : {target, bind_depth, restored, viewport}) if (SUCCEEDED(hr) && FAILED(status)) hr = status;
+    return hr;
+}
+
+// Only reviewed VS/PS pairs from the 1.10.64 legopplighting.fxo qualify.
+// SHA-256 of the original effect: 5452db390afa63709d3edf0556695949f136832b44999338840cf37ded17e3e9
+struct Pair { std::string_view ps, vs; EmissiveMaterial material; };
+constexpr Pair catalog[]{
+    {"33034bd7ae5a34b245a1f3b1bfa4c89758259d89867e2545d655144fb8537065",
+     "1fa5d4f0ac55d8e67c102807267e926437245594a4ce3fd16c7d7998f48d68ed",
+     {EmissivePigment::brick, false}},
+    {"861fc7c4cd1dd85d7d8dd3c5dd32d2df968ba5088d2efab3f6f9f4fe8d00df70",
+     "1fa5d4f0ac55d8e67c102807267e926437245594a4ce3fd16c7d7998f48d68ed",
+     {EmissivePigment::brick, true}},
+    {"5abe70389caf25b2cb8655fea5dad82f93e35342ae4a063be5081b21c785f677",
+     "2d0004dca70d324165041714f333412e12090373b72d641ef52bdd55a1f4fd3f",
+     {EmissivePigment::vertex_texture, false}},
+    {"f5f95aa8d73b6737dab7c8ca88b8bf1c20e27a477590d580561e61dd572b0f10",
+     "2d0004dca70d324165041714f333412e12090373b72d641ef52bdd55a1f4fd3f",
+     {EmissivePigment::vertex_texture, true}},
+    {"4a1e407ab51e6cfa525c2be3932f31176cba0c7c08cc5899e116117e556099e2",
+     "408b4de92c1cc224bad52bb9ac30e079c1f9bdca26beb89ceb03bcb6b1c17dd3",
+     {EmissivePigment::vertex, true}},
+    {"c27a75d79d31bf0188df2cb94da5bde5ad03a7917374b07d77754e0a42b4ecf0",
+     "408b4de92c1cc224bad52bb9ac30e079c1f9bdca26beb89ceb03bcb6b1c17dd3",
+     {EmissivePigment::vertex, false}},
+    {"33034bd7ae5a34b245a1f3b1bfa4c89758259d89867e2545d655144fb8537065",
+     "6f56b4049b38b95665e9b490aabea612781f8437aad72d227b573ed06618070b",
+     {EmissivePigment::brick, false}},
+    {"861fc7c4cd1dd85d7d8dd3c5dd32d2df968ba5088d2efab3f6f9f4fe8d00df70",
+     "6f56b4049b38b95665e9b490aabea612781f8437aad72d227b573ed06618070b",
+     {EmissivePigment::brick, true}},
+    {"0de0094f80b432aa4a6323abd77db101d63cf4a6a0b62d1fa077b5426f5348b4",
+     "891cd97805d4961c7eb7b0a2255a52426303466df87fbc0a0f45919fd658f49f",
+     {EmissivePigment::texture, false}},
+    {"e7e324a79168e59f8c2b1f5c220cc48d2fc631a724e126f5c7e5256255be1b6c",
+     "891cd97805d4961c7eb7b0a2255a52426303466df87fbc0a0f45919fd658f49f",
+     {EmissivePigment::texture, true}},
+    {"5abe70389caf25b2cb8655fea5dad82f93e35342ae4a063be5081b21c785f677",
+     "b25a8c9ae3129c3062b908f22d2cdd20c468367349ec654ea05f0ae973838cd5",
+     {EmissivePigment::vertex_texture, false}},
+    {"f5f95aa8d73b6737dab7c8ca88b8bf1c20e27a477590d580561e61dd572b0f10",
+     "b25a8c9ae3129c3062b908f22d2cdd20c468367349ec654ea05f0ae973838cd5",
+     {EmissivePigment::vertex_texture, true}},
+    {"4a1e407ab51e6cfa525c2be3932f31176cba0c7c08cc5899e116117e556099e2",
+     "d6258e70beb9cff9013615355c73a8c4ef3efe1ba0f694265a701a9e093928bc",
+     {EmissivePigment::vertex, true}},
+    {"c27a75d79d31bf0188df2cb94da5bde5ad03a7917374b07d77754e0a42b4ecf0",
+     "d6258e70beb9cff9013615355c73a8c4ef3efe1ba0f694265a701a9e093928bc",
+     {EmissivePigment::vertex, false}},
+    {"0de0094f80b432aa4a6323abd77db101d63cf4a6a0b62d1fa077b5426f5348b4",
+     "f3c02a5e748a401e89a690431f107223264b6050a298499cafc7a0e4afdd1203",
+     {EmissivePigment::texture, false}},
+    {"e7e324a79168e59f8c2b1f5c220cc48d2fc631a724e126f5c7e5256255be1b6c",
+     "f3c02a5e748a401e89a690431f107223264b6050a298499cafc7a0e4afdd1203",
+     {EmissivePigment::texture, true}},
+};
+
+// Retain the shader while its pointer acts as a cache key. Reset frees the cache.
+template<class T> struct Programs {
+    struct Entry { Com<T> shader; std::string hash; };
+    std::unordered_map<T*, Entry> known;
+
+    std::string_view identify(T* shader) {
+        Com<T> ref(shader);
+        if (!shader) return {};
+        if (auto i = known.find(shader); i != known.end()) return i->second.hash;
+        UINT size = 0;
+        auto* api = shader->lpVtbl;
+        if (FAILED(api->GetFunction(shader, nullptr, &size)) || !size) return {};
+        std::vector<BYTE> code(size);
+        BYTE digest[32]{};
+        if (FAILED(api->GetFunction(shader, code.data(), &size)) ||
+            BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, code.data(), size, digest, sizeof digest) < 0)
+            return {};
+        std::string hash;
+        constexpr char hex[] = "0123456789abcdef";
+        for (auto byte : digest) {
+            hash += hex[byte >> 4];
+            hash += hex[byte & 15];
+        }
+        return known.emplace(shader, Entry{std::move(ref), std::move(hash)}).first->second.hash;
+    }
+};
+} // namespace
+
+struct Bloom {
+    Programs<IDirect3DPixelShader9> pixels;
+    Programs<IDirect3DVertexShader9> vertices;
+    Workspace work;
+    Com<IDirect3DSurface9> scene, depth;
+    bool substituted = false;
+    std::vector<IndexedReplay> draws;
+    std::vector<EmissiveMaterial> materials;
+    std::string_view pixel;
+    bool used = false;
+};
+
+Bloom* create_bloom() noexcept {
+    try { return new Bloom; } catch (...) { return nullptr; }
+}
+void destroy_bloom(Bloom* b) { delete b; }
+
+void cancel_bloom(Bloom* b) {
+    if (!b) return;
+    b->scene.reset();
+    b->depth.reset();
+    b->draws.clear();
+    b->materials.clear();
+}
+
+void present_bloom(Bloom* b) {
+    if (!b) return;
+    cancel_bloom(b);
+    // Same idle policy as the preview. Retain buffers across brief scene gaps.
+    if (b->used) b->work.idle_frames = 0;
+    else if (b->work.targets.scene.surface && ++b->work.idle_frames >= 120) b->work.targets = {};
+    b->used = false;
+}
+
+void begin_bloom(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, DWORD count, const D3DRECT* rects,
+                 DWORD flags, float z, DWORD stencil) {
+    if (!b || !(flags & (D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER))) return;
+    cancel_bloom(b);
+    constexpr auto all = D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL;
+    if ((flags & all) != all || z != 1 || stencil) return;
+    auto* api = d->lpVtbl;
+    IDirect3DSurface9* rt = nullptr;
+    if (FAILED(api->GetRenderTarget(d, 0, &rt)) || !rt) return;
+    Com<IDirect3DSurface9> target(rt);
+    if (rt != aa.color.get()) {
+        IDirect3DSurface9* back = nullptr;
+        if (FAILED(api->GetBackBuffer(d, 0, 0, D3DBACKBUFFER_TYPE_MONO, &back))) return;
+        Com<IDirect3DSurface9> ref(back);
+        if (rt != back) return;
+    }
+    D3DSURFACE_DESC desc{};
+    D3DVIEWPORT9 view{};
+    if (FAILED(rt->lpVtbl->GetDesc(rt, &desc)) || FAILED(api->GetViewport(d, &view)) ||
+        view.X || view.Y || view.Width != desc.Width || view.Height != desc.Height) return;
+    if ((count || rects) && !(count == 1 && rects && !rects->x1 && !rects->y1 &&
+        rects->x2 == LONG(desc.Width) && rects->y2 == LONG(desc.Height))) return;
+    IDirect3DSurface9* depth = nullptr;
+    if (FAILED(api->GetDepthStencilSurface(d, &depth)) || !depth) return;
+    b->depth.reset(depth);
+    b->substituted = rt == aa.color.get();
+    b->scene = std::move(target);
+}
+
+void change_target(Bloom* b, DWORD slot, IDirect3DSurface9* surface) {
+    if (b && b->scene && (slot ? surface != nullptr : surface != b->scene.get())) cancel_bloom(b);
+}
+
+void change_depth(Bloom* b, IDirect3DSurface9* surface) {
+    if (b && b->scene && surface != b->depth.get()) cancel_bloom(b);
+}
+
+void touch_surface(Bloom* b, IDirect3DSurface9* surface) {
+    if (b && b->scene && (b->substituted || surface == b->scene.get() || surface == b->depth.get()))
+        cancel_bloom(b);
+}
+
+void finish_bloom(Bloom* b, IDirect3DDevice9* d) {
+    if (!b || !b->scene) return;
+    if (!b->draws.empty()) {
+        b->used = true;
+        try {
+            render(d, b->scene.get(), b->draws, b->materials, b->work);
+        } catch (const std::bad_alloc&) {}
+    }
+    cancel_bloom(b);
+}
+
+void before_draw(Bloom* b, IDirect3DDevice9* d) {
+    if (!b || !b->scene) return;
+    IDirect3DPixelShader9* ps = nullptr;
+    auto* api = d->lpVtbl;
+    b->pixel = {};
+    if (SUCCEEDED(api->GetPixelShader(d, &ps))) {
+        try { b->pixel = b->pixels.identify(ps); }
+        catch (const std::bad_alloc&) { cancel_bloom(b); return; }
+    }
+    // Publish before projected/UI passes or a transition to a depth-free overlay.
+    DWORD z = 0;
+    if (b->pixel == "c94b7f6336c3c9e78592bd277d8d9e7504d3567525121c2fb4be40adacfa76d8" ||
+        b->pixel == "4bf679d59a2643f7cef972ab6aa856008edf3dfcb2ae10420d265d2436004d48" ||
+        (!b->draws.empty() && SUCCEEDED(api->GetRenderState(d, D3DRS_ZENABLE, &z)) && !z))
+        finish_bloom(b, d);
+}
+
+void record_emitter(Bloom* b, IDirect3DDevice9* d, D3DPRIMITIVETYPE type, INT base, UINT min,
+                    UINT vertices, UINT start, UINT count) try {
+    if (!b || !b->scene || b->pixel.empty() || !count ||
+        (type != D3DPT_TRIANGLELIST && type != D3DPT_TRIANGLESTRIP)) return;
+    std::string_view vertex;
+    for (const auto& pair : catalog) {
+        if (b->pixel != pair.ps) continue;
+        if (vertex.empty()) {
+            IDirect3DVertexShader9* vs = nullptr;
+            if (FAILED(d->lpVtbl->GetVertexShader(d, &vs))) return;
+            vertex = b->vertices.identify(vs);
+            if (vertex.empty()) return;
+        }
+        if (vertex != pair.vs) continue;
+        if (FAILED(qualify_emissive_material(d, pair.material))) return;
+        // The original adapter's replay budget. Never publish a partial list on overflow.
+        if (b->draws.size() >= 256) { cancel_bloom(b); return; }
+        IDirect3DStateBlock9* state = nullptr;
+        if (FAILED(d->lpVtbl->CreateStateBlock(d, D3DSBT_ALL, &state))) { cancel_bloom(b); return; }
+        b->draws.push_back({Com<IDirect3DStateBlock9>(state), type, base, min, vertices, start, count});
+        b->materials.push_back(pair.material);
+        return;
+    }
+} catch (const std::bad_alloc&) { cancel_bloom(b); }
+
+} // namespace lu

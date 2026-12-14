@@ -14,6 +14,124 @@ void require(bool value, const char* operation) {
     if (!value) { std::fprintf(stderr, "%s\n", operation); std::exit(1); }
 }
 
+// Exercise the production hash policy with the original rigid brick shader pair.
+// CMake verifies the FXO digest. No game shader bytes are shipped with the mod.
+void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled) {
+    auto* api = d->lpVtbl;
+    FILE* file = nullptr;
+    require(!_wfopen_s(&file, path, L"rb"), "open world effect");
+    DWORD vertex[331]{}, pixel[311]{};
+    require(!fseek(file, 116888, SEEK_SET) && fread(vertex, sizeof vertex, 1, file) == 1 &&
+            !fseek(file, 129656, SEEK_SET) && fread(pixel, sizeof pixel, 1, file) == 1, "read brick shaders");
+    fclose(file);
+    IDirect3DVertexShader9* vs = nullptr;
+    IDirect3DPixelShader9* ps = nullptr;
+    check(api->CreateVertexShader(d, vertex, &vs), "brick VS");
+    check(api->CreatePixelShader(d, pixel, &ps), "brick PS");
+    Com<IDirect3DVertexShader9> vref(vs);
+    Com<IDirect3DPixelShader9> pref(ps);
+    IDirect3DStateBlock9* original = nullptr;
+    check(api->CreateStateBlock(d, D3DSBT_ALL, &original), "save fixture state");
+    Com<IDirect3DStateBlock9> saved(original);
+    IDirect3DSurface9* back = nullptr;
+    check(api->GetBackBuffer(d, 0, 0, D3DBACKBUFFER_TYPE_MONO, &back), "backbuffer");
+    Com<IDirect3DSurface9> bref(back);
+    D3DSURFACE_DESC desc{};
+    check(back->lpVtbl->GetDesc(back, &desc), "size");
+    const float quad[][8]{
+        {-.25f,-.25f,.5f,0,0,1,0,0}, {-.25f,.25f,.5f,0,0,1,0,1},
+        {.25f,-.25f,.5f,0,0,1,1,0}, {.25f,.25f,.5f,0,0,1,1,1}
+    };
+    const WORD order[]{0,1,2,2,1,3};
+    IDirect3DVertexBuffer9* vb = nullptr;
+    IDirect3DIndexBuffer9* ib = nullptr;
+    check(api->CreateVertexBuffer(d, sizeof quad, 0, 0, D3DPOOL_MANAGED, &vb, nullptr), "VB");
+    check(api->CreateIndexBuffer(d, sizeof order, 0, D3DFMT_INDEX16, D3DPOOL_MANAGED, &ib, nullptr), "IB");
+    Com<IDirect3DVertexBuffer9> vbref(vb);
+    Com<IDirect3DIndexBuffer9> ibref(ib);
+    auto upload = [](auto* buffer, const auto& data) {
+        void* bytes = nullptr;
+        check(buffer->lpVtbl->Lock(buffer, 0, sizeof data, &bytes, 0), "lock");
+        std::memcpy(bytes, data, sizeof data);
+        check(buffer->lpVtbl->Unlock(buffer), "unlock");
+    };
+    upload(vb, quad);
+    upload(ib, order);
+    check(api->SetStreamSource(d, 0, vb, 0, sizeof quad[0]), "bind VB");
+    check(api->SetIndices(d, ib), "bind IB");
+    check(api->SetFVF(d, D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_TEX1), "vertex layout");
+    check(api->SetVertexShader(d, vs), "bind VS");
+    check(api->SetPixelShader(d, ps), "bind PS");
+    const float identity[]{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+    const float white[]{1,1,1,1}, red[]{1,0,0,1}, off[]{0,0,0,0};
+    check(api->SetVertexShaderConstantF(d, 0, identity, 4), "projection");
+    check(api->SetVertexShaderConstantF(d, 4, identity, 4), "world");
+    check(api->SetVertexShaderConstantF(d, 13, white, 1), "scale");
+    check(api->SetVertexShaderConstantF(d, 19, red, 1), "vertex pigment");
+    check(api->SetPixelShaderConstantF(d, 4, white, 1), "fade");
+    check(api->SetPixelShaderConstantF(d, 8, red, 1), "brick pigment");
+    check(api->SetRenderState(d, D3DRS_CULLMODE, D3DCULL_NONE), "culling");
+    check(api->SetRenderState(d, D3DRS_ZENABLE, TRUE), "depth test");
+    check(api->SetRenderState(d, D3DRS_ZWRITEENABLE, TRUE), "depth write");
+    check(api->SetRenderState(d, D3DRS_ALPHABLENDENABLE, FALSE), "opaque");
+    const auto width = desc.Width, height = desc.Height;
+    IDirect3DSurface9* read = nullptr;
+    check(api->CreateOffscreenPlainSurface(d, width, height, desc.Format, D3DPOOL_SYSTEMMEM, &read, nullptr), "readback");
+    Com<IDirect3DSurface9> readRef(read);
+    for (int mode = 0; mode < 4; ++mode) {
+        check(api->SetPixelShaderConstantF(d, 3, mode ? white : off, 1), "intensity");
+        check(api->Clear(d, 0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0, 1, 0), "clear");
+        check(api->BeginScene(d), "begin brick");
+        check(api->DrawIndexedPrimitive(d, D3DPT_TRIANGLELIST, 0, 0, 4, 0, 2), "draw brick");
+        IDirect3DSurface9 *rt = nullptr, *depth = nullptr;
+        check(api->GetRenderTarget(d, 0, &rt), "active target");
+        check(api->GetDepthStencilSurface(d, &depth), "active depth");
+        Com<IDirect3DSurface9> rtRef(rt), depthRef(depth);
+        check(api->SetRenderTarget(d, 0, rt), "rebind same target");
+        check(api->SetDepthStencilSurface(d, depth), "rebind same depth");
+        if (mode == 2) {
+            // A foreground depth value covers the emitter.
+            float nearMatrix[16];
+            std::memcpy(nearMatrix, identity, sizeof identity);
+            nearMatrix[10] = .5f;
+            check(api->SetVertexShaderConstantF(d, 0, nearMatrix, 4), "near projection");
+            check(api->SetPixelShaderConstantF(d, 3, off, 1), "opaque foreground");
+            check(api->DrawIndexedPrimitive(d, D3DPT_TRIANGLELIST, 0, 0, 4, 0, 2), "occluder");
+            check(api->SetVertexShaderConstantF(d, 0, identity, 4), "restore projection");
+        }
+        if (mode == 3) {
+            // Cover the right halo with an opaque green overlay. The left must still glow.
+            const float x = width * .625f, y = height * .5f;
+            const struct { float x, y, z, w; DWORD color; } ui[]{
+                {x, y-12, 0, 1, 0xff00ff00}, {x+24, y, 0, 1, 0xff00ff00}, {x, y+12, 0, 1, 0xff00ff00}};
+            const RECT clip{LONG(x), LONG(y)-12, LONG(x)+24, LONG(y)+12};
+            check(api->SetScissorRect(d, &clip), "overlay clip");
+            check(api->SetRenderState(d, D3DRS_SCISSORTESTENABLE, TRUE), "enable clip");
+            check(api->SetVertexShader(d, nullptr), "overlay VS");
+            check(api->SetPixelShader(d, nullptr), "overlay PS");
+            check(api->SetRenderState(d, D3DRS_LIGHTING, FALSE), "overlay lighting");
+            check(api->SetRenderState(d, D3DRS_ZENABLE, FALSE), "overlay depth");
+            check(api->SetFVF(d, D3DFVF_XYZRHW | D3DFVF_DIFFUSE), "overlay layout");
+            check(api->DrawPrimitiveUP(d, D3DPT_TRIANGLELIST, 1, ui, sizeof ui[0]), "overlay");
+        }
+        check(api->EndScene(d), "end brick");
+        check(api->GetRenderTargetData(d, back, read), "read brick");
+        D3DLOCKED_RECT lock{};
+        check(read->lpVtbl->LockRect(read, &lock, nullptr, D3DLOCK_READONLY), "pixel lock");
+        const auto* row = reinterpret_cast<const DWORD*>(static_cast<BYTE*>(lock.pBits) + lock.Pitch * (height / 2));
+        DWORD halo = row[width * 3 / 8 - 3] & 0xffffff;
+        DWORD center = row[width / 2] & 0xffffff;
+        DWORD farPixel = row[0] & 0xffffff;
+        if (mode == 3) require((row[width * 5 / 8 + 3] & 0xffffff) == 0x00ff00, "overlay changed");
+        check(read->lpVtbl->UnlockRect(read), "pixel unlock");
+        std::printf("brick mode=%d center=%06lx halo=%06lx far=%06lx\n", mode, center, halo, farPixel);
+        require(!farPixel && (mode != 1 || center), "brick coverage");
+        require((enabled && (mode == 1 || mode == 3)) ? (halo >= 0x10000 && !(halo & 0xffff)) : !halo, "halo mismatch");
+        check(api->Present(d, nullptr, nullptr, nullptr, nullptr), "present brick");
+    }
+    check(original->lpVtbl->Apply(original), "restore fixture state");
+}
+
 void frame(IDirect3DDevice9* device, unsigned samples, unsigned generation, unsigned index) {
     auto* api = device->lpVtbl;
     IDirect3DSurface9 *back = nullptr, *depth = nullptr;
@@ -171,7 +289,7 @@ void negative_controls(IDirect3DDevice9* device) {
 } // namespace
 
 int wmain(int argc, wchar_t** argv) {
-    require(argc == 3, "usage: fixture adapter.dll samples");
+    require(argc == 3 || argc == 5, "usage: fixture adapter.dll samples");
     const auto module = LoadLibraryW(argv[1]);
     require(module != nullptr, "adapter load failed");
     const auto create = reinterpret_cast<IDirect3D9* (WINAPI*)(UINT)>(GetProcAddress(module, "Direct3DCreate9"));
@@ -204,6 +322,7 @@ int wmain(int argc, wchar_t** argv) {
             p.BackBufferHeight = generation == 1 ? 512 : 360;
             check(device->lpVtbl->Reset(device, &p), "Reset");
         }
+        if (argc == 5) test_bloom(device, argv[3], _wtoi(argv[4]) != 0);
         for (unsigned i = 0; i < 5; ++i) frame(device, samples, generation, i);
     }
     if (samples) negative_controls(device);

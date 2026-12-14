@@ -1,0 +1,18 @@
+#pragma once
+#include "msaa.h"
+
+namespace lu {
+// Optional, device-local state. All entry points run on the client render thread.
+struct Bloom;
+Bloom* create_bloom() noexcept;
+void destroy_bloom(Bloom*);
+void begin_bloom(Bloom*, IDirect3DDevice9*, const Msaa&, DWORD, const D3DRECT*, DWORD, float, DWORD);
+void change_target(Bloom*, DWORD, IDirect3DSurface9*);
+void change_depth(Bloom*, IDirect3DSurface9*);
+void touch_surface(Bloom*, IDirect3DSurface9*);
+void before_draw(Bloom*, IDirect3DDevice9*);
+void record_emitter(Bloom*, IDirect3DDevice9*, D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT);
+void finish_bloom(Bloom*, IDirect3DDevice9*);
+void cancel_bloom(Bloom*);
+void present_bloom(Bloom*);
+} // namespace lu

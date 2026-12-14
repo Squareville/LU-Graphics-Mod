@@ -1,17 +1,19 @@
-#include "msaa.h"
+#include "bloom.h"
 #include <atomic>
 #include <string>
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 namespace {
-D3DMULTISAMPLE_TYPE ReadSamples() {
+D3DMULTISAMPLE_TYPE ReadSamples(bool& bloom) {
     wchar_t path[MAX_PATH]{}, value[16]{};
     const auto size = GetModuleFileNameW(reinterpret_cast<HMODULE>(&__ImageBase), path, MAX_PATH);
     if (!size || size >= MAX_PATH) return D3DMULTISAMPLE_NONE;
     auto* file = wcsrchr(path, L'\\');
     if (!file || wcscpy_s(file + 1, MAX_PATH - (file + 1 - path), L"LU-Graphics.ini"))
         return D3DMULTISAMPLE_NONE;
+    GetPrivateProfileStringW(L"Bloom", L"Enabled", L"0", value, 16, path);
+    bloom = !wcscmp(value, L"1");
     GetPrivateProfileStringW(L"MSAA", L"Samples", L"4", value, 16, path);
     if (!wcscmp(value, L"4")) return D3DMULTISAMPLE_4_SAMPLES;
     if (!wcscmp(value, L"2")) return D3DMULTISAMPLE_2_SAMPLES;
@@ -33,6 +35,7 @@ struct FactoryProxy {
     IDirect3D9 iface;
     IDirect3D9* native;
     D3DMULTISAMPLE_TYPE samples;
+    bool bloom;
     std::atomic<ULONG> references{1};
 };
 
@@ -42,6 +45,8 @@ struct DeviceProxy {
     FactoryProxy* factory;
     lu::Msaa msaa{};
     bool available = true;
+    lu::Bloom* bloom = nullptr;
+    ~DeviceProxy() { lu::destroy_bloom(bloom); }
     std::atomic<ULONG> references{1};
 };
 
@@ -121,6 +126,7 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* iface, const RECT* src, cons
                                   HWND window, const RGNDATA* dirty) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
+    lu::present_bloom(proxy->bloom);
     proxy->msaa.finish(native);
     return native->lpVtbl->Present(native, src, dst, window, dirty);
 }
@@ -130,6 +136,8 @@ HRESULT STDMETHODCALLTYPE Reset(IDirect3DDevice9* iface, D3DPRESENT_PARAMETERS* 
     auto* native = proxy->native;
     proxy->msaa.finish(native, false);
     proxy->msaa = {};
+    lu::destroy_bloom(proxy->bloom);
+    proxy->bloom = nullptr;
     const auto status = native->lpVtbl->Reset(native, parameters);
     proxy->available = SUCCEEDED(status);
     return status;
@@ -140,14 +148,21 @@ HRESULT STDMETHODCALLTYPE Clear(IDirect3DDevice9* iface, DWORD count, const D3DR
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
     const auto status = native->lpVtbl->Clear(native, count, rects, flags, color, z, stencil);
-    if (SUCCEEDED(status) && proxy->available)
-        proxy->msaa.clear(native, proxy->factory->samples, count, rects, flags, color, z, stencil);
+    if (SUCCEEDED(status) && proxy->available) {
+        if (proxy->factory->samples != D3DMULTISAMPLE_NONE)
+            proxy->msaa.clear(native, proxy->factory->samples, count, rects, flags, color, z, stencil);
+        if (proxy->factory->bloom) {
+            if (!proxy->bloom) proxy->bloom = lu::create_bloom();
+            lu::begin_bloom(proxy->bloom, native, proxy->msaa, count, rects, flags, z, stencil);
+        }
+    }
     return status;
 }
 
 HRESULT STDMETHODCALLTYPE EndScene(IDirect3DDevice9* iface) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
+    lu::finish_bloom(proxy->bloom, native);
     const auto status = native->lpVtbl->EndScene(native);
     if (SUCCEEDED(status)) proxy->msaa.finish(native);
     return status;
@@ -157,6 +172,7 @@ HRESULT STDMETHODCALLTYPE SetRenderTarget(IDirect3DDevice9* iface, DWORD slot, I
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
     auto& aa = proxy->msaa;
+    if (proxy->bloom) lu::change_target(proxy->bloom, slot, surface);
     if (aa.color && (slot || surface != aa.color.get())) aa.finish(native);
     return native->lpVtbl->SetRenderTarget(native, slot, surface);
 }
@@ -165,6 +181,7 @@ HRESULT STDMETHODCALLTYPE SetDepthStencilSurface(IDirect3DDevice9* iface, IDirec
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
     auto& aa = proxy->msaa;
+    if (proxy->bloom) lu::change_depth(proxy->bloom, surface);
     if (aa.color && surface != aa.depth.get()) aa.finish(native);
     return native->lpVtbl->SetDepthStencilSurface(native, surface);
 }
@@ -174,7 +191,9 @@ HRESULT STDMETHODCALLTYPE StretchRect(IDirect3DDevice9* iface, IDirect3DSurface9
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
     proxy->msaa.surface_access(native, src);
+    if (proxy->bloom && !proxy->msaa.color) lu::touch_surface(proxy->bloom, src);
     proxy->msaa.surface_access(native, dst);
+    if (proxy->bloom && !proxy->msaa.color) lu::touch_surface(proxy->bloom, dst);
     const auto status = native->lpVtbl->StretchRect(native, src, src_rect, dst, dst_rect, filter);
     return status;
 }
@@ -182,6 +201,7 @@ HRESULT STDMETHODCALLTYPE StretchRect(IDirect3DDevice9* iface, IDirect3DSurface9
 HRESULT STDMETHODCALLTYPE GetRenderTargetData(IDirect3DDevice9* iface, IDirect3DSurface9* src, IDirect3DSurface9* dst) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     proxy->msaa.surface_access(proxy->native, src);
+    if (proxy->bloom && !proxy->msaa.color) lu::touch_surface(proxy->bloom, src);
     return proxy->native->lpVtbl->GetRenderTargetData(proxy->native, src, dst);
 }
 
@@ -189,6 +209,7 @@ HRESULT STDMETHODCALLTYPE ColorFill(IDirect3DDevice9* iface, IDirect3DSurface9* 
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
     proxy->msaa.surface_access(native, surface);
+    if (proxy->bloom && !proxy->msaa.color) lu::touch_surface(proxy->bloom, surface);
     const auto status = native->lpVtbl->ColorFill(native,surface,rect,color);
     return status;
 }
@@ -198,7 +219,9 @@ HRESULT STDMETHODCALLTYPE UpdateSurface(IDirect3DDevice9* iface, IDirect3DSurfac
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
     proxy->msaa.surface_access(native, src);
+    if (proxy->bloom && !proxy->msaa.color) lu::touch_surface(proxy->bloom, src);
     proxy->msaa.surface_access(native, dst);
+    if (proxy->bloom && !proxy->msaa.color) lu::touch_surface(proxy->bloom, dst);
     const auto status = native->lpVtbl->UpdateSurface(native,src,rect,dst,point);
     return status;
 }
@@ -207,6 +230,7 @@ HRESULT STDMETHODCALLTYPE UpdateSurface(IDirect3DDevice9* iface, IDirect3DSurfac
 HRESULT STDMETHODCALLTYPE DrawPrimitive(IDirect3DDevice9* iface, D3DPRIMITIVETYPE type, UINT start, UINT count) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
+    if (proxy->bloom) lu::before_draw(proxy->bloom, native);
     lu::Msaa::DrawGuard guard(proxy->msaa, native);
     return native->lpVtbl->DrawPrimitive(native, type, start, count);
 }
@@ -215,14 +239,19 @@ HRESULT STDMETHODCALLTYPE DrawIndexedPrimitive(IDirect3DDevice9* iface, D3DPRIMI
                                                 INT base, UINT min, UINT vertices, UINT start, UINT count) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
+    if (proxy->bloom) lu::before_draw(proxy->bloom, native);
     lu::Msaa::DrawGuard guard(proxy->msaa, native);
-    return native->lpVtbl->DrawIndexedPrimitive(native, type, base, min, vertices, start, count);
+    const auto status = native->lpVtbl->DrawIndexedPrimitive(native, type, base, min, vertices, start, count);
+    if (proxy->bloom && SUCCEEDED(status))
+        lu::record_emitter(proxy->bloom, native, type, base, min, vertices, start, count);
+    return status;
 }
 
 HRESULT STDMETHODCALLTYPE DrawPrimitiveUP(IDirect3DDevice9* iface, D3DPRIMITIVETYPE type,
                                            UINT count, const void* verts, UINT stride) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
+    if (proxy->bloom) lu::before_draw(proxy->bloom, native);
     lu::Msaa::DrawGuard guard(proxy->msaa, native);
     return native->lpVtbl->DrawPrimitiveUP(native, type, count, verts, stride);
 }
@@ -232,6 +261,7 @@ HRESULT STDMETHODCALLTYPE DrawIndexedPrimitiveUP(IDirect3DDevice9* iface, D3DPRI
                                                   D3DFORMAT format, const void* verts, UINT stride) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
+    if (proxy->bloom) lu::before_draw(proxy->bloom, native);
     lu::Msaa::DrawGuard guard(proxy->msaa, native);
     return native->lpVtbl->DrawIndexedPrimitiveUP(native, type, min, vertices, count, indices, format, verts, stride);
 }
@@ -309,8 +339,9 @@ extern "C" IDirect3D9* WINAPI LuDirect3DCreate9(UINT sdk_version) {
     const auto create = module ? reinterpret_cast<decltype(&Direct3DCreate9)>(GetProcAddress(module, "Direct3DCreate9")) : nullptr;
     if (!create) return nullptr;
     auto* native = create(sdk_version);
-    static const auto samples = ReadSamples();
-    if (!native || samples == D3DMULTISAMPLE_NONE) return native;
-    auto* proxy = new (std::nothrow) FactoryProxy{{&factory_table}, native, samples};
+    static bool bloom = false;
+    static const auto samples = ReadSamples(bloom);
+    if (!native || (!bloom && samples == D3DMULTISAMPLE_NONE)) return native;
+    auto* proxy = new (std::nothrow) FactoryProxy{{&factory_table}, native, samples, bloom};
     return proxy ? &proxy->iface : native;
 }
