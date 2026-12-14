@@ -12,7 +12,7 @@ D3DMULTISAMPLE_TYPE ReadSamples(bool& bloom) {
     auto* file = wcsrchr(path, L'\\');
     if (!file || wcscpy_s(file + 1, MAX_PATH - (file + 1 - path), L"LU-Graphics.ini"))
         return D3DMULTISAMPLE_NONE;
-    GetPrivateProfileStringW(L"Bloom", L"Enabled", L"0", value, 16, path);
+    GetPrivateProfileStringW(L"Bloom", L"Enabled", L"1", value, 16, path);
     bloom = !wcscmp(value, L"1");
     GetPrivateProfileStringW(L"MSAA", L"Samples", L"4", value, 16, path);
     if (!wcscmp(value, L"4")) return D3DMULTISAMPLE_4_SAMPLES;

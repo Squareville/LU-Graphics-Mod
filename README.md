@@ -3,14 +3,15 @@
 Keep `d3d9.dll` and `LU-Graphics.ini` beside `legouniverse.exe`. The client loads the
 32-bit Direct3D 9 proxy automatically. Leave Lucurate and its load order unchanged.
 
-Set `Samples` under `[MSAA]` to 0 (native), 2 or 4 and restart. Missing settings
+Set `Samples` under `[MSAA]` to 0 (native), 2 or 4 and restart. Missing MSAA settings
 default to 4. Unrecognized values disable MSAA. If the adapter cannot support the
 requested color and depth samples, rendering stays native. Remove the local proxy
 to uninstall. Installing another d3d9.dll in the same folder would replace it.
 
 ## Authored bloom
 
-Set `Enabled=1` under `[Bloom]` to opt in and restart. The default is 0.
+Bloom defaults to on, including when the INI or its bloom section is missing.
+Set `Enabled=0` under `[Bloom]` and restart to disable it independently of MSAA.
 The mod accepts only the 16 reviewed shader pairs from the stock 1.10.64
 high-quality world effect. Ordinary bright surfaces and UI do not generate glow.
 Opaque, stable indexed geometry can contribute brick, vertex, texture and tinted
@@ -55,11 +56,14 @@ resolves before UI rendering. The implementation and fixture derive from
 `lu-renderer/apps/original_client_d3d9_trace` and build independently.
 
 On 2026-12-14 the project owner said, “Yes let's do bloom next.” Bloom is
-independent of MSAA and ships disabled for gameplay testing.
+independent of MSAA.
 
 On 2026-12-14 the project owner requested bloom that is “high quality, soft,
 and relatively subtle” and said “I would stick with conventional bloom techniques.”
 The only bloom setting is `Enabled`.
+
+On 2026-12-14 the project owner approved the in-game preset, “Agreed. Let's make this the production preset, enable bloom by default alongside 4x MSAA, and commit both repos.”
+The approved bloom weights from full to eighth resolution are 0.032, 0.070, 0.190 and 0.408.
 
 ## Distribution
 
