@@ -51,6 +51,88 @@ apply. Particles, blended and alpha-tested draws are excluded.
 Basic_NoLighting_VertColor also matches GrayBubble_Ghost. Color from overlapping
 effects can affect the resolved brightness. Debug and normal rendering share the brightness gate.
 
+## Ground-truth ambient occlusion (GTAO)
+
+On 2026-12-14 the project owner said “GTAO should be disabled by default,
+before we commit our gtao implementation.” Only an explicit `Enabled=1` under
+`[GTAO]` opts in. Restart after editing. Missing or invalid settings leave it
+off. GTAO runs before bloom, independently of MSAA and bloom. The bloom
+diagnostic view bypasses GTAO.
+
+On 2026-12-14 the project owner approved the single-replay design with
+“Let's do it”. GTAO replays eligible geometry once into a full-resolution
+INTZ depth buffer and a texture holding surface normals and receive weights.
+The horizon pass uses a 0.65 view-unit radius and four angular slices with
+five samples per side. A depth-aware 5x5 filter smooths the result.
+
+The composite multiplies shaded RGB by `1 - 0.5 * weight * (1 - visibility)`
+before bloom. This affects direct light, rim and reflections together.
+Hardware depth testing protects nearer opaque geometry. Multiplicative
+blending preserves individual MSAA samples. The replay is single-sampled,
+so it can miss subpixel details. Translucent effects already blended into
+the scene without depth writes can also darken.
+
+The 1.10.64 catalog contains 447 shader pairs. 383 can receive occlusion.
+The others, including the reviewed unlit lights, supply depth only.
+For 16 emissive pairs the receive weight falls with the emission control
+and, where applicable, vertex alpha. This protection works with bloom off.
+
+Unsupported targets, unavailable INTZ, missing camera data or more than
+4096 eligible draws can leave a scene without GTAO. The replay skips
+unknown materials, alpha tests, blending, clipping planes, dynamic geometry
+and multiple vertex streams. Those objects cannot cast contact shadows.
+
+On 2026-12-15 the project owner requested “Make sure you disable the gtao debug and do a clean commit.”
+The distributed configuration sets both GTAO flags to zero.
+
+### Surface normals
+
+On 2026-12-14 the project owner asked “Are we respecting smooth normals?”
+and approved the change with “Go ahead”.
+
+For 86 verified world and item shader pairs the stock vertex shader supplies
+interpolated world normals through TEXCOORD1, including skinning. The coverage
+pass transforms them into view space and packs them in the spare green and
+blue channels. This respects split normals at authored hard edges. Other
+pairs and missing normals use reconstructed normals. Geometric normals
+still reject coplanar samples on all surfaces. The isolated view uses the
+same normals as the final composite.
+
+### Multisampled MRT compatibility
+
+On 2026-12-14 the project owner requested “Test multisampled MRT compatibility
+and go ahead with the zero-replay implementation if it works.”
+
+Build the optional Win32 probe with `cmake --build build --config Release --target mrt_probe`
+and run `build/Release/mrt_probe.exe`. It uses the system D3D9 runtime directly.
+A nonzero result means at least one combination failed. This diagnostic stays
+outside the default build, regression suite and client package.
+
+On the tested RTX 4080, indexed draws with one color surface worked at 1x,
+2x and 4x. Two through four targets worked at 1x only. Both ps_2_0 and
+ps_3_0 failed the multisampled MRT readbacks, including matched RGBA8
+surfaces. The proposed scene layout (X8R8G8B8, R32F, two A8R8G8B8 targets
+and D24S8 depth) returned black inside the triangle at 2x and 4x.
+The mod retains its current GTAO path.
+
+### Inspect GTAO
+
+On 2026-12-14 the project owner asked, “We need a GTAO debug view so that we can isolate it and see it by itself”.
+
+Set both `Enabled=1` and `Debug=1` in `[GTAO]` and restart. Debug is off
+when omitted. The client starts in the isolated view. White is unoccluded
+and darker gray indicates stronger occlusion. This shows filtered visibility
+before material masking, lighting strength and bloom. UI drawn later stays
+visible. Unsupported scenes can remain in color.
+
+- Ctrl+F8 cycles through the 50% weighted darkening factor (brighter means
+  more darkening), receiver weight (green), and normal rendering. These
+  diagnostics show the replay before the final native depth test.
+- Ctrl+F10 switches between isolated visibility and normal GTAO.
+- Ctrl+F11 switches between bypass and normal GTAO. Use this comparison for
+  performance because isolation skips bloom and the final composite.
+- Ctrl+F9 still requires Bloom Debug. The two views are mutually exclusive.
+
 ## Build and test
 
 From this directory in PowerShell, with Visual Studio 2022 C++ and a Windows SDK,
@@ -70,6 +152,12 @@ effect locally. They check emitted color, occlusion, zero emission, unchanged UI
 and target rebinds at each sample setting with bloom off and on. With the
 stock basicshaders.fxo alongside the world effect they also check dim, bright
 and intermediate unlit red surfaces in debug and normal rendering.
+
+For optional synthetic 4K timings, append `--bench`, `--dense` or `--plastic` to a
+configured emission fixture command from `ctest --test-dir build -C Release -N -V`.
+The dense variant adds 1024 small indexed draws. The plastic variant also varies pigment and binds a cubemap. Compare the 4, ao4 and
+mask4 cases on the same machine. These times include presentation and one
+readback per 20 timed frames. The final RGB checksum is computed outside the timed region.
 
 The fixture runs in isolated configuration directories. It checks edge coverage,
 depth occlusion, render state, target changes and recovery after a rejected reset.
@@ -96,7 +184,12 @@ The optional source view leaves the production weights unchanged.
 On 2026-12-14 the project owner requested, “Investigate the unlit shaders and extend the debug view first.”
 
 On 2026-12-14 the project owner approved the in-game preset, “Agreed. Let's make this the production preset, enable bloom by default alongside 4x MSAA, and commit both repos.”
-The approved bloom weights from full to eighth resolution are 0.032, 0.070, 0.190 and 0.408.
+The base bloom weights from full to eighth resolution are 0.032, 0.070, 0.190 and 0.408.
+
+On 2026-12-14 the project owner requested “Let's increase bloom intensity by 20% across the board”.
+The first adjustment brought the combined halo to 1.20 times the base weights.
+On 2026-12-14 the project owner requested “Let's increase bloom intensity another 25%”.
+All sources now use a combined multiplier of 1.50 before highlight compression.
 
 On 2026-12-14 the project owner said “Start unlit bloom at 50% strength and keep the debug view available.” They also requested “Let's bump up bloom on superemissive by 50%”. The source multiplier increased from 10 to 15 before blur and highlight compression.
 

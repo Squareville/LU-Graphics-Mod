@@ -29,7 +29,7 @@ HRESULT draw_pixel_pass(IDirect3DDevice9* device, IDirect3DSurface9* destination
                         IDirect3DPixelShader9* pixel, IDirect3DTexture9* input,
                         D3DTEXTUREFILTERTYPE filter, std::span<const float> constants,
                         IDirect3DTexture9* second, bool additive, std::span<IDirect3DTexture9* const> extra_inputs,
-                        bool write_alpha,const RECT* destination_rect) {
+                        bool write_alpha,const RECT* destination_rect, IDirect3DSurface9* multiply_depth) {
     if (constants.size() % 4 != 0 || extra_inputs.size() > 14) return D3DERR_INVALIDCALL;
     const RECT bounds=destination_rect ? *destination_rect : RECT{0,0,static_cast<LONG>(width),static_cast<LONG>(height)};
     if (bounds.left<0 || bounds.top<0 || bounds.right<=bounds.left || bounds.bottom<=bounds.top ||
@@ -58,6 +58,16 @@ HRESULT draw_pixel_pass(IDirect3DDevice9* device, IDirect3DSurface9* destination
         {D3DRS_SRGBWRITEENABLE, FALSE}, {D3DRS_MULTISAMPLEMASK, MAXDWORD}, {D3DRS_MULTISAMPLEANTIALIAS, TRUE},
     };
     for (const auto& entry : states) set(api->SetRenderState(device, entry.key, entry.value));
+    // Modulate the native color samples in place. Reject foreground samples
+    // missing from the replay, and never change the scene depth or alpha.
+    if (multiply_depth) {
+        set(api->SetDepthStencilSurface(device,multiply_depth));
+        set(api->SetRenderState(device,D3DRS_ZENABLE,TRUE));
+        set(api->SetRenderState(device,D3DRS_ZFUNC,D3DCMP_LESSEQUAL));
+        set(api->SetRenderState(device,D3DRS_ALPHABLENDENABLE,TRUE));
+        set(api->SetRenderState(device,D3DRS_SRCBLEND,D3DBLEND_ZERO));
+        set(api->SetRenderState(device,D3DRS_DESTBLEND,D3DBLEND_SRCCOLOR));
+    }
     for (DWORD sampler=0; sampler<sampler_count; ++sampler) {
         set(api->SetSamplerState(device, sampler, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP));
         set(api->SetSamplerState(device, sampler, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP));
@@ -130,29 +140,33 @@ HRESULT isolate_linear_table_fog(IDirect3DDevice9* device) {
 }
 
 HRESULT draw_depth_equal_replay(IDirect3DDevice9* device, const TextureTarget& target,
-                                std::span<const IndexedReplay> draws, const std::function<HRESULT(size_t)>& bind) {
+                                std::span<const IndexedReplay> draws, const std::function<HRESULT(size_t)>& bind, bool rebuild_depth) {
     if (draws.empty()) return D3DERR_INVALIDCALL;
     auto* api = device->lpVtbl;
     auto hr = api->SetRenderTarget(device, 0, target.surface.get());
     // The next UI draw may already have restricted the scissor rectangle.
     if (SUCCEEDED(hr)) hr = api->SetRenderState(device, D3DRS_SCISSORTESTENABLE, FALSE);
-    if (SUCCEEDED(hr)) hr = api->Clear(device, 0, nullptr, D3DCLEAR_TARGET, 0, 1.0f, 0);
+    if (SUCCEEDED(hr)) hr = api->Clear(device, 0, nullptr, D3DCLEAR_TARGET | (rebuild_depth ? D3DCLEAR_ZBUFFER : 0), 0, 1.0f, 0);
     for (size_t i = 0; i < draws.size(); ++i) {
         const auto& draw = draws[i];
         if (FAILED(hr)) break;
-        hr = draw.state->lpVtbl->Apply(draw.state.get());
-        D3DVIEWPORT9 viewport{};
+        if (draw.state) hr = draw.state->lpVtbl->Apply(draw.state.get());
+        // State blocks restore the viewport but do not change render targets.
         auto set = [&hr](HRESULT value) { if (SUCCEEDED(hr) && FAILED(value)) hr = value; };
-        set(api->GetViewport(device, &viewport));
         if (FAILED(hr)) break;
-        set(api->SetRenderTarget(device, 0, target.surface.get()));
-        set(api->SetViewport(device, &viewport));
-        set(api->SetRenderState(device, D3DRS_ZFUNC, D3DCMP_EQUAL));
-        set(api->SetRenderState(device, D3DRS_ZWRITEENABLE, FALSE));
-        set(api->SetRenderState(device, D3DRS_SRGBWRITEENABLE, FALSE));
+        // Compact bindings leave the replay depth and sRGB policy intact.
+        // Full state blocks overwrite it. Coverage can change RGB writes per draw.
+        if (!i || draw.state || draws[i-1].state) {
+            if (!rebuild_depth) {
+                set(api->SetRenderState(device, D3DRS_ZFUNC, D3DCMP_EQUAL));
+                set(api->SetRenderState(device, D3DRS_ZWRITEENABLE, FALSE));
+            }
+            set(api->SetRenderState(device, D3DRS_SRGBWRITEENABLE, FALSE));
+        }
         set(api->SetRenderState(device, D3DRS_COLORWRITEENABLE,
             D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN | D3DCOLORWRITEENABLE_BLUE));
         if (SUCCEEDED(hr)) hr = bind(i);
+        if (hr == S_FALSE) { hr = S_OK; continue; }
         if (SUCCEEDED(hr)) hr = api->DrawIndexedPrimitive(device, draw.type, draw.base, draw.min_vertex,
             draw.vertex_count, draw.start_index, draw.primitives);
     }

@@ -1,4 +1,5 @@
 #include "bloom.h"
+#include "gtao.h"
 #include "passes.h"
 #include <algorithm>
 #include <bcrypt.h>
@@ -418,7 +419,12 @@ template<class T> struct Programs {
 };
 } // namespace
 
+// One scene boundary and shader cache for both independent effects.
 struct Bloom {
+    AoView aoView = AoView::normal;
+    bool bloom_enabled = false;
+    std::unique_ptr<Gtao> ao;
+    bool pending() const { return !draws.empty() || (ao && ao->pending()); }
     Programs<IDirect3DPixelShader9> pixels;
     Programs<IDirect3DVertexShader9> vertices;
     Workspace work;
@@ -429,8 +435,13 @@ struct Bloom {
     bool used = false, debug = false;
 };
 
-Bloom* create_bloom() noexcept {
-    try { return new Bloom; } catch (...) { return nullptr; }
+Bloom* create_bloom(bool bloom, bool gtao) noexcept {
+    auto* b = new (std::nothrow) Bloom;
+    if (b) {
+        b->bloom_enabled = bloom;
+        if (gtao) b->ao.reset(new (std::nothrow) Gtao);
+    }
+    return b;
 }
 void destroy_bloom(Bloom* b) { delete b; }
 
@@ -440,6 +451,7 @@ void cancel_bloom(Bloom* b) {
     b->depth.reset();
     b->draws.clear();
     b->materials.clear();
+    if (b->ao) b->ao->clear();
 }
 
 void present_bloom(Bloom* b) {
@@ -448,11 +460,13 @@ void present_bloom(Bloom* b) {
     // Same idle policy as the preview. Retain buffers across brief scene gaps.
     if (b->used) b->work.idle_frames = 0;
     else if (b->work.targets.scene.surface && ++b->work.idle_frames >= 120) b->work.targets = {};
+    if (b->ao && b->ao->t.coverage.surface && ++b->ao->idle_frames >= 120)
+        b->ao->t = {};
     b->used = false;
 }
 
 void begin_bloom(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, DWORD count, const D3DRECT* rects,
-                 DWORD flags, float z, DWORD stencil, bool debug) {
+                 DWORD flags, float z, DWORD stencil, bool debug, AoView aoView) {
     if (!b || !(flags & (D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER))) return;
     cancel_bloom(b);
     constexpr auto all = D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL;
@@ -476,13 +490,18 @@ void begin_bloom(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, DWORD count, con
     IDirect3DSurface9* depth = nullptr;
     if (FAILED(api->GetDepthStencilSurface(d, &depth)) || !depth) return;
     b->depth.reset(depth);
+    if (b->ao) {
+        b->ao->width = desc.Width;
+        b->ao->height = desc.Height;
+    }
+    b->aoView = aoView;
     b->debug = debug;
     b->scene = std::move(target);
 }
 
 // Submit the queued draws while the original depth and color pair is still bound.
 void before_clear(Bloom* b, IDirect3DDevice9* d, DWORD flags) {
-    if (b && (b->debug || !b->draws.empty()) && (flags & D3DCLEAR_ZBUFFER) && !(flags & D3DCLEAR_TARGET)) {
+    if (b && (b->debug || b->pending()) && (flags & D3DCLEAR_ZBUFFER) && !(flags & D3DCLEAR_TARGET)) {
         finish_bloom(b, d);
     }
 }
@@ -508,6 +527,8 @@ void touch_surface(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, IDirect3DSurfa
 
 void finish_bloom(Bloom* b, IDirect3DDevice9* d) {
     if (!b || !b->scene) return;
+    if (b->ao && b->ao->pending() && !b->debug)
+        b->ao->render(d,b->scene.get(),b->depth.get(),b->aoView);
     if (b->debug || !b->draws.empty()) {
         b->used = true;
         try {
@@ -530,7 +551,7 @@ void before_draw(Bloom* b, IDirect3DDevice9* d) {
     DWORD z = 0;
     if (b->pixel == "c94b7f6336c3c9e78592bd277d8d9e7504d3567525121c2fb4be40adacfa76d8" ||
         b->pixel == "4bf679d59a2643f7cef972ab6aa856008edf3dfcb2ae10420d265d2436004d48" ||
-        (!b->draws.empty() && SUCCEEDED(api->GetRenderState(d, D3DRS_ZENABLE, &z)) && !z))
+        (b->pending() && SUCCEEDED(api->GetRenderState(d, D3DRS_ZENABLE, &z)) && !z))
         finish_bloom(b, d);
 }
 
@@ -539,6 +560,14 @@ void record_emitter(Bloom* b, IDirect3DDevice9* d, D3DPRIMITIVETYPE type, INT ba
     if (!b || !b->scene || b->pixel.empty() || !count ||
         (type != D3DPT_TRIANGLELIST && type != D3DPT_TRIANGLESTRIP)) return;
     std::string_view vertex;
+    if (b->ao && !b->debug && b->aoView != AoView::bypass) {
+        IDirect3DVertexShader9* vs = nullptr;
+        if (SUCCEEDED(d->lpVtbl->GetVertexShader(d,&vs))) {
+            vertex = b->vertices.identify(vs);
+            b->ao->record(d,b->pixel,vertex,{{},type,base,min,vertices,start,count});
+        }
+    }
+    if (!b->bloom_enabled || diagnostic(b->aoView)) return;
     auto candidates = std::span<const Pair>(catalog);
     if (std::any_of(std::begin(unlit_catalog), std::end(unlit_catalog),
             [&](const Pair& pair) { return b->pixel == pair.ps; }))

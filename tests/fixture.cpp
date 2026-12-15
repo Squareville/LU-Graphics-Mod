@@ -17,7 +17,7 @@ void require(bool value, const char* operation) {
 
 // Exercise the production hash policy with the original rigid brick shader pair.
 // CMake verifies the FXO digest. No game shader bytes are shipped with the mod.
-void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool debug, const wchar_t* basic) {
+void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool debug, const wchar_t* basic, bool ao, bool mask, int bench) {
     auto* api = d->lpVtbl;
     FILE* file = nullptr;
     require(!_wfopen_s(&file, path, L"rb"), "open world effect");
@@ -106,6 +106,182 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
         check(api->CreatePixelShader(d, basicPixel, &ups), "unlit PS");
         unlitPS.reset(ups);
     }
+    DWORD flatContact = 0;
+    if (!debug) for (int scene : {0,1,2,3,4,5,6,7,8,9,10}) {
+        if (bench && scene != 0) break;
+        const bool ambientOnly = scene != 1;
+        const bool open = scene >= 2 && scene <= 4;
+        if (scene == 5) {
+            // Identical positions and depths, varying authored normals across the face.
+            for (auto& point : quad) point[3] = point[0] < 0 ? 0.f : .9f;
+            upload(vb,quad);
+        }
+        // A flat ambient-red receiver and a nearer small blocker. The fixed
+        // camera and transposed WVP match the stock brick shader contract.
+        D3DMATRIX projection{};
+        projection._11 = projection._22 = projection._34 = 1;
+        projection._33 = 1.001f;
+        projection._43 = -.101f;
+        IDirect3DStateBlock9* held = nullptr;
+        check(api->CreateStateBlock(d,D3DSBT_ALL,&held), "save AO test");
+        Com<IDirect3DStateBlock9> restore(held);
+        check(api->SetTransform(d,D3DTS_PROJECTION,&projection), "perspective");
+        Com<IDirect3DCubeTexture9> probe;
+        if (scene == 8 || bench == 3) {
+            for (auto& point : quad) point[3] = .55f;
+            upload(vb,quad);
+            IDirect3DCubeTexture9* cube = nullptr;
+            check(api->CreateCubeTexture(d,1,1,0,D3DFMT_A8R8G8B8,D3DPOOL_MANAGED,&cube,nullptr),"probe");
+            probe.reset(cube);
+            for (int i=0;i<6;++i) {
+                auto face = static_cast<D3DCUBEMAP_FACES>(i);
+                D3DLOCKED_RECT texel{};
+                check(cube->lpVtbl->LockRect(cube,face,0,&texel,nullptr,0),"probe lock");
+                *static_cast<DWORD*>(texel.pBits) = 0xffffffff;
+                check(cube->lpVtbl->UnlockRect(cube,face,0),"probe unlock");
+            }
+            check(api->SetTexture(d,0,reinterpret_cast<IDirect3DBaseTexture9*>(cube)),"probe binding");
+            const float eye[]{0,0,0,10};
+            check(api->SetVertexShaderConstantF(d,10,eye,1),"probe camera");
+        }
+        check(api->SetPixelShaderConstantF(d,3,scene == 7 ? white : off,1), "emission");
+        check(api->SetPixelShaderConstantF(d,5,white,1), "diffuse strength");
+        check(api->SetPixelShaderConstantF(d,8,scene == 6 || scene == 7 ? red : off,1), "rim color");
+        const float ambient[]{.6f,0,0,1};
+        check(api->SetVertexShaderConstantF(d,17,ambientOnly && (scene < 6 || scene >= 9) ? ambient : off,1), "ambient");
+        if (!ambientOnly) {
+            const float light[]{0,0,1,0};
+            check(api->SetVertexShaderConstantF(d,14,white,1), "upper hemisphere");
+            check(api->SetVertexShaderConstantF(d,15,white,1), "lower hemisphere");
+            check(api->SetVertexShaderConstantF(d,16,light,1), "direct light");
+            check(api->SetVertexShaderConstantF(d,18,ambient,1), "direct red");
+        }
+        // Optional throughput check. Time a warmed batch with one GPU readback
+        // at the end, and keep timing out of the shipped proxy.
+        LARGE_INTEGER begin{}, end{}, freq{};
+        for (int iteration=0; iteration < (bench ? 25 : 1); ++iteration) {
+            if (bench && iteration == 5) {
+                check(api->GetRenderTargetData(d,back,read), "flush warmup");
+                QueryPerformanceFrequency(&freq);
+                QueryPerformanceCounter(&begin);
+            }
+            check(api->Clear(d,0,nullptr,D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER|D3DCLEAR_STENCIL,0,1,0), "AO clear");
+            check(api->BeginScene(d), "AO begin");
+            if (bench == 3) check(api->SetPixelShaderConstantF(d,8,off,1),"reset pigment");
+            for (bool nearObject : {false,true}) {
+                if (open && nearObject) break;
+                float scale = nearObject ? .55f : 3.f;
+                float z = nearObject ? .76f : 1.f;
+                // Tilt an unobstructed plane across both axes, including at a distance.
+                const float slope = open ? 1.4f : (scene == 9 && !nearObject ? .15f : 0.f);
+                if (scene == 3) { scale *= 18; z = 26.5f; }
+                const float sx = scene == 4 ? 0.f : scale*slope, sy = scene == 4 ? scale*3.2f : sx*.4f;
+                const float wvp[]{scale,0,0,0, 0,scale,0,0, sx*projection._33,sy*projection._33,projection._33,z*projection._33-.101f, sx,sy,1,z};
+                check(api->SetVertexShaderConstantF(d,0,wvp,4), "AO WVP");
+                check(api->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,4,0,2), "AO draw");
+            }
+            if (scene == 10) {
+                // An excluded draw in front must still block the AO composite.
+                const float front[]{2,0,0,0, 0,2,0,0, 0,0,projection._33,.5f*projection._33-.101f, 0,0,1,.5f};
+                check(api->SetVertexShaderConstantF(d,0,front,4),"foreground WVP");
+                check(api->SetRenderState(d,D3DRS_ALPHATESTENABLE,TRUE),"exclude foreground");
+                check(api->SetRenderState(d,D3DRS_ALPHAFUNC,D3DCMP_ALWAYS),"visible foreground");
+                check(api->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,4,0,2),"foreground draw");
+                check(api->SetRenderState(d,D3DRS_ALPHATESTENABLE,FALSE),"restore alpha");
+            }
+            if (bench >= 2) {
+                // Keep pixel coverage small, vary the number of captured draw calls.
+                for (int i=0;i<1024;++i) {
+                    const float x = float(i%32-16)*.05f, y = float(i/32-16)*.05f;
+                    const float wvp[]{.08f,0,0,x, 0,.08f,0,y, 0,0,projection._33,.5f*projection._33-.101f, 0,0,1,.5f};
+                    if (bench == 3) {
+                        const float tint[]{float(i%17)/16.f,.5f,.25f,1};
+                        check(api->SetPixelShaderConstantF(d,8,tint,1), "batch pigment");
+                    }
+                    check(api->SetVertexShaderConstantF(d,0,wvp,4), "batch WVP");
+                    check(api->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,4,0,2), "batch draw");
+                }
+            }
+            check(api->Clear(d,0,nullptr,D3DCLEAR_ZBUFFER,0,1,0), "AO depth handoff");
+            check(api->EndScene(d), "AO end");
+            if (bench && iteration < 24) check(api->Present(d,nullptr,nullptr,nullptr,nullptr), "bench present");
+        }
+        check(api->GetRenderTargetData(d,back,read), "AO read");
+        if (bench) {
+            QueryPerformanceCounter(&end);
+            std::printf("4K batch ms/frame %.3f\n", 1000.0*(end.QuadPart-begin.QuadPart)/freq.QuadPart/20);
+            // Compare the final RGB frame across builds, outside the timed region.
+            D3DLOCKED_RECT frame{};
+            check(read->lpVtbl->LockRect(read,&frame,nullptr,D3DLOCK_READONLY),"benchmark lock");
+            unsigned hash = 2166136261u;
+            for (UINT y=0;y<height;++y) {
+                auto* line = reinterpret_cast<const DWORD*>(static_cast<BYTE*>(frame.pBits)+frame.Pitch*y);
+                for (UINT x=0;x<width;++x) hash = (hash ^ (line[x] & 0xffffffu))*16777619u;
+            }
+            check(read->lpVtbl->UnlockRect(read),"benchmark unlock");
+            std::printf("RGB %08x\n",hash);
+            return;
+        }
+        D3DLOCKED_RECT lock{};
+        check(read->lpVtbl->LockRect(read,&lock,nullptr,D3DLOCK_READONLY), "AO pixels");
+        auto* row = reinterpret_cast<const DWORD*>(static_cast<BYTE*>(lock.pBits)+lock.Pitch*(height/2));
+        DWORD darkest = 255;
+        for (UINT x=width*56/100+1; x<width*59/100; ++x) {
+            DWORD r = (row[x] >> 16) & 255;
+            if (r < darkest) darkest = r;
+        }
+        DWORD flat = (row[width/2] >> 16) & 255;
+        if (open) {
+            unsigned changed = 0;
+            darkest = 255;
+            // The far end of the steep plane projects to a narrow trapezoid.
+            const UINT margin = scene == 4 ? 16 : 8;
+            for (UINT y=height/2-height/margin; y<height/2+height/margin; ++y) {
+                auto* line = reinterpret_cast<const DWORD*>(static_cast<BYTE*>(lock.pBits)+lock.Pitch*y);
+                for (UINT x=width/2-width/margin; x<width/2+width/margin; ++x) {
+                    DWORD r = (line[x] >> 16) & 255;
+                    if (r < darkest) darkest = r;
+                    if (r != (mask ? 255u : 153u)) ++changed;
+                }
+            }
+            std::printf("open scene=%d changed=%u min=%lu\n",scene,changed,darkest);
+            require(!changed, "false occlusion on open slope");
+        }
+        if (mask) {
+            require(flat == 255 && (row[0] & 0xffffff) == 0xffffff, "isolated open visibility");
+            if (!open) require(darkest < 250, "isolated contact missing");
+            for (UINT x=0;x<width;++x) {
+                const DWORD rgb = row[x] & 0xffffff;
+                require(rgb == (rgb & 255)*0x010101, "scene color leaked into AO");
+            }
+        }
+        check(read->lpVtbl->UnlockRect(read), "AO unlock");
+        std::printf("AO enabled=%d scene=%d flat=%lu contact=%lu\n",ao,scene,flat,darkest);
+        if (!mask && scene == 6)
+            require(flat >= 20 && flat <= 22 && (ao ? darkest < flat && darkest > 0 : darkest == flat), "rim occlusion");
+        if (!mask && scene == 7)
+            require(flat == 255 && darkest == flat, "emission changed");
+        if (!mask && scene == 8)
+            require(flat >= 12 && flat <= 14 && (ao ? darkest < flat : darkest == flat), "reflection occlusion");
+        if (scene == 8) {
+            for (auto& point : quad) point[3] = 0;
+            upload(vb,quad);
+        }
+        if (!mask && scene < 6 && !open) require(flat >= 151 && flat <= 155 && (ao ? darkest + 3 < flat : darkest == flat), "AO contact mismatch");
+        if (!mask && scene==9)
+            require(flat==153 && (ao ? darkest+3 < flat : darkest==flat), "sloped contact lost");
+        if (!mask && scene==10) require(flat==153 && darkest==flat,"occlusion leaked onto foreground");
+        if (scene == 0) flatContact = darkest;
+        if (scene == 5) {
+            std::printf("flat normals=%lu smooth normals=%lu\n",flatContact,darkest);
+            require(ao ? darkest < flatContact : darkest == flatContact, "authored normal response");
+            for (auto& point : quad) point[3] = 0;
+            upload(vb,quad);
+        }
+        check(api->Present(d,nullptr,nullptr,nullptr,nullptr), "AO present");
+        check(held->lpVtbl->Apply(held), "restore AO test");
+    }
+    if (mask) { check(original->lpVtbl->Apply(original), "restore isolated fixture"); return; }
     DWORD fullHalo = 0, halfHalo = 0;
     for (int mode : {0, 1, 2, 4, 5, 6, 10, 11, 7, 8, 9, 3}) {
         const bool unlit = mode >= 7 && mode <= 9;
@@ -186,8 +362,16 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
             auto redAt = [&](UINT distance) { return (row[width * 3 / 8 - distance] >> 16) & 255; };
             require(redAt(1) > redAt(8) && redAt(8) > redAt(24) && redAt(24) > 0,
                     "expected a soft inner glow and faint outer halo");
-            for (UINT x = 2; x <= 64; ++x)
-                require(redAt(x) <= redAt(x-1) && redAt(x-1) - redAt(x) <= 3, "uneven halo falloff");
+            // Keep the 1.20x preset slope limit unless the measured falloff requires more.
+            DWORD maxStep = 0;
+            for (UINT x = 2; x <= 64; ++x) {
+                require(redAt(x) <= redAt(x-1), "non-monotonic halo falloff");
+                DWORD step = redAt(x-1) - redAt(x);
+                if (step > maxStep) maxStep = step;
+            }
+            std::printf("maximum halo step %lu\n",maxStep);
+            require(maxStep <= 4, "uneven halo falloff");
+            require(redAt(3) > 67, "expected stronger bloom than the previous preset");
             std::printf("edge red at 1, 8, 24, 64 pixels: %lu %lu %lu %lu\n",
                         redAt(1), redAt(8), redAt(24), redAt(64));
         }
@@ -391,6 +575,8 @@ int wmain(int argc, wchar_t** argv) {
     require(window != nullptr, "hidden fixture window failed");
     D3DPRESENT_PARAMETERS p{};
     p.BackBufferWidth = 640; p.BackBufferHeight = 360; p.BackBufferFormat = D3DFMT_X8R8G8B8;
+    const int bench = argc == 10 ? (!wcscmp(argv[9], L"--plastic") ? 3 : !wcscmp(argv[9], L"--dense") ? 2 : !wcscmp(argv[9], L"--bench")) : 0;
+    if (bench) { p.BackBufferWidth = 3840; p.BackBufferHeight = 2160; }
     p.BackBufferCount = 1; p.SwapEffect = D3DSWAPEFFECT_DISCARD; p.hDeviceWindow = window;
     p.Windowed = TRUE; p.EnableAutoDepthStencil = TRUE; p.AutoDepthStencilFormat = D3DFMT_D24S8;
     p.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
@@ -413,7 +599,8 @@ int wmain(int argc, wchar_t** argv) {
             p.BackBufferHeight = generation == 1 ? 512 : 360;
             check(device->lpVtbl->Reset(device, &p), "Reset");
         }
-        if (argc >= 6) test_bloom(device, argv[3], _wtoi(argv[4]) != 0, debug, argc == 7 ? argv[6] : nullptr);
+        if (argc >= 6) test_bloom(device, argv[3], _wtoi(argv[4]) != 0, debug, argc >= 7 ? argv[6] : nullptr, argc >= 8 && _wtoi(argv[7]) != 0, argc >= 9 && _wtoi(argv[8]) != 0, bench);
+        if (bench) return 0;
         if (debug) continue;
         for (unsigned i = 0; i < 5; ++i) frame(device, samples, generation, i);
     }

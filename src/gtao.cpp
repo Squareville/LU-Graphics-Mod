@@ -1,0 +1,231 @@
+#include "gtao.h"
+#include <DirectXMath.h>
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
+namespace lu {
+namespace {
+#include "LinearizeDepth.h"
+#include "ReconstructNormals.h"
+#include "IntegrateHorizons.h"
+#include "DenoiseVisibility.h"
+#include "SurfaceAmbient.h"
+#include "Covered.h"
+#include "CoveredNormal.h"
+#include "CoveredVertex.h"
+
+constexpr AoMaterial catalog[]{
+#include "gtao_materials.inc"
+};
+
+// Verify that factoring out the fixed camera leaves an affine model transform.
+bool compatible(IDirect3DDevice9* d, const D3DMATRIX& v, const D3DMATRIX& p, int clip) {
+    using namespace DirectX;
+    if (!(p._11 > 0 && p._22 > 0 && p._33 > 1 && p._43 < 0 && p._34 == 1 && p._44 == 0)) return false;
+    for (float x : {p._12,p._13,p._14,p._21,p._23,p._24,p._31,p._32,p._41,p._42})
+        if (!std::isfinite(x) || std::abs(x) > 1e-6f) return false;
+    XMFLOAT4X4 view, projection, bound;
+    std::memcpy(&view, &v, sizeof v);
+    std::memcpy(&projection, &p, sizeof p);
+    if (FAILED(d->lpVtbl->GetVertexShaderConstantF(d, clip, &bound._11, 4))) return false;
+    auto inverse = XMMatrixInverse(nullptr, XMLoadFloat4x4(&view) * XMLoadFloat4x4(&projection));
+    XMFLOAT4X4 world;
+    XMStoreFloat4x4(&world, XMMatrixTranspose(XMLoadFloat4x4(&bound)) * inverse);
+    for (auto& row : world.m) for (float value : row)
+        if (!std::isfinite(value) || std::abs(value) > 1e8f) return false;
+    return std::abs(world._14) <= .001f && std::abs(world._24) <= .001f &&
+           std::abs(world._34) <= .001f && std::abs(world._44 - 1) <= .001f;
+}
+
+}
+
+bool AoState::capture(IDirect3DDevice9* d, const AoMaterial& m) {
+    auto* api = d->lpVtbl;
+    material = &m;
+    control[0] = m.receiver ? 1.f : 0.f;
+    if (m.emission != Emission::none) {
+        float emission[4];
+        if (FAILED(api->GetPixelShaderConstantF(d,3,emission,1)) || !std::isfinite(emission[0])) return false;
+        control[1] = emission[0];
+    }
+    auto get = [](auto& ref, auto read) {
+        typename std::remove_reference_t<decltype(ref)>::pointer ptr = nullptr;
+        auto hr = read(&ptr);
+        ref.reset(ptr);
+        return SUCCEEDED(hr) && ptr;
+    };
+    D3DVERTEXELEMENT9 elements[MAXD3DDECLLENGTH+1];
+    UINT length = MAXD3DDECLLENGTH+1, frequency = 0;
+    D3DVERTEXBUFFER_DESC vd{};
+    D3DINDEXBUFFER_DESC id{};
+    if (!get(decl,[&](auto out){ return api->GetVertexDeclaration(d,out); }) ||
+        FAILED(decl->lpVtbl->GetDeclaration(decl.get(),elements,&length)) ||
+        length<2 || length>std::size(elements) || elements[length-1].Stream!=0xff) return false;
+    for (UINT i=0;i+1<length;++i) if (elements[i].Stream != 0) return false;
+    if (!get(vb,[&](auto out){ return api->GetStreamSource(d,0,out,&offset,&stride); }) || !stride ||
+        FAILED(api->GetStreamSourceFreq(d,0,&frequency)) || frequency!=1 ||
+        FAILED(vb->lpVtbl->GetDesc(vb.get(),&vd)) || (vd.Usage & D3DUSAGE_DYNAMIC) ||
+        !get(ib,[&](auto out){ return api->GetIndices(d,out); }) ||
+        FAILED(ib->lpVtbl->GetDesc(ib.get(),&id)) || (id.Usage & D3DUSAGE_DYNAMIC) ||
+        !get(vs,[&](auto out){ return api->GetVertexShader(d,out); }) ||
+        FAILED(api->GetVertexShaderConstantF(d,0,vertex,70)) ||
+        FAILED(api->GetScissorRect(d,&scissor))) return false;
+    for (size_t i=0;i<std::size(keys);++i)
+        if (FAILED(api->GetRenderState(d,keys[i],&values[i]))) return false;
+    return values[std::size(keys)-1]==D3DCMP_LESS || values[std::size(keys)-1]==D3DCMP_LESSEQUAL;
+}
+
+HRESULT AoState::apply(IDirect3DDevice9* d,const AoState* prev) const {
+    auto* api = d->lpVtbl;
+    if ((!prev || decl != prev->decl) && FAILED(api->SetVertexDeclaration(d,decl.get()))) return E_FAIL;
+    if (!prev && FAILED(api->SetStreamSourceFreq(d,0,1))) return E_FAIL;
+    if ((!prev || vb != prev->vb || offset != prev->offset || stride != prev->stride) &&
+        FAILED(api->SetStreamSource(d,0,vb.get(),offset,stride))) return E_FAIL;
+    if ((!prev || ib != prev->ib) && FAILED(api->SetIndices(d,ib.get()))) return E_FAIL;
+    if ((!prev || vs != prev->vs) && FAILED(api->SetVertexShader(d,vs.get()))) return E_FAIL;
+    if (FAILED(api->SetVertexShaderConstantF(d,0,vertex,70))) return E_FAIL;
+    if ((!prev || std::memcmp(&scissor,&prev->scissor,sizeof scissor)) &&
+        FAILED(api->SetScissorRect(d,&scissor))) return E_FAIL;
+    for (size_t i=0;i<std::size(keys);++i) {
+        if (prev && values[i] == prev->values[i]) continue;
+        if (FAILED(api->SetRenderState(d,keys[i],values[i]))) return E_FAIL;
+    }
+    if ((!prev || prev->shader != shader) && FAILED(api->SetPixelShader(d,shader))) return E_FAIL;
+    if ((!prev || std::memcmp(prev->control,control,sizeof control)) &&
+        FAILED(api->SetPixelShaderConstantF(d,0,control,1))) return E_FAIL;
+    return S_OK;
+}
+
+void Gtao::record(IDirect3DDevice9* d, std::string_view ps, std::string_view vs, IndexedReplay draw) try {
+    if (failed || vs.empty()) return;
+    const auto key = std::pair{ps,vs};
+    auto m = std::lower_bound(std::begin(catalog),std::end(catalog),key,
+        [](const AoMaterial& a, auto k){ return std::pair{a.ps,a.vs} < k; });
+    if (m == std::end(catalog) || m->ps != ps || m->vs != vs) return;
+    auto* api = d->lpVtbl;
+    DWORD color = 0;
+    for (auto [state, expected] : {std::pair{D3DRS_ZENABLE,1u}, {D3DRS_ZWRITEENABLE,1u},
+         {D3DRS_STENCILENABLE,0u}, {D3DRS_ALPHABLENDENABLE,0u}, {D3DRS_SRGBWRITEENABLE,0u},
+         {D3DRS_ALPHATESTENABLE,0u}, {D3DRS_CLIPPLANEENABLE,0u}, {D3DRS_MULTISAMPLEMASK,~0u}}) {
+        DWORD value = 0;
+        if (FAILED(api->GetRenderState(d,state,&value)) || value != expected) return;
+    }
+    if (FAILED(api->GetRenderState(d,D3DRS_COLORWRITEENABLE,&color)) || (color & 7)!=7) return;
+    D3DMATRIX v{}, p{};
+    D3DVIEWPORT9 vp{};
+    if (FAILED(api->GetViewport(d,&vp)) || vp.X || vp.Y || vp.Width != width || vp.Height != height || vp.MinZ != 0 || vp.MaxZ != 1 ||
+        FAILED(api->GetTransform(d,D3DTS_VIEW,&v)) || FAILED(api->GetTransform(d,D3DTS_PROJECTION,&p)) ||
+        !compatible(d,v,p,m->clip)) return;
+    if (!draws.empty() && (std::memcmp(&v,&view,sizeof v) || std::memcmp(&p,&projection,sizeof p))) return;
+    view = v;
+    projection = p;
+    if (draws.size() >= 4096) { failed = true; return; }
+    auto& state = states.emplace_back();
+    if (!state.capture(d,*m)) { states.pop_back(); return; }
+    draws.push_back(std::move(draw));
+    receivers |= m->receiver;
+} catch (const std::bad_alloc&) { failed = true; }
+
+HRESULT Gtao::prepare(IDirect3DDevice9* d, const D3DSURFACE_DESC& desc) {
+    const auto shader = [&](const BYTE* bytes, auto& out) {
+        return out ? S_OK : create_pixel_shader(d,reinterpret_cast<const DWORD*>(bytes),out);
+    };
+    HRESULT hr;
+    if (FAILED(hr = shader(LinearizeDepth,linearize)) || FAILED(hr = shader(ReconstructNormals,normals)) ||
+        FAILED(hr = shader(IntegrateHorizons,horizons)) || FAILED(hr = shader(DenoiseVisibility,denoise)) ||
+        FAILED(hr = shader(SurfaceAmbient,compose)) ||
+        FAILED(hr = shader(Covered,covered)) || FAILED(hr = shader(CoveredNormal,coveredNormal))) return hr;
+    if (FAILED(hr=shader(CoveredVertex,coveredVertex))) return hr;
+    const UINT w = desc.Width, h = desc.Height;
+    if (t.coverage.width==w && t.coverage.height==h) return S_OK;
+    t = {};
+    Targets next;
+    auto* api = d->lpVtbl;
+    IDirect3DTexture9* texture = nullptr;
+    constexpr auto intz = static_cast<D3DFORMAT>(MAKEFOURCC('I','N','T','Z'));
+    hr = api->CreateTexture(d,w,h,1,D3DUSAGE_DEPTHSTENCIL,intz,D3DPOOL_DEFAULT,&texture,nullptr);
+    if (FAILED(hr)) return hr;
+    next.depth.texture.reset(texture);
+    IDirect3DSurface9* surface = nullptr;
+    if (FAILED(hr = texture->lpVtbl->GetSurfaceLevel(texture,0,&surface))) return hr;
+    next.depth.surface.reset(surface);
+    for (auto* target : {&next.coverage,&next.linear,&next.normals,&next.raw,&next.visibility}) {
+        const auto format = target == &next.linear ? D3DFMT_R32F : D3DFMT_X8R8G8B8;
+        if (FAILED(hr = create_texture_target(d,w,h,*target,format))) return hr;
+    }
+    t = std::move(next);
+    return S_OK;
+}
+
+HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSurface9* depth, AoView mode) {
+    const bool isolated = mode == AoView::isolated;
+    auto* api = d->lpVtbl;
+    D3DSURFACE_DESC desc{}, ds{};
+    D3DVIEWPORT9 vp{};
+    if (FAILED(color->lpVtbl->GetDesc(color,&desc)) || FAILED(depth->lpVtbl->GetDesc(depth,&ds)) ||
+        desc.Format != D3DFMT_X8R8G8B8 || ds.Format != D3DFMT_D24S8 ||
+        ds.Width != desc.Width || ds.Height != desc.Height || ds.MultiSampleType != desc.MultiSampleType ||
+        FAILED(api->GetViewport(d,&vp))) return D3DERR_NOTAVAILABLE;
+    IDirect3DSurface9* secondary = nullptr;
+    if (SUCCEEDED(api->GetRenderTarget(d,1,&secondary)) && secondary) {
+        secondary->lpVtbl->Release(secondary);
+        return D3DERR_NOTAVAILABLE;
+    }
+    idle_frames = 0;
+    auto hr = prepare(d,desc);
+    if (FAILED(hr)) return hr;
+    IDirect3DStateBlock9* block = nullptr;
+    if (FAILED(hr = api->CreateStateBlock(d,D3DSBT_ALL,&block))) return hr;
+    Com<IDirect3DStateBlock9> saved(block);
+    const auto w = desc.Width, h = desc.Height;
+    const auto run = [&]() -> HRESULT {
+        HRESULT status;
+        const float axes[]{view._11,view._21,view._31,0, view._12,view._22,view._32,0, view._13,view._23,view._33,0};
+        if (FAILED(status=api->SetDepthStencilSurface(d,nullptr)) ||
+            FAILED(status=api->SetRenderTarget(d,0,t.coverage.surface.get())) ||
+            FAILED(status=api->SetDepthStencilSurface(d,t.depth.surface.get())) ||
+            FAILED(status=api->SetPixelShaderConstantF(d,1,axes,3))) return status;
+        for (auto [key,value] : {std::pair{D3DRS_ZENABLE,1u},{D3DRS_ZWRITEENABLE,1u},
+             {D3DRS_ALPHATESTENABLE,0u},{D3DRS_FOGENABLE,0u},{D3DRS_ALPHABLENDENABLE,0u},
+             {D3DRS_STENCILENABLE,0u},{D3DRS_CLIPPLANEENABLE,0u},{D3DRS_MULTISAMPLEMASK,~0u}})
+            if (FAILED(status=api->SetRenderState(d,key,value))) return status;
+        status=draw_depth_equal_replay(d,t.coverage,draws,[&](size_t i) {
+            auto& state=states[i];
+            const auto& m=*state.material;
+            state.shader = m.emission==Emission::vertex ? coveredVertex.get() :
+                           m.world_normal ? coveredNormal.get() : covered.get();
+            return state.apply(d,i ? &states[i-1] : nullptr);
+        },true);
+        if (FAILED(status)) return status;
+        const float params[]{projection._33,projection._43,1/projection._11,1/projection._22,
+                             1.f/w,1.f/h,.65f,isolated ? 1.f : 0.f};
+        auto pass = [&](TextureTarget& dest, auto& shader, TextureTarget& input, IDirect3DTexture9* aux = nullptr) {
+            return draw_pixel_pass(d,dest.surface.get(),w,h,shader.get(),input.texture.get(),D3DTEXF_POINT,params,aux);
+        };
+        IDirect3DTexture9* const normalInput[]{t.coverage.texture.get()};
+        if (FAILED(status = pass(t.linear,linearize,t.depth)) ||
+            FAILED(status = pass(t.normals,normals,t.linear)) ||
+            FAILED(status = draw_pixel_pass(d,t.raw.surface.get(),w,h,horizons.get(),t.linear.texture.get(),
+                                            D3DTEXF_POINT,params,t.normals.texture.get(),false,normalInput))) return status;
+        // Show the filtered visibility before strength, lighting, and bloom.
+        if (isolated) return draw_pixel_pass(d,color,w,h,denoise.get(),t.linear.texture.get(),
+                                             D3DTEXF_POINT,params,t.raw.texture.get());
+        if (FAILED(status = draw_pixel_pass(d,t.visibility.surface.get(),w,h,denoise.get(),
+            t.linear.texture.get(),D3DTEXF_POINT,params,t.raw.texture.get()))) return status;
+
+        const float settings[]{.5f,mode==AoView::applied ? 1.f : mode==AoView::coverage ? 2.f : 0.f,1.f/w,1.f/h};
+        IDirect3DTexture9* const extra[]{t.depth.texture.get()};
+        return draw_pixel_pass(d,color,w,h,compose.get(),t.visibility.texture.get(),
+            D3DTEXF_POINT,settings,t.coverage.texture.get(),false,extra,false,nullptr,
+            diagnostic(mode) ? nullptr : depth);
+    };
+    try { hr = run(); } catch (const std::bad_alloc&) { hr = E_OUTOFMEMORY; }
+    for (DWORD i=0;i<3;++i) api->SetTexture(d,i,nullptr);
+    api->SetDepthStencilSurface(d,nullptr);
+    for (auto restored : {api->SetRenderTarget(d,0,color),api->SetDepthStencilSurface(d,depth),
+                          block->lpVtbl->Apply(block),api->SetViewport(d,&vp)})
+        if (FAILED(restored)) hr = restored;
+    return hr;
+}
+} // namespace lu

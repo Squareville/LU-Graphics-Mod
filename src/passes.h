@@ -23,14 +23,15 @@ HRESULT create_texture_target(IDirect3DDevice9* device, UINT width, UINT height,
                               D3DFORMAT format = D3DFMT_X8R8G8B8);
 HRESULT create_pixel_shader(IDirect3DDevice9* device, const DWORD* bytecode, Com<IDirect3DPixelShader9>& output);
 HRESULT draw_depth_equal_replay(IDirect3DDevice9* device, const TextureTarget& target,
-                                std::span<const IndexedReplay> draws, const std::function<HRESULT(size_t)>& bind);
+                                std::span<const IndexedReplay> draws, const std::function<HRESULT(size_t)>& bind, bool rebuild_depth = false);
 HRESULT isolate_linear_table_fog(IDirect3DDevice9* device);
 HRESULT draw_pixel_pass(IDirect3DDevice9* device, IDirect3DSurface9* destination, UINT width, UINT height,
                         IDirect3DPixelShader9* pixel, IDirect3DTexture9* input,
                         D3DTEXTUREFILTERTYPE filter, std::span<const float> constants = {},
                         IDirect3DTexture9* second = nullptr, bool additive = false,
                         std::span<IDirect3DTexture9* const> extra_inputs = {}, bool write_alpha = false,
-                        const RECT* destination_rect = nullptr);
+                        const RECT* destination_rect = nullptr,
+                        IDirect3DSurface9* multiply_depth = nullptr);
 
 
 } // namespace lu
