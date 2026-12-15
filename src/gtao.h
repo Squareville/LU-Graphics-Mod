@@ -19,6 +19,8 @@ struct AoMaterial {
     Rim rim = Rim::none;
     int terrain = -1, pigment = -1;
     DWORD sampler = 0; // Verified color sampler slot, zero if unknown.
+    int specular=-1;
+    bool ambient=true, darkSampler=false;
 };
 
 const AoMaterial* lookupMaterial(std::string_view ps, std::string_view vs);
@@ -48,11 +50,13 @@ struct AoState {
     Owners owners;
     const char* rule="material";
     bool usesColor() const { return cutout || material->emission==Emission::unlitTexture; }
-    bool captureColor(IDirect3DDevice9*,DWORD);
-    void captureRim(IDirect3DDevice9*);
+    Com<IDirect3DBaseTexture9> specularMap;
+    DWORD specularSampler[D3DSAMP_SRGBTEXTURE]{};
+    float fill[4]{}; // weighted environment RGB and fog validity
+    void captureLighting(IDirect3DDevice9*,bool,bool);
     IDirect3DPixelShader9* shader = nullptr;
     const AoMaterial* material = nullptr;
-    bool capture(IDirect3DDevice9*,const AoMaterial&,bool);
+    bool capture(IDirect3DDevice9*,const AoMaterial&,bool,bool);
     HRESULT apply(IDirect3DDevice9*,const AoState*) const;
 };
 
@@ -77,7 +81,8 @@ struct Gtao {
     HRESULT projectShadows(IDirect3DDevice9*, IDirect3DSurface9*, IDirect3DSurface9*, bool, bool);
     float bleed=0, aoStrength=.5f;
     Com<IDirect3DPixelShader9> bounce, filterBounce, surfaceBounce;
-    Com<IDirect3DPixelShader9> casterDebug;
+    Com<IDirect3DPixelShader9> casterDebug, specularShader, mappedHighlight;
+    HRESULT addSpecular(IDirect3DDevice9*,IDirect3DSurface9*,IDirect3DSurface9*,bool);
     Com<IDirect3DPixelShader9> linearize, normals, horizons, denoise, compose, covered, coveredCutout, coveredNormal, coveredVertex, coveredUnlit, coveredUnlitTexture;
     std::array<Com<IDirect3DPixelShader9>,size_t(Rim::count)> rimShaders;
     std::vector<IndexedReplay> draws;

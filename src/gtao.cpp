@@ -10,6 +10,8 @@
 
 namespace lu {
 namespace {
+#include "AmbientHighlight.h"
+#include "MappedHighlight.h"
 #include "LinearizeDepth.h"
 #include "ReconstructNormals.h"
 #include "IntegrateHorizons.h"
@@ -55,7 +57,8 @@ bool compatible(IDirect3DDevice9* d, const D3DMATRIX& v, const D3DMATRIX& p, int
 
 }
 
-bool AoState::captureColor(IDirect3DDevice9* d,DWORD slot) {
+static bool captureTexture(IDirect3DDevice9* d,DWORD slot,Com<IDirect3DBaseTexture9>& color,
+                           DWORD (&sampler)[D3DSAMP_SRGBTEXTURE]) {
     auto* api=d->lpVtbl;
     IDirect3DBaseTexture9* bound=nullptr;
     if (FAILED(api->GetTexture(d,slot,&bound)) || !bound) return false;
@@ -71,7 +74,7 @@ bool AoState::captureColor(IDirect3DDevice9* d,DWORD slot) {
 }
 
 // Missing material data leaves the regular 50% composite intact.
-void AoState::captureRim(IDirect3DDevice9* d) {
+void AoState::captureLighting(IDirect3DDevice9* d,bool needRim,bool specular) {
     const auto& m = *material;
     auto* api = d->lpVtbl;
     DWORD enabled = 0;
@@ -89,14 +92,33 @@ void AoState::captureRim(IDirect3DDevice9* d) {
     float scale[4]{1};
     if (m.terrain>=0 && FAILED(api->GetPixelShaderConstantF(d,m.terrain,scale,1))) return;
     if (!std::isfinite(scale[0]) || scale[0]<=0) return;
+    if (specular && m.specular>=0) {
+        const auto* sun=vertex+4*m.light;
+        const auto* sky=sun-8;
+        const auto* ambient=m.ambient ? sun+4 : sky;
+        float spec[4];
+        float len=sun[0]*sun[0]+sun[1]*sun[1]+sun[2]*sun[2];
+        if (len>0 && std::isfinite(len) && SUCCEEDED(api->GetPixelShaderConstantF(d,m.specular,spec,1))) {
+            // Use specular intensity as the material response. Hue comes from the environment.
+            float gain=std::clamp(std::max({spec[0],spec[1],spec[2]}),0.f,1.f)*scale[0];
+            for (int k=0;k<3;++k) {
+                float channel=(sky[k]+ambient[k])*.5f*gain;
+                fill[k]=std::isfinite(channel) ? std::clamp(channel,0.f,1.f) : 0.f;
+            }
+            fill[3]=std::max({fill[0],fill[1],fill[2]});
+            if (fill[3] && m.darkSampler && !captureTexture(d,1,specularMap,specularSampler))
+                fill[3]=0;
+        }
+    }
+    if (!needRim || m.rim==Rim::none) return;
     if (m.pigment>=0 && FAILED(api->GetPixelShaderConstantF(d,m.pigment,pigment,1))) return;
-    if (m.sampler && !captureColor(d,m.sampler)) return;
+    if (m.sampler && !captureTexture(d,m.sampler,color,sampler)) return;
     control[2]=scale[0];
     control[3]=m.emission==Emission::vertex ? 1.f : 0.f;
     rim=m.rim;
 }
 
-bool AoState::capture(IDirect3DDevice9* d, const AoMaterial& m, bool needRim) {
+bool AoState::capture(IDirect3DDevice9* d, const AoMaterial& m, bool needRim,bool specular) {
     auto* api = d->lpVtbl;
     material = &m;
     control[0] = m.receiver ? 1.f : 0.f;
@@ -129,8 +151,8 @@ bool AoState::capture(IDirect3DDevice9* d, const AoMaterial& m, bool needRim) {
         FAILED(api->GetScissorRect(d,&scissor))) return false;
     for (size_t i=0;i<std::size(keys);++i)
         if (FAILED(api->GetRenderState(d,keys[i],&values[i]))) return false;
-    if (usesColor() && !captureColor(d,0)) return false;
-    if (needRim && m.rim!=Rim::none) captureRim(d);
+    if (usesColor() && !captureTexture(d,0,color,sampler)) return false;
+    if ((needRim && m.rim!=Rim::none) || (specular && m.specular>=0)) captureLighting(d,needRim,specular);
     return values[std::size(keys)-1]==D3DCMP_LESS || values[std::size(keys)-1]==D3DCMP_LESSEQUAL;
 }
 
@@ -242,7 +264,7 @@ void Gtao::record(IDirect3DDevice9* d, std::string_view ps, std::string_view vs,
     if (draws.size() >= 4096) { failed = true; return; }
     auto& state = states.emplace_back();
     state.cutout=alpha!=0;
-    if (!state.capture(d,*m,needRim)) { states.pop_back(); return; }
+    if (!state.capture(d,*m,needRim,shadowSettings.specular.enabled || shadowSettings.specular.debug)) { states.pop_back(); return; }
     if (state.cutout) state.control[0]=1;
     state.equipment=m->caster==Caster::item;
     if (m->caster!=Caster::other) state.group=Group::characters;
@@ -308,6 +330,56 @@ HRESULT Gtao::prepare(IDirect3DDevice9* d, const D3DSURFACE_DESC& desc, bool onl
     return S_OK;
 }
 
+// Add only on the original opaque depth samples, after sunlight shadows and
+// before GTAO. No extra render target or depth resolve is required.
+HRESULT Gtao::addSpecular(IDirect3DDevice9* d,IDirect3DSurface9* color,IDirect3DSurface9* depth,bool debug) {
+    auto* api=d->lpVtbl;
+    const auto& settings=shadowSettings.specular;
+    if (!debug && (!settings.enabled || !settings.strength)) return S_OK;
+    if (!specularShader && FAILED(create_pixel_shader(d,reinterpret_cast<const DWORD*>(AmbientHighlight),specularShader))) return E_FAIL;
+    if (FAILED(api->SetDepthStencilSurface(d,nullptr)) || FAILED(api->SetRenderTarget(d,0,color)) ||
+        FAILED(api->SetDepthStencilSurface(d,depth))) return E_FAIL;
+    for (auto [k,v]:{std::pair{D3DRS_ZENABLE,1u},{D3DRS_ZWRITEENABLE,0u},{D3DRS_STENCILENABLE,0u},
+            {D3DRS_ALPHATESTENABLE,0u},{D3DRS_FOGENABLE,0u},{D3DRS_SRGBWRITEENABLE,0u},
+            {D3DRS_SCISSORTESTENABLE,0u},{D3DRS_CLIPPLANEENABLE,0u},{D3DRS_COLORWRITEENABLE,7u},
+            {D3DRS_MULTISAMPLEANTIALIAS,1u},{D3DRS_MULTISAMPLEMASK,~0u},
+            {D3DRS_ALPHABLENDENABLE,1u},{D3DRS_SEPARATEALPHABLENDENABLE,0u},
+            {D3DRS_SRCBLEND,D3DBLEND_ONE},{D3DRS_DESTBLEND,D3DBLEND_ONE},{D3DRS_BLENDOP,D3DBLENDOP_ADD}})
+        if (FAILED(api->SetRenderState(d,k,v))) return E_FAIL;
+    if (debug && FAILED(api->Clear(d,0,nullptr,D3DCLEAR_TARGET,0,1,0))) return E_FAIL;
+    const float axes[]{view._11,view._21,view._31,0,view._12,view._22,view._32,0,view._13,view._23,view._33,view._43};
+    const float screen[]{1.f/width,1.f/height,1/projection._11,1/projection._22};
+    if (FAILED(api->SetPixelShaderConstantF(d,1,axes,3)) || FAILED(api->SetPixelShaderConstantF(d,8,screen,1))) return E_FAIL;
+    const AoState* prev=nullptr;
+    for (size_t i=0;i<states.size();++i) {
+        auto& s=states[i];
+        if (!s.fill[3]) continue;
+        const auto& draw=draws[i];
+        const float* sun=s.vertex+4*s.material->light;
+        float params[]{s.fog[0],s.fog[1],0,0,sun[0],sun[1],sun[2],settings.exponent,
+                       s.fill[0]*settings.strength,s.fill[1]*settings.strength,s.fill[2]*settings.strength,0};
+        s.rim=Rim::none;
+        s.shader=specularShader.get();
+        if (s.specularMap) {
+            if (!mappedHighlight && FAILED(create_pixel_shader(d,reinterpret_cast<const DWORD*>(MappedHighlight),mappedHighlight)))
+                return E_FAIL;
+            s.shader=mappedHighlight.get();
+            if ((!prev || prev->specularMap!=s.specularMap) && FAILED(api->SetTexture(d,1,s.specularMap.get())))
+                return E_FAIL;
+            for (DWORD k=1;k<=D3DSAMP_SRGBTEXTURE;++k) {
+                if (prev && prev->specularMap && prev->specularSampler[k-1]==s.specularSampler[k-1]) continue;
+                if (FAILED(api->SetSamplerState(d,1,D3DSAMPLERSTATETYPE(k),s.specularSampler[k-1]))) return E_FAIL;
+            }
+        }
+        s.control[3]=s.material->emission==Emission::vertex ? 1.f : 0.f;
+        s.values[std::size(AoState::keys)-1]=D3DCMP_EQUAL;
+        if (FAILED(s.apply(d,prev)) || FAILED(api->SetPixelShaderConstantF(d,5,params,3)) ||
+            FAILED(api->DrawIndexedPrimitive(d,draw.type,draw.base,draw.min_vertex,draw.vertex_count,draw.start_index,draw.primitives))) return E_FAIL;
+        prev=&s;
+    }
+    return S_OK;
+}
+
 HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSurface9* depth, AoView mode) {
     const bool isolated = mode == AoView::isolated;
     auto* api = d->lpVtbl;
@@ -329,7 +401,8 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
         auto result=create_pixel_shader(d,reinterpret_cast<const DWORD*>(CoveredCutout),coveredCutout);
         if (FAILED(result)) return result;
     }
-    auto hr = classify ? (casterDebug ? S_OK :
+    bool highlightOnly=mode==AoView::specular || (mode==AoView::bypass && !shadows);
+    auto hr = highlightOnly ? S_OK : classify ? (casterDebug ? S_OK :
         create_pixel_shader(d,reinterpret_cast<const DWORD*>(CasterDebug),casterDebug)) : prepare(d,desc,onlyShadow);
     if (FAILED(hr)) return hr;
     IDirect3DStateBlock9* block = nullptr;
@@ -338,6 +411,7 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
     const auto w = desc.Width, h = desc.Height;
     const auto run = [&]() -> HRESULT {
         HRESULT status;
+        if (highlightOnly) return addSpecular(d,color,depth,mode==AoView::specular);
         bricks.begin();
         if (shadows || classify) {
             if (classify || !shadowSettings.everything) resolveOwners(*this);
@@ -433,8 +507,13 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
         if (shadows) {
             auto result=projectShadows(d,color,depth,mode==AoView::shadow,desc.MultiSampleType!=D3DMULTISAMPLE_NONE);
             report.result=result;
-            if (onlyShadow) return result;
+            if (onlyShadow && mode!=AoView::bypass) return result;
         }
+        if ((mode==AoView::normal || mode==AoView::bypass) && shadowSettings.specular.enabled) {
+            status=addSpecular(d,color,depth,false);
+            if (FAILED(status)) return status;
+        }
+        if (onlyShadow) return S_OK;
         const float params[]{projection._33,projection._43,1/projection._11,1/projection._22,
                              1.f/w,1.f/h,1.3f,isolated ? 1.f : 0.f};
         auto pass = [&](TextureTarget& dest, auto& shader, TextureTarget& input, IDirect3DTexture9* aux = nullptr) {

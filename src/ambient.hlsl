@@ -71,6 +71,31 @@ Outputs RimDecal(Surface s) {
     return Plastic(s,lerp(s.tint.rgb,decal.rgb,decal.a));
 }
 
+// Reuse the stock skinned/rigid vertex outputs at native sample coverage.
+// VPOS is already centered at integer coordinates on D3D9.
+float4 FillSun : register(c6); // world direction toward sun, exponent
+float4 FillColor : register(c7);
+float4 FillScreen : register(c8);
+float4 AmbientHighlight(Surface s, float2 pixel : VPOS) : COLOR0 {
+    float2 ray = (pixel*FillScreen.xy*2-1)*float2(1,-1)*FillScreen.zw;
+    float3 V = -normalize(ViewX.xyz*ray.x + ViewY.xyz*ray.y + ViewZ.xyz);
+    float3 L = normalize(FillSun.xyz)*float3(-1,1,-1);
+    float3 N = normalize(s.normal);
+    float3 H = V+L;
+    H *= rsqrt(max(dot(H,H),1e-8));
+    float gloss = pow(saturate(dot(N,H)),FillSun.w) * saturate(dot(N,L));
+    float fog = saturate(dot(float4(s.position,1),ViewZ)*Fog.x + Fog.y);
+    float emission = Control.y * lerp(1,s.tint.a,Control.w);
+    // Opposite azimuths converge at the zenith.
+    float separation = length(L.xz);
+    return float4(FillColor.rgb*gloss*separation*fog*(1-saturate(emission)),0);
+}
+
+// LU's darkSampler RGB masks specular. Alpha belongs to the cubemap.
+float4 MappedHighlight(Surface s, float2 pixel : VPOS) : COLOR0 {
+    return AmbientHighlight(s,pixel)*float4(tex2D(SurfaceColor,s.uv).rgb,1);
+}
+
 sampler2D Visibility : register(s0);
 sampler2D Coverage : register(s1);
 sampler2D Depth : register(s2);

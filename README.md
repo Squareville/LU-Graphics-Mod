@@ -64,6 +64,40 @@ apply. Particles, blended and alpha-tested draws are excluded.
 Basic_NoLighting_VertColor also matches GrayBubble_Ghost. Color from overlapping
 effects can affect the resolved brightness. Debug and normal rendering share the brightness gate.
 
+## Ambient specular
+
+On 2026-12-15 the owner requested "Start with the ambient specular lobe as you described, with the configurable strength and exponent and its own debug view."
+
+Under [AmbientSpecular] in LU-Graphics.ini, set Enabled=1 and restart.
+The sample ships disabled. Strength is a percentage from 0 to 100 (default
+25). Exponent is a positive integer up to 1024 (default 96). Larger exponents
+tighten the highlight. Debug=1 starts in isolation, and Debug=0 starts normally.
+
+- Ctrl+J shows only the added highlight on black, before GTAO. Press again to return.
+- Ctrl+K toggles the contribution in the normal scene for a direct comparison.
+
+The light mirrors the horizontal components of LU's sun and retains its
+elevation. Its strength fades with the sun's horizontal length to avoid
+doubling an overhead highlight. Each draw averages its own upper hemisphere
+and ambient RGB, using the upper hemisphere alone where ambient is absent.
+The largest stock specular channel scales the response. Fog, terrain scale
+and supported emission masks attenuate it.
+
+On 2026-12-15 the owner asked “LU has a minifigs shader with a specular map. Can we use that?”
+and approved a “slightly tighter lobe” at exponent 96 with 25% strength.
+The four stock darkSampler pixel shaders (eight rigid and skinned pairs)
+multiply the extra highlight by the original map’s RGB at TEXCOORD0.
+Alpha remains reserved for LU’s cubemap reflections. Ctrl+J uses the same
+mask. Unmapped materials retain the uniform response. If a mapped texture
+cannot be replayed safely, the extra highlight is skipped for that draw.
+
+The extra pass replays eligible geometry at equal native depth after directional
+shadows and before GTAO. It uses the stock vertex shader for skinning and
+world normals. It works independently of bloom, shadows and GTAO.
+Coverage is limited to the 88 audited world and equipment shader pairs with
+the required normal and position outputs. Low, no-environment, unlit,
+transparent and separate front-end shader variants are outside that set.
+
 ## Ground-truth ambient occlusion (GTAO)
 
 On 2026-12-14 the project owner said “GTAO should be disabled by default,

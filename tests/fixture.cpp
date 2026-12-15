@@ -739,6 +739,20 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
     DWORD vertex[331]{}, pixel[311]{};
     require(!fseek(file, 116888, SEEK_SET) && fread(vertex, sizeof vertex, 1, file) == 1 &&
             !fseek(file, 129656, SEEK_SET) && fread(pixel, sizeof pixel, 1, file) == 1, "read brick shaders");
+    Com<IDirect3DVertexShader9> mappedVS;
+    Com<IDirect3DPixelShader9> mappedPS;
+    if (mask>=5) {
+        // Stock brick darkSampler variant from the same pinned world effect.
+        DWORD mv[317]{},mp[388]{};
+        require(!fseek(file,176216,SEEK_SET) && fread(mv,sizeof mv,1,file)==1 &&
+                !fseek(file,158916,SEEK_SET) && fread(mp,sizeof mp,1,file)==1,"read mapped shaders");
+        IDirect3DVertexShader9* v=nullptr;
+        IDirect3DPixelShader9* p=nullptr;
+        check(api->CreateVertexShader(d,mv,&v),"mapped VS");
+        check(api->CreatePixelShader(d,mp,&p),"mapped PS");
+        mappedVS.reset(v);
+        mappedPS.reset(p);
+    }
     DWORD superPixel[397]{};
     require(!fseek(file, 99132, SEEK_SET) && fread(superPixel, sizeof superPixel, 1, file) == 1, "read super brick");
     fclose(file);
@@ -825,10 +839,21 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
     if (!debug) for (int scene : {0,1,2,3,4,5,6,7,8,9,10}) {
         if (bench && scene != 0) break;
         if (mask>=3) check(api->SetVertexShaderConstantF(d,19,white,1),"neutral pigment");
-        if (mask>=3 && scene!=0 && scene!=2 && scene!=10) continue;
+        const bool highlight=mask>=5;
+        const bool mapped=highlight && scene==2;
+        if (highlight) {
+            if (!mapped && scene!=0 && scene!=6 && scene!=7 && scene!=9) continue;
+            // At screen center V=(0,0,-1). N bisects V and the mirrored sun.
+            for (auto& point:quad) {
+                point[3]=scene==9 ? -.48f : -.424264f;
+                point[4]=scene==9 ? .64f : .565685f;
+                point[5]=scene==9 ? -.6f : -.707107f;
+            }
+            upload(vb,quad);
+        } else if (mask>=3 && scene!=0 && scene!=2 && scene!=10) continue;
         if (mask==2 && scene!=0 && scene!=6 && scene!=7 && scene!=8) continue;
         const bool ambientOnly = scene != 1;
-        const bool open = scene >= 2 && scene <= 4;
+        const bool open = !mapped && scene >= 2 && scene <= 4;
         if (scene == 5) {
             // Identical positions and depths, varying authored normals across the face.
             for (auto& point : quad) point[3] = point[0] < 0 ? 0.f : .9f;
@@ -844,6 +869,22 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
         check(api->CreateStateBlock(d,D3DSBT_ALL,&held), "save AO test");
         Com<IDirect3DStateBlock9> restore(held);
         check(api->SetTransform(d,D3DTS_PROJECTION,&projection), "perspective");
+        Com<IDirect3DTexture9> gloss;
+        if (mapped) {
+            IDirect3DTexture9* texture=nullptr;
+            check(api->CreateTexture(d,2,1,1,0,D3DFMT_A8R8G8B8,D3DPOOL_MANAGED,&texture,nullptr),"specular map");
+            gloss.reset(texture);
+            D3DLOCKED_RECT texels{};
+            check(texture->lpVtbl->LockRect(texture,0,&texels,nullptr,0),"gloss lock");
+            auto pixels=static_cast<DWORD*>(texels.pBits);
+            pixels[0]=0x00ff0000; // red, zero cubemap weight
+            pixels[1]=0xff000080; // half blue, full cubemap weight
+            check(texture->lpVtbl->UnlockRect(texture,0),"gloss unlock");
+            check(api->SetVertexShader(d,mappedVS.get()),"mapped vertex shader");
+            check(api->SetPixelShader(d,mappedPS.get()),"mapped pixel shader");
+            check(api->SetTexture(d,1,reinterpret_cast<IDirect3DBaseTexture9*>(texture)),"bind gloss");
+            check(api->SetSamplerState(d,1,D3DSAMP_MAGFILTER,D3DTEXF_POINT),"point gloss");
+        }
         Com<IDirect3DCubeTexture9> probe;
         if (scene == 8 || bench == 3) {
             for (auto& point : quad) point[3] = .55f;
@@ -887,8 +928,27 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
             check(api->BeginScene(d), "AO begin");
             if (bench == 3) check(api->SetPixelShaderConstantF(d,8,off,1),"reset pigment");
             for (bool nearObject : {false,true}) {
-                if (open && nearObject) break;
-                if (mask>=3) check(api->SetVertexShaderConstantF(d,17,nearObject ? ambient : neutral,1),"bounce donor");
+                if ((open || mapped) && nearObject) break;
+                if (highlight) {
+                    float sun[]{.6f,.8f,0,0}, sky[]{0,0,1,0}, overhead[]{0,1,0,0};
+                    check(api->SetVertexShaderConstantF(d,14,scene==9 ? overhead : sky,1),"sky tint");
+                    check(api->SetVertexShaderConstantF(d,16,scene==6 ? overhead : sun,1),"sun direction");
+                    check(api->SetVertexShaderConstantF(d,17,red,1),"ambient tint");
+                    check(api->SetVertexShaderConstantF(d,19,off,1),"black plastic");
+                    check(api->SetPixelShaderConstantF(d,7,white,1),"specular");
+                    check(api->SetPixelShaderConstantF(d,8,off,1),"black rim");
+                    if (mapped) {
+                        check(api->SetVertexShaderConstantF(d,11,white,1),"mapped scale");
+                        check(api->SetVertexShaderConstantF(d,12,sky,1),"mapped sky");
+                        check(api->SetVertexShaderConstantF(d,14,sun,1),"mapped sun");
+                        check(api->SetVertexShaderConstantF(d,15,red,1),"mapped ambient");
+                        check(api->SetVertexShaderConstantF(d,17,off,1),"mapped black");
+                        check(api->SetPixelShaderConstantF(d,3,white,1),"mapped strength");
+                        check(api->SetPixelShaderConstantF(d,4,sun,1),"mapped direct");
+                        check(api->SetPixelShaderConstantF(d,5,white,1),"mapped specular");
+                        check(api->SetPixelShaderConstantF(d,6,off,1),"mapped rim");
+                    }
+                } else if (mask>=3) check(api->SetVertexShaderConstantF(d,17,nearObject ? ambient : neutral,1),"bounce donor");
                 float scale = nearObject ? .55f : 3.f;
                 float z = nearObject ? .76f : 1.f;
                 // Tilt an unobstructed plane across both axes, including at a distance.
@@ -898,6 +958,10 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
                 const float wvp[]{scale,0,0,0, 0,scale,0,0, sx*projection._33,sy*projection._33,projection._33,z*projection._33-.101f, sx,sy,1,z};
                 check(api->SetVertexShaderConstantF(d,0,wvp,4), "AO WVP");
                 check(api->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,4,0,2), "AO draw");
+            }
+            if (mapped) {
+                check(api->SetTexture(d,1,nullptr),"unbind gloss before replay");
+                check(api->SetSamplerState(d,1,D3DSAMP_MAGFILTER,D3DTEXF_LINEAR),"change sampler before replay");
             }
             if (scene == 10) {
                 if (mask>=3) check(api->SetVertexShaderConstantF(d,17,neutral,1),"neutral foreground");
@@ -967,7 +1031,25 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
             std::printf("open scene=%d changed=%u min=%lu\n",scene,changed,darkest);
             require(!changed, "false occlusion on open slope");
         }
-        if (mask>=3) {
+        if (highlight) {
+            DWORD rgb=row[width/2]&0xffffff;
+            std::printf("highlight scene=%d rgb=%06lx\n",scene,rgb);
+            // 50% strength * 50% sky * cos(45 degrees) * 0.6 horizontal sun = 27/255.
+            // Tilted normal gives 255 * .25 * .8 * .6 * pow(.98995,96) = 12.
+            if (mapped) {
+                const DWORD left=row[width/2-2]&0xffffff, right=row[width/2+2]&0xffffff;
+                std::printf("mapped left=%06lx right=%06lx\n",left,right);
+                require((left&0xffff)==0 && (left>>16)>=24 && (left>>16)<=30,"red specular mask");
+                require(right>=11 && right<=16,"half blue specular mask");
+            } else if (scene==0 || scene==9) {
+                DWORD channel=scene==0 ? rgb&255 : (rgb>>8)&255;
+                DWORD expected=scene==0 ? 27 : mask==7 ? 22 : 12;
+                require(channel>=expected-2 && channel<=expected+2,"mirrored environment highlight");
+                require((rgb & (scene==0 ? 0xff00 : 0xff))==0,"sky tint leak");
+                if (mask==5) require(flat>=expected-2 && flat<=expected+2,"ambient tint missing");
+            } else if (mask==5) require(!rgb,"overhead or emissive fill");
+            require(!(row[0]&0xffffff),"highlight outside geometry");
+        } else if (mask>=3) {
             int peak=0;
             for (UINT x=width*56/100+1; x<width*59/100; ++x) {
                 int delta=int((row[x]>>16)&255)-int(row[x]&255);

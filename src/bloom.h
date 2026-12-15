@@ -4,12 +4,17 @@
 
 namespace lu {
 // Optional, device-local state. All entry points run on the client render thread.
-enum class AoView { normal, isolated, bypass, applied, coverage, fresnel, shadow, normals, casters, bounce };
+enum class AoView { normal, isolated, bypass, applied, coverage, fresnel, shadow, normals, casters, bounce, specular };
 inline bool diagnostic(AoView mode) {
-    return mode == AoView::bounce || mode == AoView::isolated || mode == AoView::applied || mode == AoView::coverage || mode == AoView::fresnel || mode == AoView::shadow || mode == AoView::normals || mode == AoView::casters;
+    return mode == AoView::specular || mode == AoView::bounce || mode == AoView::isolated || mode == AoView::applied || mode == AoView::coverage || mode == AoView::fresnel || mode == AoView::shadow || mode == AoView::normals || mode == AoView::casters;
 }
 struct Catalog;
+struct SpecularSettings {
+    bool enabled=false, debug=false;
+    float strength=.25f, exponent=96;
+};
 struct ShadowSettings {
+    SpecularSettings specular;
     Categories groups;
     const Catalog* catalog=nullptr;
     bool enabled = false;

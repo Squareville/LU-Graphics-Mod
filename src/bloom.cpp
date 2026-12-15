@@ -509,6 +509,7 @@ void begin_bloom(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, bool debug, AoVi
         b->ao->bleed = bleed;
         b->ao->aoStrength = aoStrength;
         b->ao->shadowSettings = shadows;
+        b->ao->shadowSettings.specular.debug=aoView==AoView::specular;
         b->ao->shadows = !debug && (aoView==AoView::shadow || (shadows.enabled && (!diagnostic(aoView) || aoView==AoView::bounce)));
         b->ao->width = desc.Width;
         b->ao->height = desc.Height;
@@ -624,7 +625,7 @@ void record_emitter(Bloom* b, IDirect3DDevice9* d, D3DPRIMITIVETYPE type, INT ba
     if (!b || !b->scene || b->pixel.empty() || !count ||
         (type != D3DPT_TRIANGLELIST && type != D3DPT_TRIANGLESTRIP)) return;
     std::string_view vertex;
-    if (b->ao && !b->debug && (b->aoView != AoView::bypass || b->ao->shadows)) {
+    if (b->ao && !b->debug && (b->aoView != AoView::bypass || b->ao->shadows || b->ao->shadowSettings.specular.enabled)) {
         IDirect3DVertexShader9* vs = nullptr;
         if (SUCCEEDED(d->lpVtbl->GetVertexShader(d,&vs))) {
             vertex = b->vertices.identify(vs);

@@ -25,6 +25,13 @@ D3DMULTISAMPLE_TYPE ReadSettings(bool& bloom, bool& debug, bool& gtao, int& aoDe
     const auto strength=GetPrivateProfileIntW(L"GTAO",L"ColorBleed",0,path);
     bleed=gtao && strength<=100 ? strength*.01f : 0.f;
     aoDebug = !gtao ? 0 : bleed>0 && !wcscmp(value,L"3") ? 3 : !wcscmp(value, L"1") ? 1 : !wcscmp(value, L"2") ? 2 : 0;
+    auto& spec=shadows.specular;
+    spec.enabled=GetPrivateProfileIntW(L"AmbientSpecular",L"Enabled",0,path)==1;
+    spec.debug=spec.enabled && GetPrivateProfileIntW(L"AmbientSpecular",L"Debug",0,path)==1;
+    auto power=GetPrivateProfileIntW(L"AmbientSpecular",L"Exponent",UINT(spec.exponent),path);
+    auto intensity=GetPrivateProfileIntW(L"AmbientSpecular",L"Strength",25,path);
+    if (power && power<=1024) spec.exponent=float(power);
+    if (intensity<=100) spec.strength=.01f*intensity;
     GetPrivateProfileStringW(L"Shadows", L"Debug", L"0", value, 16, path);
     shadowDebug = !wcscmp(value,L"4") ? 4 : !wcscmp(value,L"3") ? 3 : !wcscmp(value,L"1") ? 1 : !wcscmp(value,L"2") ? 2 : 0;
     GetPrivateProfileStringW(L"Shadows", L"Enabled", L"0", value, 16, path);
@@ -115,7 +122,8 @@ struct DeviceProxy {
         lu::start_trace(bloom,path);
     }
     bool bleedEnabled=true, keyBleed=false, keyIndirect=false;
-    lu::AoView aoView = factory->aoDebug==3 ? lu::AoView::bounce : factory->shadowDebug==4 ? lu::AoView::normals : factory->shadowDebug==3 ? lu::AoView::shadow : factory->shadowDebug==1 ? lu::AoView::casters :
+    bool keySpecular=false, keyHighlight=false;
+    lu::AoView aoView = factory->shadows.specular.debug ? lu::AoView::specular : factory->aoDebug==3 ? lu::AoView::bounce : factory->shadowDebug==4 ? lu::AoView::normals : factory->shadowDebug==3 ? lu::AoView::shadow : factory->shadowDebug==1 ? lu::AoView::casters :
         factory->shadowDebug==2 ? lu::AoView::normal : factory->aoDebug == 2 ? lu::AoView::fresnel : factory->aoDebug ? lu::AoView::isolated : lu::AoView::normal;
     bool f8 = false, f9 = false, f10 = false, f11 = false;
     lu::Bloom* bloom = nullptr;
@@ -199,7 +207,7 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* iface, const RECT* src, cons
                                   HWND window, const RGNDATA* dirty) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
-    if (proxy->factory->bleed>0 || proxy->factory->debug || proxy->factory->aoDebug || proxy->factory->shadowDebug) {
+    if (proxy->factory->shadows.specular.enabled || proxy->factory->bleed>0 || proxy->factory->debug || proxy->factory->aoDebug || proxy->factory->shadowDebug) {
         DWORD pid = 0;
         GetWindowThreadProcessId(GetForegroundWindow(), &pid);
         auto pressed = [&](int key, bool& previous) {
@@ -209,6 +217,17 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* iface, const RECT* src, cons
             return trigger;
         };
         using lu::AoView;
+        if (proxy->factory->shadows.specular.enabled) {
+            if (pressed('J',proxy->keySpecular)) {
+                proxy->showEmission=false;
+                proxy->aoView=proxy->aoView==AoView::specular ? AoView::normal : AoView::specular;
+            }
+            if (pressed('K',proxy->keyHighlight)) {
+                proxy->showEmission=false;
+                proxy->aoView=AoView::normal;
+                proxy->shadows.specular.enabled=!proxy->shadows.specular.enabled;
+            }
+        }
         if (proxy->factory->bleed>0) {
             if (pressed('B',proxy->keyBleed)) {
                 proxy->showEmission=false;
@@ -301,8 +320,8 @@ HRESULT STDMETHODCALLTYPE Clear(IDirect3DDevice9* iface, DWORD count, const D3DR
     if (proxy->bloom) lu::before_clear(proxy->bloom, native, flags);
     const auto status = native->lpVtbl->Clear(native, count, rects, flags, color, z, stencil);
     if (SUCCEEDED(status) && proxy->available) {
-        if (proxy->factory->bloom || proxy->factory->gtao || proxy->factory->shadows.enabled || proxy->factory->shadowDebug) {
-            if (!proxy->bloom) proxy->bloom = lu::create_bloom(proxy->factory->bloom, proxy->factory->gtao || proxy->factory->shadows.enabled || proxy->factory->shadowDebug);
+        if (proxy->factory->shadows.specular.enabled || proxy->factory->bloom || proxy->factory->gtao || proxy->factory->shadows.enabled || proxy->factory->shadowDebug) {
+            if (!proxy->bloom) proxy->bloom = lu::create_bloom(proxy->factory->bloom, proxy->factory->shadows.specular.enabled || proxy->factory->gtao || proxy->factory->shadows.enabled || proxy->factory->shadowDebug);
             if (proxy->checkCapture && proxy->bloom) {
                 proxy->checkCapture=false;
                 proxy->capture(true);
@@ -549,7 +568,7 @@ extern "C" IDirect3D9* WINAPI LuDirect3DCreate9(UINT sdk_version) {
     static float bleed=0, aoStrength=.5f;
     static int aoDebug = 0, shadowDebug = 0;
     static const auto samples = ReadSettings(bloom, debug, gtao, aoDebug, shadowDebug, shadows, bleed, aoStrength);
-    if (!native || (!bloom && !gtao && !shadows.enabled && !shadowDebug && samples == D3DMULTISAMPLE_NONE)) return native;
+    if (!native || (!bloom && !gtao && !shadows.specular.enabled && !shadows.enabled && !shadowDebug && samples == D3DMULTISAMPLE_NONE)) return native;
     auto* proxy = new (std::nothrow) FactoryProxy{{&factory_table}, native, samples, bloom, debug, gtao, aoDebug, shadowDebug, shadows, bleed, aoStrength};
     return proxy ? &proxy->iface : native;
 }
