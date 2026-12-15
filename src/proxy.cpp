@@ -1,4 +1,5 @@
 #include "bloom.h"
+#include "keyboard.h"
 #include "ownership.h"
 #include <atomic>
 #include <string>
@@ -100,6 +101,7 @@ struct DeviceProxy {
     FactoryProxy* factory;
     lu::Msaa msaa{};
     bool available = true;
+    bool vanilla=false, keyZero=false;
     bool showEmission = factory->debug && !factory->aoDebug && !factory->shadowDebug;
     bool hideCircle = !factory->shadows.enabled && factory->shadowDebug==2;
     lu::ShadowSettings shadows = factory->shadows;
@@ -207,15 +209,23 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* iface, const RECT* src, cons
                                   HWND window, const RGNDATA* dirty) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
-    if (proxy->factory->shadows.specular.enabled || proxy->factory->bleed>0 || proxy->factory->debug || proxy->factory->aoDebug || proxy->factory->shadowDebug) {
-        DWORD pid = 0;
-        GetWindowThreadProcessId(GetForegroundWindow(), &pid);
-        auto pressed = [&](int key, bool& previous) {
-            const bool down = pid == GetCurrentProcessId() && (GetAsyncKeyState(key) & 0x8000);
-            const bool trigger = down && !previous && (GetAsyncKeyState(VK_CONTROL) & 0x8000);
-            previous = down;
-            return trigger;
-        };
+    // Finish the outgoing frame before changing how the next scene opens.
+    if (!proxy->vanilla) lu::present_bloom(proxy->bloom,native);
+    proxy->msaa.finish(native);
+    proxy->msaa.intermediateDepth.reset();
+
+    const bool focused=lu::gameFocused();
+    auto pressed = [&](int key, bool& previous) {
+        const bool down = focused && lu::keyDown(key);
+        const bool trigger = down && !previous && lu::keyDown(VK_CONTROL);
+        previous = down;
+        return trigger;
+    };
+    if (pressed('0',proxy->keyZero)) {
+        proxy->vanilla=!proxy->vanilla;
+        if (proxy->vanilla) lu::stop_trace(proxy->bloom);
+    }
+    if (!proxy->vanilla) {
         using lu::AoView;
         if (proxy->factory->shadows.specular.enabled) {
             if (pressed('J',proxy->keySpecular)) {
@@ -286,18 +296,16 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* iface, const RECT* src, cons
             proxy->aoView = proxy->aoView == AoView::bypass ? AoView::normal : AoView::bypass;
         }
     }
-    if (proxy->aoView==lu::AoView::casters && !proxy->inspectedWindow) {
+    const bool inspecting=!proxy->vanilla && proxy->aoView==lu::AoView::casters;
+    if (inspecting && !proxy->inspectedWindow) {
         D3DDEVICE_CREATION_PARAMETERS cp{};
         if (SUCCEEDED(native->lpVtbl->GetCreationParameters(native,&cp)) &&
             GetWindowTextW(cp.hFocusWindow,proxy->priorTitle,256))
             proxy->inspectedWindow=cp.hFocusWindow;
-    } else if (proxy->aoView!=lu::AoView::casters && proxy->inspectedWindow) {
+    } else if (!inspecting && proxy->inspectedWindow) {
         SetWindowTextW(proxy->inspectedWindow,proxy->priorTitle);
         proxy->inspectedWindow=nullptr;
     }
-    lu::present_bloom(proxy->bloom,native);
-    proxy->msaa.finish(native);
-    proxy->msaa.intermediateDepth.reset();
     return native->lpVtbl->Present(native, src, dst, window, dirty);
 }
 
@@ -317,6 +325,8 @@ HRESULT STDMETHODCALLTYPE Clear(IDirect3DDevice9* iface, DWORD count, const D3DR
                                D3DCOLOR color, float z, DWORD stencil) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
+    // Both MSAA and all replay passes require a scene opened here.
+    if (proxy->vanilla) return native->lpVtbl->Clear(native,count,rects,flags,color,z,stencil);
     if (proxy->bloom) lu::before_clear(proxy->bloom, native, flags);
     const auto status = native->lpVtbl->Clear(native, count, rects, flags, color, z, stencil);
     if (SUCCEEDED(status) && proxy->available) {

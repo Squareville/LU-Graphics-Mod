@@ -8,6 +8,16 @@ default to 4. Unrecognized values disable MSAA. If the adapter cannot support th
 requested color and depth samples, rendering stays native. Remove the local proxy
 to uninstall. Installing another d3d9.dll in the same folder would replace it.
 
+## Runtime comparison
+
+On 2026-12-15 the owner requested a “global debug toggle that simply toggles the entire mod on and off”.
+With the game focused, press **Ctrl+0** (top row) to switch to vanilla rendering
+on the next frame. Press again to restore the current effects, runtime tweaks
+and debug view. No debug setting is required. The switch bypasses MSAA, bloom,
+GTAO, color bleed, ambient specular, directional shadows and circle suppression.
+It ends any graphics trace in progress. The proxy stays loaded, leaves the INI
+unchanged and starts enabled again at launch.
+
 ## World render targets
 
 On 2026-12-15 the requested change was “Extend the scene detection to handle intermediate world targets like this.”

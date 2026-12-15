@@ -459,6 +459,10 @@ void cancel_bloom(Bloom* b) {
     if (b->ao) b->ao->clear();
 }
 
+void stop_trace(Bloom* b) {
+    if (b) b->trace.stop();
+}
+
 void start_trace(Bloom* b,const wchar_t* dir) {
     if (b) b->trace.begin(dir);
 }

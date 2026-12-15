@@ -298,6 +298,11 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
             check(tex->lpVtbl->UnlockRect(tex,0),"circle unlock");
             begin();
             check(a->SetFVF(d,D3DFVF_XYZRHW|D3DFVF_TEX1),"circle layout");
+            // The coverage fixture selects diffuse. This quad needs the DDS again.
+            for (auto op:{D3DTSS_COLOROP,D3DTSS_ALPHAOP})
+                check(a->SetTextureStageState(d,0,op,D3DTOP_SELECTARG1),"circle op");
+            for (auto arg:{D3DTSS_COLORARG1,D3DTSS_ALPHAARG1})
+                check(a->SetTextureStageState(d,0,arg,D3DTA_TEXTURE),"circle source");
             check(a->SetTexture(d,0,reinterpret_cast<IDirect3DBaseTexture9*>(tex)),"circle bind");
             check(a->SetRenderState(d,D3DRS_ZWRITEENABLE,FALSE),"circle depth");
             check(a->SetRenderState(d,D3DRS_ALPHABLENDENABLE,TRUE),"circle blend");
@@ -1468,6 +1473,32 @@ int wmain(int argc, wchar_t** argv) {
     const Com<IDirect3DDevice9> device_ref(device);
     if (argc==3 && !wcscmp(argv[2],L"trace")) { traceTest(device); return 0; }
     const auto samples = static_cast<unsigned>(_wtoi(argv[2]));
+    if (argc==13 && !wcscmp(argv[9],L"--toggle")) {
+        auto keys=reinterpret_cast<void(*)(bool,bool,int)>(GetProcAddress(module,"SetTestKeys"));
+        require(keys!=nullptr,"mock keyboard");
+        auto step=[&](bool active,bool ctrl,int key) {
+            keys(active,ctrl,key);
+            check(device->lpVtbl->Present(device,nullptr,nullptr,nullptr,nullptr),"toggle present");
+        };
+        auto verify=[&](bool vanilla) {
+            // Read actual raster coverage and the stock circle on the same device.
+            frame(device,vanilla ? 0 : samples,0,0);
+            shadow_test(device,argv[3],argv[11],argv[12],vanilla ? 24 : 23,false,samples,false);
+        };
+        step(false,true,'0');
+        verify(false);
+        step(true,false,'0');
+        verify(false);
+        step(true,false,0);
+        step(true,true,'0');
+        verify(true); // holding across several presents must not toggle back
+        step(true,false,0);
+        check(device->lpVtbl->Reset(device,&p),"reset during vanilla");
+        verify(true);
+        step(true,true,'0');
+        verify(false);
+        return 0;
+    }
     const bool debug = argc >= 6 && _wtoi(argv[5]) != 0;
     for (unsigned generation = 0; generation < 3; ++generation) {
         if (generation) {
