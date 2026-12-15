@@ -65,8 +65,10 @@ HRESULT draw_pixel_pass(IDirect3DDevice9* device, IDirect3DSurface9* destination
         set(api->SetRenderState(device,D3DRS_ZENABLE,TRUE));
         set(api->SetRenderState(device,D3DRS_ZFUNC,D3DCMP_LESSEQUAL));
         set(api->SetRenderState(device,D3DRS_ALPHABLENDENABLE,TRUE));
-        set(api->SetRenderState(device,D3DRS_SRCBLEND,D3DBLEND_ZERO));
-        set(api->SetRenderState(device,D3DRS_DESTBLEND,D3DBLEND_SRCCOLOR));
+        // Subtract the additional rim term while weighting each original sample.
+        set(api->SetRenderState(device,D3DRS_BLENDOP,D3DBLENDOP_REVSUBTRACT));
+        set(api->SetRenderState(device,D3DRS_SRCBLEND,D3DBLEND_ONE));
+        set(api->SetRenderState(device,D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA));
     }
     for (DWORD sampler=0; sampler<sampler_count; ++sampler) {
         set(api->SetSamplerState(device, sampler, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP));

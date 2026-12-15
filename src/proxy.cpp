@@ -5,7 +5,7 @@
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 namespace {
-D3DMULTISAMPLE_TYPE ReadSettings(bool& bloom, bool& debug, bool& gtao, bool& aoDebug) {
+D3DMULTISAMPLE_TYPE ReadSettings(bool& bloom, bool& debug, bool& gtao, int& aoDebug) {
     wchar_t path[MAX_PATH]{}, value[16]{};
     const auto size = GetModuleFileNameW(reinterpret_cast<HMODULE>(&__ImageBase), path, MAX_PATH);
     if (!size || size >= MAX_PATH) return D3DMULTISAMPLE_NONE;
@@ -19,7 +19,7 @@ D3DMULTISAMPLE_TYPE ReadSettings(bool& bloom, bool& debug, bool& gtao, bool& aoD
     GetPrivateProfileStringW(L"GTAO", L"Enabled", L"0", value, 16, path);
     gtao = !wcscmp(value, L"1");
     GetPrivateProfileStringW(L"GTAO", L"Debug", L"0", value, 16, path);
-    aoDebug = gtao && !wcscmp(value, L"1");
+    aoDebug = !gtao ? 0 : !wcscmp(value, L"1") ? 1 : !wcscmp(value, L"2") ? 2 : 0;
     GetPrivateProfileStringW(L"MSAA", L"Samples", L"4", value, 16, path);
     if (!wcscmp(value, L"4")) return D3DMULTISAMPLE_4_SAMPLES;
     if (!wcscmp(value, L"2")) return D3DMULTISAMPLE_2_SAMPLES;
@@ -41,7 +41,8 @@ struct FactoryProxy {
     IDirect3D9 iface;
     IDirect3D9* native;
     D3DMULTISAMPLE_TYPE samples;
-    bool bloom, debug, gtao, aoDebug;
+    bool bloom, debug, gtao;
+    int aoDebug;
     std::atomic<ULONG> references{1};
 };
 
@@ -52,7 +53,7 @@ struct DeviceProxy {
     lu::Msaa msaa{};
     bool available = true;
     bool showEmission = factory->debug && !factory->aoDebug;
-    lu::AoView aoView = factory->aoDebug ? lu::AoView::isolated : lu::AoView::normal;
+    lu::AoView aoView = factory->aoDebug == 2 ? lu::AoView::fresnel : factory->aoDebug ? lu::AoView::isolated : lu::AoView::normal;
     bool f8 = false, f9 = false, f10 = false, f11 = false;
     lu::Bloom* bloom = nullptr;
     ~DeviceProxy() { lu::destroy_bloom(bloom); }
@@ -148,7 +149,8 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* iface, const RECT* src, cons
         if (proxy->factory->aoDebug && pressed(VK_F8,proxy->f8)) {
             proxy->showEmission = false;
             proxy->aoView = proxy->aoView == AoView::applied ? AoView::coverage :
-                            proxy->aoView == AoView::coverage ? AoView::normal : AoView::applied;
+                            proxy->aoView == AoView::coverage ? AoView::fresnel :
+                            proxy->aoView == AoView::fresnel ? AoView::normal : AoView::applied;
         }
         if (proxy->factory->debug && pressed(VK_F9,proxy->f9)) {
             proxy->showEmission = !proxy->showEmission;
@@ -377,7 +379,8 @@ extern "C" IDirect3D9* WINAPI LuDirect3DCreate9(UINT sdk_version) {
     const auto create = module ? reinterpret_cast<decltype(&Direct3DCreate9)>(GetProcAddress(module, "Direct3DCreate9")) : nullptr;
     if (!create) return nullptr;
     auto* native = create(sdk_version);
-    static bool bloom = false, debug = false, gtao = false, aoDebug = false;
+    static bool bloom = false, debug = false, gtao = false;
+    static int aoDebug = 0;
     static const auto samples = ReadSettings(bloom, debug, gtao, aoDebug);
     if (!native || (!bloom && !gtao && samples == D3DMULTISAMPLE_NONE)) return native;
     auto* proxy = new (std::nothrow) FactoryProxy{{&factory_table}, native, samples, bloom, debug, gtao, aoDebug};

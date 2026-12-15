@@ -17,7 +17,7 @@ void require(bool value, const char* operation) {
 
 // Exercise the production hash policy with the original rigid brick shader pair.
 // CMake verifies the FXO digest. No game shader bytes are shipped with the mod.
-void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool debug, const wchar_t* basic, bool ao, bool mask, int bench) {
+void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool debug, const wchar_t* basic, bool ao, int mask, int bench) {
     auto* api = d->lpVtbl;
     FILE* file = nullptr;
     require(!_wfopen_s(&file, path, L"rb"), "open world effect");
@@ -109,6 +109,7 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
     DWORD flatContact = 0;
     if (!debug) for (int scene : {0,1,2,3,4,5,6,7,8,9,10}) {
         if (bench && scene != 0) break;
+        if (mask==2 && scene!=0 && scene!=6 && scene!=7 && scene!=8) continue;
         const bool ambientOnly = scene != 1;
         const bool open = scene >= 2 && scene <= 4;
         if (scene == 5) {
@@ -247,7 +248,10 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
             std::printf("open scene=%d changed=%u min=%lu\n",scene,changed,darkest);
             require(!changed, "false occlusion on open slope");
         }
-        if (mask) {
+        if (mask==2) {
+            require(scene==6 ? (flat>=20 && flat<=22) : flat==0, "Fresnel isolation mismatch");
+            require((row[0]&0xffffff)==0 && (row[width/2]&0xffff)==0,"Fresnel color contamination");
+        } else if (mask) {
             require(flat == 255 && (row[0] & 0xffffff) == 0xffffff, "isolated open visibility");
             if (!open) require(darkest < 250, "isolated contact missing");
             for (UINT x=0;x<width;++x) {
@@ -258,7 +262,7 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
         check(read->lpVtbl->UnlockRect(read), "AO unlock");
         std::printf("AO enabled=%d scene=%d flat=%lu contact=%lu\n",ao,scene,flat,darkest);
         if (!mask && scene == 6)
-            require(flat >= 20 && flat <= 22 && (ao ? darkest < flat && darkest > 0 : darkest == flat), "rim occlusion");
+            require(flat >= 20 && flat <= 22 && (ao ? darkest + 4 <= flat && darkest > 0 : darkest == flat), "full rim occlusion");
         if (!mask && scene == 7)
             require(flat == 255 && darkest == flat, "emission changed");
         if (!mask && scene == 8)
@@ -599,7 +603,7 @@ int wmain(int argc, wchar_t** argv) {
             p.BackBufferHeight = generation == 1 ? 512 : 360;
             check(device->lpVtbl->Reset(device, &p), "Reset");
         }
-        if (argc >= 6) test_bloom(device, argv[3], _wtoi(argv[4]) != 0, debug, argc >= 7 ? argv[6] : nullptr, argc >= 8 && _wtoi(argv[7]) != 0, argc >= 9 && _wtoi(argv[8]) != 0, bench);
+        if (argc >= 6) test_bloom(device, argv[3], _wtoi(argv[4]) != 0, debug, argc >= 7 ? argv[6] : nullptr, argc >= 8 && _wtoi(argv[7]) != 0, argc >= 9 ? _wtoi(argv[8]) : 0, bench);
         if (bench) return 0;
         if (debug) continue;
         for (unsigned i = 0; i < 5; ++i) frame(device, samples, generation, i);

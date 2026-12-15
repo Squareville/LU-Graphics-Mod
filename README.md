@@ -65,7 +65,7 @@ INTZ depth buffer and a texture holding surface normals and receive weights.
 The horizon pass uses a 0.65 view-unit radius and four angular slices with
 five samples per side. A depth-aware 5x5 filter smooths the result.
 
-The composite multiplies shaded RGB by `1 - 0.5 * weight * (1 - visibility)`
+The base composite multiplies shaded RGB by `1 - 0.5 * weight * (1 - visibility)`
 before bloom. This affects direct light, rim and reflections together.
 Hardware depth testing protects nearer opaque geometry. Multiplicative
 blending preserves individual MSAA samples. The replay is single-sampled,
@@ -98,6 +98,23 @@ pairs and missing normals use reconstructed normals. Geometric normals
 still reject coplanar samples on all surfaces. The isolated view uses the
 same normals as the final composite.
 
+### Fresnel occlusion
+
+On 2026-12-15 the project owner approved Fresnel occlusion with
+“Looks great. Let's commit this, with debug off and gtao off by default also.”
+For 47 verified world and item plastic pairs the single-sample replay also
+writes the stock colored Fresnel term. It uses the existing vertex facing,
+pigment, terrain scale and emission controls. Linear table fog is approximated
+from view-space depth. Unsupported fog and unavailable texture data keep the
+base composite. The ordinary MSAA scene retains its single color target.
+
+For a receive weight of one, the base composite removes half of the calculated
+occlusion from all lighting. Reverse-subtract blending removes the other half
+from the reconstructed rim, per native sample. Reflections and direct highlights
+keep their base weighting. This estimate can differ from the original rim in
+clipped highlights. The denoiser reuses the geometric normal target so the
+extra output fits in the existing full-resolution buffers.
+
 ### Multisampled MRT compatibility
 
 On 2026-12-14 the project owner requested “Test multisampled MRT compatibility
@@ -120,13 +137,14 @@ The mod retains its current GTAO path.
 On 2026-12-14 the project owner asked, “We need a GTAO debug view so that we can isolate it and see it by itself”.
 
 Set both `Enabled=1` and `Debug=1` in `[GTAO]` and restart. Debug is off
-when omitted. The client starts in the isolated view. White is unoccluded
+when omitted. Use `Debug=2` to start in the Fresnel-only view instead.
+In the isolated GTAO view, white is unoccluded
 and darker gray indicates stronger occlusion. This shows filtered visibility
 before material masking, lighting strength and bloom. UI drawn later stays
 visible. Unsupported scenes can remain in color.
 
 - Ctrl+F8 cycles through the 50% weighted darkening factor (brighter means
-  more darkening), receiver weight (green), and normal rendering. These
+  more darkening), receiver weight (green), reconstructed Fresnel color, and normal rendering. These
   diagnostics show the replay before the final native depth test.
 - Ctrl+F10 switches between isolated visibility and normal GTAO.
 - Ctrl+F11 switches between bypass and normal GTAO. Use this comparison for

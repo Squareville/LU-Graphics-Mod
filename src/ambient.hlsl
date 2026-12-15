@@ -4,23 +4,63 @@ float4 ViewX : register(c1);
 float4 ViewY : register(c2);
 float4 ViewZ : register(c3);
 
-float4 Covered() : COLOR0 { return float4(Control.x,0,0,1); }
+struct Outputs { float4 mask : COLOR0; float4 rim : COLOR1; };
+Outputs Store(float4 mask, float3 rim) {
+    Outputs o;
+    o.mask = mask;
+    o.rim = float4(rim,1);
+    return o;
+}
+// Explicit black prevents a nearer non-plastic surface inheriting a hidden rim.
+Outputs Covered() { return Store(float4(Control.x,0,0,1),0); }
 float4 Encode(float3 world, float emission) {
     float3 n = float3(dot(world,ViewX.xyz),dot(world,ViewY.xyz),dot(world,ViewZ.xyz));
     float scale = dot(abs(n),float3(1,1,1));
     float2 encoded = scale < 1e-6 ? 0 : n.xy * (n.z > 0 ? -0.5 : 0.5) / max(scale,1e-6) + 0.5;
     return float4(Control.x * (1-saturate(emission)),encoded,1);
 }
-float4 CoveredNormal(float3 world : TEXCOORD1) : COLOR0 {
-    return Encode(world,Control.y);
+Outputs CoveredNormal(float3 world : TEXCOORD1) {
+    return Store(Encode(world,Control.y),0);
 }
-float4 CoveredVertex(float3 world : TEXCOORD1, float4 pigment : TEXCOORD4) : COLOR0 {
-    return Encode(world,Control.y * pigment.a);
+Outputs CoveredVertex(float3 world : TEXCOORD1, float4 pigment : TEXCOORD4) {
+    return Store(Encode(world,Control.y * pigment.a),0);
+}
+
+// Original LU vertex outputs. Only the existing single-sample replay uses MRT.
+struct Surface {
+    float2 uv : TEXCOORD0;
+    float3 normal : TEXCOORD1;
+    float facing : TEXCOORD3;
+    float4 tint : TEXCOORD4;
+    float3 position : TEXCOORD5;
+};
+float4 Pigment : register(c4);
+float4 Fog : register(c5);
+sampler2D ColorMap : register(s0);
+
+Outputs Plastic(Surface s, float3 color) {
+    float emission = Control.y * lerp(1,s.tint.a,Control.w);
+    float4 mask = Encode(s.normal,emission);
+    float facing = 1 - saturate(abs(s.facing));
+    float rim = 0.8 * (0.1 + 0.9 * pow(facing,3.5));
+    float fog = saturate(dot(float4(s.position,1),ViewZ)*Fog.x + Fog.y);
+    return Store(mask,color*(rim*Control.z*mask.r*fog));
+}
+Outputs RimBrick(Surface s) { return Plastic(s,Pigment.rgb); }
+Outputs RimVertex(Surface s) { return Plastic(s,s.tint.rgb); }
+Outputs RimTexture(Surface s) { return Plastic(s,tex2D(ColorMap,s.uv).rgb); }
+Outputs RimTinted(Surface s) { return Plastic(s,tex2D(ColorMap,s.uv).rgb*s.tint.rgb); }
+Outputs RimDecal(Surface s) {
+    float4 decal = tex2D(ColorMap,s.uv);
+    return Plastic(s,lerp(s.tint.rgb,decal.rgb,decal.a));
 }
 
 sampler2D Visibility : register(s0);
 sampler2D Coverage : register(s1);
 sampler2D Depth : register(s2);
+sampler2D RimLight : register(s3);
+// The composite uses c1.x for MRT availability after the geometry pass.
+float4 CompositeFlags : register(c1);
 float4 SurfaceAmbient(float2 uv : TEXCOORD0, out float z : DEPTH) : COLOR0 {
     z = tex2D(Depth,uv).r;
     // Use the nearer side of the pixel footprint for the MSAA depth test.
@@ -31,8 +71,11 @@ float4 SurfaceAmbient(float2 uv : TEXCOORD0, out float z : DEPTH) : COLOR0 {
     z = saturate(z - 0.5*(sx+sy));
     float weight = tex2D(Coverage,uv).r;
     float removed = Control.x * weight * (1-tex2D(Visibility,uv).r);
+    float3 rim = CompositeFlags.x > 0 ? tex2D(RimLight,uv).rgb : 0;
+    if (Control.y == 3) return float4(rim,1);
     if (Control.y == 1) return float4(removed.xxx,1);
     if (Control.y == 2) return float4(0,weight,0,1);
     clip(removed - 0.5/255.0);
-    return float4((1-removed).xxx,1);
+    // Reverse subtract produces scene*(1-removed) - rim*removed.
+    return float4(rim*removed,removed);
 }

@@ -6,14 +6,18 @@
 
 namespace lu {
 enum class Emission { none, uniform, vertex };
+enum class Rim { none, brick, vertex, texture, tinted, decal, count };
 struct AoMaterial {
     std::string_view ps, vs;
     int clip;
     bool receiver, world_normal = false;
     Emission emission = Emission::none;
+    Rim rim = Rim::none;
+    int terrain = -1, pigment = -1;
+    DWORD sampler = 0;
 };
 
-// The depth pass only needs the original vertex stage and rasterization.
+// Only textured rim draws retain a color sampler.
 struct AoState {
     static constexpr D3DRENDERSTATETYPE keys[]{
         D3DRS_CULLMODE,D3DRS_FILLMODE,D3DRS_SHADEMODE,D3DRS_CLIPPING,
@@ -27,7 +31,12 @@ struct AoState {
     Com<IDirect3DVertexShader9> vs;
     UINT offset{}, stride{};
     float vertex[4*70];
-    float control[4]{}; // receiver, emission
+    float control[4]{}; // receiver, emission, terrain, vertex-weighted emission
+    Rim rim = Rim::none;
+    float pigment[4]{}, fog[4]{0,1,0,0};
+    Com<IDirect3DBaseTexture9> color;
+    DWORD sampler[D3DSAMP_SRGBTEXTURE]{};
+    void captureRim(IDirect3DDevice9*);
     IDirect3DPixelShader9* shader = nullptr;
     const AoMaterial* material = nullptr;
     bool capture(IDirect3DDevice9*,const AoMaterial&);
@@ -35,8 +44,9 @@ struct AoState {
 };
 
 struct Gtao {
-    struct Targets { TextureTarget depth, coverage, linear, normals, raw, visibility; } t;
+    struct Targets { TextureTarget depth, coverage, linear, normals, raw, rim; } t;
     Com<IDirect3DPixelShader9> linearize, normals, horizons, denoise, compose, covered, coveredNormal, coveredVertex;
+    std::array<Com<IDirect3DPixelShader9>,size_t(Rim::count)> rimShaders;
     std::vector<IndexedReplay> draws;
     std::vector<AoState> states;
     D3DMATRIX view{}, projection{};
