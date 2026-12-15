@@ -1,0 +1,5 @@
+LIBRARY lucurate.dll
+EXPORTS
+    ?internal_linker_fetch@Lucurate@@YAIPBD@Z
+    ?_request_call_patch@Lucurate@@YAXPBDPBXW4TrampolineOrder@@@Z
+    ?lc_internal_register_mod@@YAPAUlc_context@@PAUlc_modinfo@@@Z

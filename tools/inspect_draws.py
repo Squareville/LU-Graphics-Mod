@@ -6,7 +6,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 
-def registry(root):
+def database(root):
     data = (root / "cdclient.fdb").read_bytes()
 
     def u(p):
@@ -36,11 +36,17 @@ def registry(root):
             return
         raise ValueError(name)
 
+    return rows
+
+
+def registry(root):
+    rows = database(root)
     components = defaultdict(dict)
     for c in rows("ComponentsRegistry"):
         components[c["id"]][c["component_type"]] = c["component_id"]
     smash = {r["id"] for r in rows("DestructibleComponent") if r["isSmashable"] == 1}
     equipped = {r["id"] for r in rows("ItemComponent") if r["equipLocation"]}
+    rockets = {r["id"] for r in rows("ModuleComponent") if r["buildType"] == 3}
     assets = {r["id"]: r["render_asset"] for r in rows("RenderComponent")}
     models = defaultdict(list)
     for obj in rows("Objects"):
@@ -57,6 +63,10 @@ def registry(root):
             label += "+smash"
         if c.get(11) in equipped:
             label += "+equip"
+        if c.get(28) in rockets and c.get(11) in equipped:
+            label += "+rocket"
+        if 67 in c:
+            label += "+launcher"
         models[path].append(f"{lot}:{label}")
     return models
 
