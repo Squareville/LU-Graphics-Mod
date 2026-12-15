@@ -117,8 +117,9 @@ static void snapshot(NiNode* root,LWOGameObject* owner,ULONGLONG tick) {
 // Lucurate supplies both objects on the client thread. Never keep either pointer.
 struct Probe : LWOBaseRenderComponent {
     void started(LWOGameObject* owner) {
-        if (!owner || owner!=m_parentObject || output==INVALID_HANDLE_VALUE) return;
+        if (!owner || owner!=m_parentObject) return;
         clientThread=GetCurrentThreadId();
+        if (output==INVALID_HANDLE_VALUE) return;
         auto tick=GetTickCount64();
         char position[128]=",,";
         if (m_node) {
@@ -200,34 +201,41 @@ BOOL WINAPI DllMain(HMODULE, DWORD reason, LPVOID) {
     return TRUE;
 }
 
-void __stdcall ModMain() {
+static void openDiagnostics() {
     wchar_t path[MAX_PATH];
     auto n=GetModuleFileNameW(nullptr,path,MAX_PATH);
     if (!n || n>=MAX_PATH) return;
     auto name=wcsrchr(path,L'\\');
     if (!name || MAX_PATH-(++name-path)<48) return;
+    wcscpy_s(name,MAX_PATH-(name-path),L"LU-Graphics.ini");
+    if (GetPrivateProfileIntW(L"Shadows",L"LogObjects",0,path)!=1) return;
     auto start=GetTickCount64();
     swprintf_s(name,MAX_PATH-(name-path),L"LU-lots-%lu-%llu.csv",GetCurrentProcessId(),start);
     output=CreateFileW(path,GENERIC_WRITE,FILE_SHARE_READ,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
     if (output==INVALID_HANDLE_VALUE) return;
+    emit("tick,object,lot,render,x,y,z\n");
+    if (!getType) return;
+    swprintf_s(name,MAX_PATH-(name-path),L"LU-graph-%lu-%llu.csv",GetCurrentProcessId(),start);
+    graph=CreateFileW(path,GENERIC_WRITE,FILE_SHARE_READ,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if (graph!=INVALID_HANDLE_VALUE) {
+        const char header[]="tick,object,lot,depth,vertices,xyzHash,x,y,z\n";
+        DWORD written;
+        WriteFile(graph,header,sizeof header-1,&written,nullptr);
+    }
+}
+
+// Live ownership needs the startup thread ID even with all logging disabled.
+void __stdcall ModMain() {
     try {
         Lucurate::request_add_epilogue("LWOBaseRenderComponent::Startup",&Probe::started);
-        emit("tick,object,lot,render,x,y,z\n");
-    } catch (...) { CloseHandle(output); output=INVALID_HANDLE_VALUE; return; }
+    } catch (...) { return; }
     try {
         getType=reinterpret_cast<GetType>(Lucurate::internal_linker_fetch("NiObject::GetStreamableRTTI"));
-        if (!getType) return;
         manager=reinterpret_cast<Manager>(Lucurate::internal_linker_fetch("LWOInterfaceManager::Get"));
         objectMap=reinterpret_cast<Map>(Lucurate::internal_linker_fetch("LWOGameObjInterface::GetObjectMap"));
         renderType=reinterpret_cast<const void*>(Lucurate::internal_linker_fetch("LWOBaseRenderComponent::vftable"));
-        swprintf_s(name,MAX_PATH-(name-path),L"LU-graph-%lu-%llu.csv",GetCurrentProcessId(),start);
-        graph=CreateFileW(path,GENERIC_WRITE,FILE_SHARE_READ,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
-        if (graph!=INVALID_HANDLE_VALUE) {
-            const char header[]="tick,object,lot,depth,vertices,xyzHash,x,y,z\n";
-            DWORD written;
-            WriteFile(graph,header,sizeof header-1,&written,nullptr);
-        }
     } catch (...) {
         getType=nullptr;
     }
+    openDiagnostics();
 }

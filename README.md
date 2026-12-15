@@ -382,7 +382,10 @@ cmake --build build/lot-probe --config Release
 For live ownership, with the client closed, place LotProbe.dll in
 `Client/mods/LotProbe/` and append `LotProbe` after the other entries in
 `Client/lucurateloadorder.luc`. Remove that line to disable it on next launch.
-Each launch writes `Client/LU-lots-<pid>-<tick>.csv`. Run
+On 2026-12-15 the owner requested "disable diagnostic logging by default".
+Set `LogObjects=1` under `[Shadows]` and restart to enable startup diagnostics.
+The default of zero keeps both CSVs closed and preserves live ownership.
+With logging enabled each launch writes `Client/LU-lots-<pid>-<tick>.csv`. Run
 `python tools/lot_probe/verify.py <lot-csv> [draw-csv ...]` with the CSVs
 beside the client's res directory. The verifier checks LOT and render ID pairs
 against the client database. Optional Ctrl+F12 traces show candidate meshes
@@ -390,7 +393,7 @@ only. A component may start before its node exists or has moved from the
 origin. Startup events do not establish which objects are still visible.
 
 On 2026-12-15 the owner requested “See if we can follow the scene graph all the way down to the GPU buffers.”
-With LotProbe loaded, render startup also writes `LU-graph-<pid>-<tick>.csv`.
+With startup logging enabled, LotProbe also writes `LU-graph-<pid>-<tick>.csv`.
 The probe visits NiNode children and fingerprints the first 16 object-space
 XYZ positions of each NiGeometry with CPU vertex data. It uses the SDK's
 NiObject::GetStreamableRTTI entry and stops traversal on a layout fault.
@@ -601,4 +604,6 @@ On 2026-12-14 the project owner revised the unlit preset, “Bright unlit materi
 
 On 2026-12-14 the project owner clarified, “LU-rebuilt is the rebuilt client. This is a client mod. They are different.”
 Squareville/LU-Graphics-Mod owns the source, tests and default configuration for
-the original client. Wonderland distributes only d3d9.dll and LU-Graphics.ini.
+the original client. Wonderland also ships the LOT catalog, LotProbe and its load order entry
+alongside d3d9.dll and LU-Graphics.ini. Shadows, GTAO, debug views and
+diagnostic logging default to off.
