@@ -39,11 +39,7 @@ float4 MarkUnlit() : COLOR0
     return float4(0, 0, 0, 1);
 }
 
-// Use the same resolved brightness for the diagnostic and the actual bloom.
-float UnlitGate(float3 scene)
-{
-    return smoothstep(0.75, 1.0, max(scene.r, max(scene.g, scene.b)));
-}
+#include "unlit.hlsli"
 
 float4 CombineEmission(float2 uv : TEXCOORD0) : COLOR0
 {

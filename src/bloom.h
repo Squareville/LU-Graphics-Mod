@@ -27,5 +27,7 @@ void before_draw(Bloom*, IDirect3DDevice9*);
 void record_emitter(Bloom*, IDirect3DDevice9*, D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT);
 void finish_bloom(Bloom*, IDirect3DDevice9*);
 void cancel_bloom(Bloom*);
+void start_trace(Bloom*,const wchar_t*);
+void trace_draw(Bloom*,IDirect3DDevice9*,const char*,D3DPRIMITIVETYPE,INT,UINT,UINT,UINT,UINT,UINT);
 void present_bloom(Bloom*);
 } // namespace lu

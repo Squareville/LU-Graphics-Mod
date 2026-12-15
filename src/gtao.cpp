@@ -13,6 +13,9 @@ namespace {
 #include "DenoiseVisibility.h"
 #include "SurfaceAmbient.h"
 #include "Covered.h"
+#include "CoveredUnlit.h"
+#include "CoveredUnlitTexture.h"
+#include "CoveredCutout.h"
 #include "CasterDebug.h"
 #include "ShadowNormals.h"
 #include "CoveredNormal.h"
@@ -28,7 +31,7 @@ constexpr AoMaterial catalog[]{
 };
 
 // Verify that factoring out the fixed camera leaves an affine model transform.
-bool compatible(IDirect3DDevice9* d, const D3DMATRIX& v, const D3DMATRIX& p, int clip) {
+bool compatible(IDirect3DDevice9* d, const D3DMATRIX& v, const D3DMATRIX& p, int clip, float* xyz=nullptr) {
     using namespace DirectX;
     if (!(p._11 > 0 && p._22 > 0 && p._33 > 1 && p._43 < 0 && p._34 == 1 && p._44 == 0)) return false;
     for (float x : {p._12,p._13,p._14,p._21,p._23,p._24,p._31,p._32,p._41,p._42})
@@ -42,10 +45,26 @@ bool compatible(IDirect3DDevice9* d, const D3DMATRIX& v, const D3DMATRIX& p, int
     XMStoreFloat4x4(&world, XMMatrixTranspose(XMLoadFloat4x4(&bound)) * inverse);
     for (auto& row : world.m) for (float value : row)
         if (!std::isfinite(value) || std::abs(value) > 1e8f) return false;
+    if (xyz) std::memcpy(xyz,&world._41,3*sizeof(float));
     return std::abs(world._14) <= .001f && std::abs(world._24) <= .001f &&
            std::abs(world._34) <= .001f && std::abs(world._44 - 1) <= .001f;
 }
 
+}
+
+bool AoState::captureColor(IDirect3DDevice9* d,DWORD slot) {
+    auto* api=d->lpVtbl;
+    IDirect3DBaseTexture9* bound=nullptr;
+    if (FAILED(api->GetTexture(d,slot,&bound)) || !bound) return false;
+    color.reset(bound);
+    if (bound->lpVtbl->GetType(bound)!=D3DRTYPE_TEXTURE) return false;
+    auto* tex=reinterpret_cast<IDirect3DTexture9*>(bound);
+    D3DSURFACE_DESC desc{};
+    if (FAILED(tex->lpVtbl->GetLevelDesc(tex,0,&desc)) ||
+        (desc.Usage & (D3DUSAGE_DYNAMIC|D3DUSAGE_RENDERTARGET))) return false;
+    for (DWORD k=1;k<=D3DSAMP_SRGBTEXTURE;++k)
+        if (FAILED(api->GetSamplerState(d,slot,D3DSAMPLERSTATETYPE(k),&sampler[k-1]))) return false;
+    return true;
 }
 
 // Missing material data leaves the regular 50% composite intact.
@@ -68,18 +87,7 @@ void AoState::captureRim(IDirect3DDevice9* d) {
     if (m.terrain>=0 && FAILED(api->GetPixelShaderConstantF(d,m.terrain,scale,1))) return;
     if (!std::isfinite(scale[0]) || scale[0]<=0) return;
     if (m.pigment>=0 && FAILED(api->GetPixelShaderConstantF(d,m.pigment,pigment,1))) return;
-    if (m.sampler) {
-        IDirect3DBaseTexture9* bound=nullptr;
-        if (FAILED(api->GetTexture(d,m.sampler,&bound)) || !bound) return;
-        color.reset(bound);
-        if (bound->lpVtbl->GetType(bound)!=D3DRTYPE_TEXTURE) return;
-        auto* tex=reinterpret_cast<IDirect3DTexture9*>(bound);
-        D3DSURFACE_DESC desc{};
-        if (FAILED(tex->lpVtbl->GetLevelDesc(tex,0,&desc)) ||
-            (desc.Usage & (D3DUSAGE_DYNAMIC|D3DUSAGE_RENDERTARGET))) return;
-        for (DWORD k=1;k<=D3DSAMP_SRGBTEXTURE;++k)
-            if (FAILED(api->GetSamplerState(d,m.sampler,D3DSAMPLERSTATETYPE(k),&sampler[k-1]))) return;
-    }
+    if (m.sampler && !captureColor(d,m.sampler)) return;
     control[2]=scale[0];
     control[3]=m.emission==Emission::vertex ? 1.f : 0.f;
     rim=m.rim;
@@ -89,7 +97,7 @@ bool AoState::capture(IDirect3DDevice9* d, const AoMaterial& m, bool needRim) {
     auto* api = d->lpVtbl;
     material = &m;
     control[0] = m.receiver ? 1.f : 0.f;
-    if (m.emission != Emission::none) {
+    if (m.emission==Emission::uniform || m.emission==Emission::vertex) {
         float emission[4];
         if (FAILED(api->GetPixelShaderConstantF(d,3,emission,1)) || !std::isfinite(emission[0])) return false;
         control[1] = emission[0];
@@ -118,6 +126,7 @@ bool AoState::capture(IDirect3DDevice9* d, const AoMaterial& m, bool needRim) {
         FAILED(api->GetScissorRect(d,&scissor))) return false;
     for (size_t i=0;i<std::size(keys);++i)
         if (FAILED(api->GetRenderState(d,keys[i],&values[i]))) return false;
+    if (usesColor() && !captureColor(d,0)) return false;
     if (needRim && m.rim!=Rim::none) captureRim(d);
     return values[std::size(keys)-1]==D3DCMP_LESS || values[std::size(keys)-1]==D3DCMP_LESSEQUAL;
 }
@@ -140,6 +149,14 @@ HRESULT AoState::apply(IDirect3DDevice9* d,const AoState* prev) const {
     if ((!prev || prev->shader != shader) && FAILED(api->SetPixelShader(d,shader))) return E_FAIL;
     if ((!prev || std::memcmp(prev->control,control,sizeof control)) &&
         FAILED(api->SetPixelShaderConstantF(d,0,control,1))) return E_FAIL;
+    if (usesColor()) {
+        if ((!prev || !prev->usesColor() || prev->color!=color) &&
+            FAILED(api->SetTexture(d,1,color.get()))) return E_FAIL;
+        for (DWORD k=1;k<=D3DSAMP_SRGBTEXTURE;++k) {
+            if (prev && prev->usesColor() && prev->sampler[k-1]==sampler[k-1]) continue;
+            if (FAILED(api->SetSamplerState(d,1,D3DSAMPLERSTATETYPE(k),sampler[k-1]))) return E_FAIL;
+        }
+    }
     if (rim!=Rim::none) {
         if ((!prev || prev->rim==Rim::none || std::memcmp(fog,prev->fog,sizeof fog)) &&
             FAILED(api->SetPixelShaderConstantF(d,5,fog,1))) return E_FAIL;
@@ -157,17 +174,56 @@ HRESULT AoState::apply(IDirect3DDevice9* d,const AoState* prev) const {
     return S_OK;
 }
 
-void Gtao::record(IDirect3DDevice9* d, std::string_view ps, std::string_view vs, IndexedReplay draw) try {
-    if (failed || vs.empty()) return;
+bool modelOrigin(IDirect3DDevice9* d,int clip,float* xyz) {
+    D3DMATRIX v{},p{};
+    return SUCCEEDED(d->lpVtbl->GetTransform(d,D3DTS_VIEW,&v)) &&
+           SUCCEEDED(d->lpVtbl->GetTransform(d,D3DTS_PROJECTION,&p)) && compatible(d,v,p,clip,xyz);
+}
+
+const AoMaterial* lookupMaterial(std::string_view ps,std::string_view vs) {
+    static constexpr AoMaterial flair{
+        "866d90f4c25b911f1484ba38d5dbc6d1df4b96e6b611fb381e5b57ae166a7726",
+        "60008340ac3650e8ec3a915342d92e38b685a16dbdb322b1b8d69284e052c8db",
+        0,-1,Caster::other,true};
+    static constexpr AoMaterial distantFlair{
+        flair.ps,"0924a5b8ca5fb142c0dc27eefa3b414113500a745a2a411f9c021f2358b8e78c",
+        0,-1,Caster::other,true};
+    if (ps==flair.ps && vs==flair.vs) return &flair;
+    if (ps==flair.ps && vs==distantFlair.vs) return &distantFlair;
     const auto key = std::pair{ps,vs};
     auto m = std::lower_bound(std::begin(catalog),std::end(catalog),key,
         [](const AoMaterial& a, auto k){ return std::pair{a.ps,a.vs} < k; });
-    if (m == std::end(catalog) || m->ps != ps || m->vs != vs) return;
+    if (m == std::end(catalog) || m->ps != ps || m->vs != vs) return nullptr;
+    return m;
+}
+
+static bool looseMaterial(const AoMaterial& m) {
+    return m.ps=="0e8cfd7e2574ce125a6eba2742a184a158ebc3ce9a175c310c12b6c47da081ef" &&
+           m.vs=="8d9736fa025dc87c8f19a01aa255d1cd8c8dbf62bb2e41bd95d2ce065660022a";
+}
+
+void Gtao::record(IDirect3DDevice9* d, std::string_view ps, std::string_view vs, IndexedReplay draw) try {
+    if (failed || vs.empty()) return;
+    auto m=lookupMaterial(ps,vs);
+    if (!m) return;
     auto* api = d->lpVtbl;
+    DWORD alpha=0;
+    if (FAILED(api->GetRenderState(d,D3DRS_ALPHATESTENABLE,&alpha))) return;
+    const bool flair=ps=="866d90f4c25b911f1484ba38d5dbc6d1df4b96e6b611fb381e5b57ae166a7726";
+    if (alpha) {
+        // Only verified, depth-writing texture * diffuse alpha shaders.
+        const bool basic=ps=="59c4d353447e8f6122efebae6b0d3ecc1bfe6f5d40a0bfe6e5829df2ed86d08e" &&
+            (vs=="b8347a87037a69d9436408175a54eea8fa9fa1d4615f0ca1a730ca9521e2ed11" ||
+             vs=="ec6dc279294504ca389a209809034cacae12f14a03b47a20d202890df3d8e8ef");
+        DWORD func=0,ref=0;
+        if ((!shadows && !classifyDraws) || (!flair && !basic) ||
+            FAILED(api->GetRenderState(d,D3DRS_ALPHAFUNC,&func)) || func!=D3DCMP_GREATEREQUAL ||
+            FAILED(api->GetRenderState(d,D3DRS_ALPHAREF,&ref)) || ref!=127) return;
+    } else if (flair) return;
     DWORD color = 0;
     for (auto [state, expected] : {std::pair{D3DRS_ZENABLE,1u}, {D3DRS_ZWRITEENABLE,1u},
          {D3DRS_STENCILENABLE,0u}, {D3DRS_ALPHABLENDENABLE,0u}, {D3DRS_SRGBWRITEENABLE,0u},
-         {D3DRS_ALPHATESTENABLE,0u}, {D3DRS_CLIPPLANEENABLE,0u}, {D3DRS_MULTISAMPLEMASK,~0u}}) {
+         {D3DRS_CLIPPLANEENABLE,0u}, {D3DRS_MULTISAMPLEMASK,~0u}}) {
         DWORD value = 0;
         if (FAILED(api->GetRenderState(d,state,&value)) || value != expected) return;
     }
@@ -182,9 +238,25 @@ void Gtao::record(IDirect3DDevice9* d, std::string_view ps, std::string_view vs,
     projection = p;
     if (draws.size() >= 4096) { failed = true; return; }
     auto& state = states.emplace_back();
+    state.cutout=alpha!=0;
     if (!state.capture(d,*m,needRim)) { states.pop_back(); return; }
+    if (state.cutout) state.control[0]=1;
+    state.character=m->caster!=Caster::other;
+    state.equipment=m->caster==Caster::item;
+    if (!state.character && !state.cutout && (shadows || classifyDraws) && m->world_normal &&
+        (draw.type==D3DPT_TRIANGLELIST || draw.type==D3DPT_TRIANGLESTRIP) && !looseMaterial(*m)) {
+        const auto role=rigidRole(draw.type==D3DPT_TRIANGLESTRIP,draw.vertex_count,draw.primitives);
+        state.equipment=role==Rigid::gear;
+        state.character=state.equipment || (role==Rigid::smash && m->rim!=Rim::brick);
+        // Lighting can change with distance while the color texture stays bound.
+        if (role==Rigid::texturedSmash && m->sampler) {
+            IDirect3DBaseTexture9* bound=nullptr;
+            state.character=SUCCEEDED(api->GetTexture(d,m->sampler,&bound)) && bound;
+            Com<IDirect3DBaseTexture9> release(bound);
+        }
+    }
     draws.push_back(std::move(draw));
-    receivers |= m->receiver;
+    receivers |= m->receiver || state.cutout;
 } catch (const std::bad_alloc&) { failed = true; }
 
 HRESULT Gtao::prepare(IDirect3DDevice9* d, const D3DSURFACE_DESC& desc, bool onlyShadow) {
@@ -196,7 +268,8 @@ HRESULT Gtao::prepare(IDirect3DDevice9* d, const D3DSURFACE_DESC& desc, bool onl
         FAILED(hr = shader(IntegrateHorizons,horizons)) || FAILED(hr = shader(DenoiseVisibility,denoise)) ||
         FAILED(hr = shader(SurfaceAmbient,compose)) ||
         FAILED(hr = shader(Covered,covered)) || FAILED(hr = shader(CoveredNormal,coveredNormal))) return hr;
-    if (FAILED(hr=shader(CoveredVertex,coveredVertex))) return hr;
+    if (FAILED(hr=shader(CoveredVertex,coveredVertex)) || FAILED(hr=shader(CoveredUnlit,coveredUnlit)) ||
+        FAILED(hr=shader(CoveredUnlitTexture,coveredUnlitTexture))) return hr;
     const BYTE* const programs[]{nullptr,RimBrick,RimVertex,RimTexture,RimTinted,RimDecal};
     static_assert(std::size(programs)==size_t(Rim::count));
     for (auto& state : states) {
@@ -242,6 +315,10 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
     idle_frames = 0;
     const bool onlyShadow = mode==AoView::normals || mode==AoView::shadow || mode==AoView::bypass;
     const bool classify = mode==AoView::casters;
+    if (!coveredCutout && std::any_of(states.begin(),states.end(),[](auto& s){return s.cutout;})) {
+        auto result=create_pixel_shader(d,reinterpret_cast<const DWORD*>(CoveredCutout),coveredCutout);
+        if (FAILED(result)) return result;
+    }
     auto hr = classify ? (casterDebug ? S_OK :
         create_pixel_shader(d,reinterpret_cast<const DWORD*>(CasterDebug),casterDebug)) : prepare(d,desc,onlyShadow);
     if (FAILED(hr)) return hr;
@@ -251,6 +328,17 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
     const auto w = desc.Width, h = desc.Height;
     const auto run = [&]() -> HRESULT {
         HRESULT status;
+        bricks.begin();
+        if (shadows || classify) {
+            for (size_t i=0;i<states.size();++i) {
+                auto& s=states[i];
+                const auto& m=*s.material;
+                // This rigid brick pair outputs world space using c4..c6.
+                if (!s.character && draws[i].type==D3DPT_TRIANGLELIST && looseMaterial(m))
+                    bricks.add(i,draws[i].vertex_count,draws[i].primitives,s.vertex+16);
+            }
+        }
+        bricks.finish([&](size_t i){states[i].character=true;});
         if (classify) {
             // Test against the game's own depth including excluded foreground objects.
             // Preserve multisample coverage and leave all scene depth samples intact.
@@ -264,12 +352,12 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
             return draw_depth_equal_replay(d,target,draws,[&](size_t i) {
                 auto& state=states[i];
                 const auto& m=*state.material;
-                state.shader=casterDebug.get();
+                state.shader=state.cutout ? coveredCutout.get() : casterDebug.get();
                 state.rim=Rim::none;
                 state.values[std::size(AoState::keys)-1]=D3DCMP_EQUAL;
-                state.control[0]=m.caster==Caster::item ? 1.f : 0.f;
-                state.control[1]=m.caster!=Caster::other ? 1.f : 0.f;
-                state.control[2]=m.caster==Caster::other && m.receiver ? 1.f : 0.f;
+                state.control[0]=state.equipment ? 1.f : 0.f;
+                state.control[1]=state.character ? 1.f : 0.f;
+                state.control[2]=!state.character && (m.receiver || state.cutout) ? 1.f : 0.f;
                 return state.apply(d,i ? &states[i-1] : nullptr);
             });
         }
@@ -289,7 +377,9 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
             auto& state=states[i];
             const auto& m=*state.material;
             if (!mrt) state.rim=Rim::none;
-            state.shader = state.rim!=Rim::none ? rimShaders[size_t(state.rim)].get() :
+            state.shader = state.cutout ? coveredCutout.get() : state.rim!=Rim::none ? rimShaders[size_t(state.rim)].get() :
+                           m.emission==Emission::unlitTexture ? coveredUnlitTexture.get() :
+                           m.emission==Emission::unlitColor ? coveredUnlit.get() :
                            m.emission==Emission::vertex ? coveredVertex.get() :
                            m.world_normal ? coveredNormal.get() : covered.get();
             return state.apply(d,i ? &states[i-1] : nullptr);

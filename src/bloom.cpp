@@ -1,5 +1,6 @@
 #include "bloom.h"
 #include "gtao.h"
+#include "draw_trace.h"
 #include "passes.h"
 #include <algorithm>
 #include <bcrypt.h>
@@ -428,6 +429,7 @@ struct Bloom {
     bool pending() const { return !draws.empty() || (ao && ao->pending(aoView==AoView::casters)); }
     Programs<IDirect3DPixelShader9> pixels;
     Programs<IDirect3DVertexShader9> vertices;
+    DrawTrace trace;
     Workspace work;
     Com<IDirect3DSurface9> scene, depth;
     std::vector<IndexedReplay> draws;
@@ -455,9 +457,25 @@ void cancel_bloom(Bloom* b) {
     if (b->ao) b->ao->clear();
 }
 
+void start_trace(Bloom* b,const wchar_t* dir) {
+    if (b) b->trace.begin(dir);
+}
+
+void trace_draw(Bloom* b,IDirect3DDevice9* d,const char* kind,D3DPRIMITIVETYPE type,INT base,
+                UINT min,UINT vertices,UINT first,UINT count,UINT stride) try {
+    if (!b->trace.sampling) return;
+    IDirect3DPixelShader9* ps=nullptr;
+    IDirect3DVertexShader9* vs=nullptr;
+    std::string_view pixel,vertex;
+    if (SUCCEEDED(d->lpVtbl->GetPixelShader(d,&ps))) pixel=b->pixels.identify(ps);
+    if (SUCCEEDED(d->lpVtbl->GetVertexShader(d,&vs))) vertex=b->vertices.identify(vs);
+    b->trace.record(d,bool(b->scene),kind,type,base,min,vertices,first,count,stride,pixel,vertex);
+} catch (const std::bad_alloc&) { b->trace.stop(); }
+
 void present_bloom(Bloom* b) {
     if (!b) return;
     cancel_bloom(b);
+    b->trace.present();
     // Same idle policy as the preview. Retain buffers across brief scene gaps.
     if (b->used) b->work.idle_frames = 0;
     else if (b->work.targets.scene.surface && ++b->work.idle_frames >= 120) b->work.targets = {};
@@ -496,6 +514,7 @@ void begin_bloom(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, DWORD count, con
         // The full scene clear above established zero stencil. Only borrow
         // our own multisampled D24S8 while that invariant still holds.
         b->ao->stencilAvailable = depth==aa.depth.get() && aoView!=AoView::shadow;
+        b->ao->classifyDraws = aoView==AoView::casters;
         b->ao->shadowSettings = shadows;
         b->ao->shadows = !debug && (aoView==AoView::shadow || (shadows.enabled && !diagnostic(aoView)));
         b->ao->width = desc.Width;

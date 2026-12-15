@@ -68,7 +68,20 @@ struct DeviceProxy {
     lu::ShadowSettings shadows = factory->shadows;
     bool f1 = false, f2 = false;
     bool f3 = false, f4 = false, f5 = false;
-    bool f6 = false, f7 = false;
+    bool f6 = false, f7 = false, f12 = false;
+    bool checkCapture = factory->shadowDebug!=0;
+    void capture(bool startup=false) {
+        wchar_t path[MAX_PATH]{};
+        auto size=GetModuleFileNameW(reinterpret_cast<HMODULE>(&__ImageBase),path,MAX_PATH);
+        if (!size || size>=MAX_PATH) return;
+        auto name=wcsrchr(path,L'\\');
+        if (!name) return;
+        ++name;
+        if (startup && (wcscpy_s(name,MAX_PATH-(name-path),L"LU-Graphics.ini") ||
+            GetPrivateProfileIntW(L"Shadows",L"Capture",0,path)!=1)) return;
+        *name=0;
+        lu::start_trace(bloom,path);
+    }
     lu::AoView aoView = factory->shadowDebug==4 ? lu::AoView::normals : factory->shadowDebug==3 ? lu::AoView::shadow : factory->shadowDebug==1 ? lu::AoView::casters :
         factory->shadowDebug==2 ? lu::AoView::normal : factory->aoDebug == 2 ? lu::AoView::fresnel : factory->aoDebug ? lu::AoView::isolated : lu::AoView::normal;
     bool f8 = false, f9 = false, f10 = false, f11 = false;
@@ -163,6 +176,7 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* iface, const RECT* src, cons
             return trigger;
         };
         using lu::AoView;
+        if (proxy->factory->shadowDebug && pressed(VK_F12,proxy->f12)) proxy->capture();
         if (proxy->factory->shadowDebug && pressed(VK_F1,proxy->f1))
             proxy->shadows.receiverPlane=!proxy->shadows.receiverPlane;
         if (proxy->factory->shadowDebug && pressed(VK_F2,proxy->f2)) {
@@ -237,6 +251,10 @@ HRESULT STDMETHODCALLTYPE Clear(IDirect3DDevice9* iface, DWORD count, const D3DR
             proxy->msaa.clear(native, proxy->factory->samples, count, rects, flags, color, z, stencil);
         if (proxy->factory->bloom || proxy->factory->gtao || proxy->factory->shadows.enabled || proxy->factory->shadowDebug) {
             if (!proxy->bloom) proxy->bloom = lu::create_bloom(proxy->factory->bloom, proxy->factory->gtao || proxy->factory->shadows.enabled || proxy->factory->shadowDebug);
+            if (proxy->checkCapture && proxy->bloom) {
+                proxy->checkCapture=false;
+                proxy->capture(true);
+            }
             lu::begin_bloom(proxy->bloom, native, proxy->msaa, count, rects, flags, z, stencil, proxy->showEmission,
                 !proxy->factory->gtao && proxy->aoView==lu::AoView::normal ? lu::AoView::bypass : proxy->aoView, proxy->shadows);
         }
@@ -328,6 +346,7 @@ struct CircleGuard {
 HRESULT STDMETHODCALLTYPE DrawPrimitive(IDirect3DDevice9* iface, D3DPRIMITIVETYPE type, UINT start, UINT count) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
+    if (proxy->factory->shadowDebug && proxy->bloom) lu::trace_draw(proxy->bloom,native,"P",type,0,0,0,start,count,0);
     if (proxy->bloom) lu::before_draw(proxy->bloom, native);
     CircleGuard circle(proxy);
     lu::Msaa::DrawGuard guard(proxy->msaa, native);
@@ -338,6 +357,7 @@ HRESULT STDMETHODCALLTYPE DrawIndexedPrimitive(IDirect3DDevice9* iface, D3DPRIMI
                                                 INT base, UINT min, UINT vertices, UINT start, UINT count) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
+    if (proxy->factory->shadowDebug && proxy->bloom) lu::trace_draw(proxy->bloom,native,"I",type,base,min,vertices,start,count,0);
     if (proxy->bloom) lu::before_draw(proxy->bloom, native);
     CircleGuard circle(proxy);
     lu::Msaa::DrawGuard guard(proxy->msaa, native);
@@ -351,6 +371,7 @@ HRESULT STDMETHODCALLTYPE DrawPrimitiveUP(IDirect3DDevice9* iface, D3DPRIMITIVET
                                            UINT count, const void* verts, UINT stride) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
+    if (proxy->factory->shadowDebug && proxy->bloom) lu::trace_draw(proxy->bloom,native,"PUP",type,0,0,0,0,count,stride);
     if (proxy->bloom) lu::before_draw(proxy->bloom, native);
     CircleGuard circle(proxy);
     lu::Msaa::DrawGuard guard(proxy->msaa, native);
@@ -362,6 +383,7 @@ HRESULT STDMETHODCALLTYPE DrawIndexedPrimitiveUP(IDirect3DDevice9* iface, D3DPRI
                                                   D3DFORMAT format, const void* verts, UINT stride) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
+    if (proxy->factory->shadowDebug && proxy->bloom) lu::trace_draw(proxy->bloom,native,"IUP",type,0,min,vertices,0,count,stride);
     if (proxy->bloom) lu::before_draw(proxy->bloom, native);
     CircleGuard circle(proxy);
     lu::Msaa::DrawGuard guard(proxy->msaa, native);

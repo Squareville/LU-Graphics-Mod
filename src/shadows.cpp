@@ -7,6 +7,9 @@
 namespace lu {
 namespace {
 #include "ReceiverPlain.h"
+#include "ReceiverUnlit.h"
+#include "ReceiverUnlitTexture.h"
+#include "ReceiverCutout.h"
 #include "ReceiverNormal.h"
 #include "ReceiverVertex.h"
 #include "ShadowVisibility.h"
@@ -60,9 +63,11 @@ HRESULT Gtao::blendReceivers(IDirect3DDevice9* d, IDirect3DSurface9* color,
     for (size_t i=0;i<states.size();++i) {
         auto& state=states[i];
         const auto& m=*state.material;
-        if (!m.receiver) continue;
+        if (!m.receiver && !state.cutout) continue;
         state.rim=Rim::none;
-        state.shader=receiverShaders[m.emission==Emission::vertex ? 2 : m.world_normal ? 1 : 0].get();
+        state.shader=receiverShaders[m.emission==Emission::unlitTexture ? 5 :
+                                     m.emission==Emission::unlitColor ? 4 : state.cutout ? 3 :
+                                     m.emission==Emission::vertex ? 2 : m.world_normal ? 1 : 0].get();
         state.values[std::size(AoState::keys)-1]=D3DCMP_EQUAL;
         if (FAILED(hr=state.apply(d,prev))) break;
         const auto& g=draws[i];
@@ -89,7 +94,7 @@ HRESULT Gtao::projectShadows(IDirect3DDevice9* d, IDirect3DSurface9* color,
     // Prefer the same sun in both modes even when scenery is submitted first.
     for (const auto& state : states) {
         const auto& m=*state.material;
-        if ((m.caster==Caster::other && (!shadowSettings.everything || found)) || m.light<0) continue;
+        if (state.cutout || (!state.character && (!shadowSettings.everything || found)) || m.light<0) continue;
         auto light=XMVectorSet(state.vertex[4*m.light],state.vertex[4*m.light+1],state.vertex[4*m.light+2],0);
         float len=XMVectorGetX(XMVector3Length(light));
         if (!(len>0 && std::isfinite(len))) continue;
@@ -138,7 +143,7 @@ HRESULT Gtao::projectShadows(IDirect3DDevice9* d, IDirect3DSurface9* color,
         FAILED(hr=api->Clear(d,0,nullptr,D3DCLEAR_ZBUFFER,0,1,0))) return hr;
     for (size_t i=0;i<states.size();++i) {
         const auto& s=states[i];
-        if (!shadowSettings.everything && s.material->caster==Caster::other) continue;
+        if (s.cutout || (!shadowSettings.everything && !s.character)) continue;
         const auto& g=draws[i];
         auto reg=s.material->clip;
         XMFLOAT4X4 bound;
@@ -174,7 +179,8 @@ HRESULT Gtao::projectShadows(IDirect3DDevice9* d, IDirect3DSurface9* color,
     settings[28]=shadowSettings.receiverPlane ? 1.f : 0.f;
     IDirect3DTexture9* extra[]{shadowMap.texture.get()};
     if (multisampled && !isolated) {
-        const BYTE* programs[]{ReceiverPlain,ReceiverNormal,ReceiverVertex};
+        const BYTE* programs[]{ReceiverPlain,ReceiverNormal,ReceiverVertex,ReceiverCutout,ReceiverUnlit,ReceiverUnlitTexture};
+        static_assert(std::size(programs)==std::tuple_size_v<decltype(receiverShaders)>);
         bool ready=t.shadowMask.surface || SUCCEEDED(create_texture_target(d,width,height,t.shadowMask));
         for (size_t i=0;ready && i<receiverShaders.size();++i)
             ready=receiverShaders[i] || SUCCEEDED(create_pixel_shader(d,

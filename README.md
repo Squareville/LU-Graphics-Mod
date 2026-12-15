@@ -72,8 +72,17 @@ blending preserves individual MSAA samples. The replay is single-sampled,
 so it can miss subpixel details. Translucent effects already blended into
 the scene without depth writes can also darken.
 
-The 1.10.64 catalog contains 447 shader pairs. 383 can receive occlusion.
-The others, including the reviewed unlit lights, supply depth only.
+The 1.10.64 catalog contains 447 shader pairs. 388 can receive occlusion.
+The vertex-lit Nexus Tower materials receive shadows. The reflective variant
+provides a world normal. The other provides only a scalar in TEXCOORD1
+and uses the plain receiver.
+On 2026-12-15 the owner approved “Yes, protect bright pixels and keep glass excluded”.
+The opaque Basic vertex-color shader used on Nexus Tower floors receives
+shadows with the inverse bloom curve applied to its interpolated RGB.
+The textured Basic variant used in Ninjago uses texture RGB multiplied
+by vertex RGB, ignoring alpha on opaque draws. The strongest channel gives full reception through 0.75 and none at 1.0.
+Ctrl+F7 shows eligibility before brightness weighting. Blended draws remain
+excluded. The remaining depth-only materials include other unlit lights.
 For 16 emissive pairs the receive weight falls with the emission control
 and, where applicable, vertex alpha. This protection works with bloom off.
 
@@ -208,7 +217,8 @@ Debug=0
 ```
 
 - `Off` keeps LU's stock shadows. This is the default.
-- `Characters` casts from skinned draws and rigid item candidates.
+- `Characters` casts from skinned draws, rigid item candidates, recognized
+  smashable meshes and moving loose bricks.
 - `Everything` also casts from supported opaque scenery.
 - `PCF` uses 16 comparisons with a fixed footprint. `PCSS` searches for blockers
   and widens the filter with separation using a 16 degree light disk. It uses
@@ -230,7 +240,11 @@ Receivers without authored normals keep full strength. Characters can shadow
 themselves. Both modes use the same lit receivers and share the camera depth
 replay with GTAO when active.
 
-Only submitted, supported opaque draws participate. Animated props can cast,
+Only submitted, supported opaque draws cast. The stock Flair and two Basic
+texture-times-diffuse pairs also receive when depth writes are on, blending is
+off and the alpha comparison is at least 127. Both depth replay and MSAA
+compositing sample the original texture with the original vertex fade. These
+cutouts never enter the light map, including in Everything. Animated props can cast,
 some equipment is missed, and culled characters cannot cast from off screen.
 A successful shadow pass enables stock circle suppression for the next frame.
 Only eligible blended draws matching the top mip of `textures/minifig/dropshadow.dds`
@@ -274,9 +288,29 @@ On 2026-12-15 the owner approved investigating the character shading with
 - **Ctrl+F4** switches between PCF and PCSS.
 - **Ctrl+F5** toggles isolated shadow visibility. White is lit and black is fully shadowed.
 - **Ctrl+F6** returns to color and switches between directional shadows and stock circles.
-- **Ctrl+F7** toggles material classification. Green marks skinned draws, yellow marks
+- **Ctrl+F7** toggles material classification. Green marks skinned draws, recognized smashables and moving pieces. Yellow marks
   item candidates, blue marks other receiver candidates and black marks excluded or
   uncaptured surfaces. The colors describe materials in both casting modes.
+
+**Ctrl+F12** with shadow debug enabled records a short draw trace beside the DLL.
+Start with the camera still, then smash one object within four seconds. Use a
+separate take for an enemy. Each CSV samples up to 32 frames, roughly 125 ms
+apart, with a limit of 4096 draws per snapshot. Capture adds CPU and disk work.
+Resource numbers are temporary identities within one file and may be reused
+after destruction. Positions are model origins for recognized transforms.
+The scene column marks whether the replay window is open at draw submission.
+Neither resource numbers nor positions establish gameplay ownership.
+For automated fixture checks only, Capture=1 in the Shadows section starts a
+trace on the first clear with shadow debug enabled. Run tests/check_trace.ps1
+from the mod root after the Release build with stock shaders configured.
+
+Run `python tools/inspect_draws.py <client-res-directory> <trace.csv>` with
+an unpacked client to summarize alpha states and generate a candidates CSV.
+It joins direct NIF references from the FDB to indexed triangle lists and strips by
+topology, vertex count and primitive count. Multiple LOTs can share a model and unrelated meshes can
+have identical counts. KFM rigs, repacked geometry and runtime-generated
+bricks may have no match. Check the raw CSV for those and for dynamic buffers.
+The candidate list is for investigation only.
 
 Controls last until restart. With shadows disabled, Ctrl+F6 only toggles stock
 circle suppression in debug mode and Debug=2 starts with circles hidden.
@@ -288,6 +322,38 @@ and "Raise full shadow strength to 50%".
 On 2026-12-15 the owner requested "shadows off, but with filtering set to PCSS"
 and asked about shadow draw distance, "Can we double it?" The map width, depth,
 forward offset and resolution doubled together to preserve world-space detail.
+
+### Characters mode design
+
+On 2026-12-15 the owner confirmed "Sounds good. I agree with your proposed characters behavior. Go ahead".
+
+The agreed target is for players, NPCs, enemies, pets, equipped items, smashables
+and loose pieces from smashed enemies and smashables to cast and receive.
+Scenery, terrain and alpha cutouts receive only. Transparent effects do neither.
+Run `python tools/build_casters.py <unpacked-client-res-directory>` from the
+mod root to regenerate src/smashables.inc before a build. The installed DLL
+needs no database lookup. The table groups rigid meshes by topology, vertex
+count and primitive count. Variants can share a signature when they agree on
+the role. Equipment uses ItemComponent.equipLocation. Smashables use the
+Smashables category or isSmashable flag, excluding ordinary Environmental
+registrations. For a textured smashable sharing counts with untextured
+scenery, require a bound texture at the color sampler recorded for the
+active shader, including both near and distant Sentinel crate materials.
+This checks material use, not texture identity. Only supported opaque rigid
+surfaces with authored normals qualify. Equipment on display can match too.
+The index cannot resolve every shared LOT, unindexed model or runtime LOD.
+
+For the captured rigid brick shader, compare sets of world transforms for
+each mesh size across consecutive replays. When a pose disappears and another
+appears, the new pose casts. Resting pieces keep casting while continuously
+visible. This costs one observation before motion can be detected. Visibility
+changes and unrelated moving bricks can look like debris. No parent object
+ID is available. Shader classification still takes precedence for skinned and item draws.
+
+On 2026-12-15, five runs each of the 4K 4x MSAA Characters PCF fixture
+gave a median of 1.381 ms/frame for opaque view 4 and 1.590 ms/frame
+for Flair view 16. The latter includes texture and geometry setup. These are
+whole fixture times. In-game cost depends on foliage coverage and overdraw.
 
 ## Build and test
 

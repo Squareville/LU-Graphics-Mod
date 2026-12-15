@@ -1,11 +1,12 @@
 #pragma once
 #include "passes.h"
+#include "casters.h"
 #include "bloom.h"
 #include <vector>
 #include <string_view>
 
 namespace lu {
-enum class Emission { none, uniform, vertex };
+enum class Emission { none, uniform, vertex, unlitColor, unlitTexture };
 enum class Rim { none, brick, vertex, texture, tinted, decal, count };
 // Shader evidence only. Skinned includes animated props and item ownership is unknown.
 enum class Caster { other, skinned, item };
@@ -17,10 +18,13 @@ struct AoMaterial {
     Emission emission = Emission::none;
     Rim rim = Rim::none;
     int terrain = -1, pigment = -1;
-    DWORD sampler = 0;
+    DWORD sampler = 0; // Verified color sampler slot, zero if unknown.
 };
 
-// Only textured rim draws retain a color sampler.
+const AoMaterial* lookupMaterial(std::string_view ps, std::string_view vs);
+bool modelOrigin(IDirect3DDevice9*, int clip, float* xyz);
+
+// Cutouts and textured unlit receivers share the replay color sampler.
 struct AoState {
     static constexpr D3DRENDERSTATETYPE keys[]{
         D3DRS_CULLMODE,D3DRS_FILLMODE,D3DRS_SHADEMODE,D3DRS_CLIPPING,
@@ -39,6 +43,9 @@ struct AoState {
     float pigment[4]{}, fog[4]{0,1,0,0};
     Com<IDirect3DBaseTexture9> color;
     DWORD sampler[D3DSAMP_SRGBTEXTURE]{};
+    bool cutout=false, character=false, equipment=false;
+    bool usesColor() const { return cutout || material->emission==Emission::unlitTexture; }
+    bool captureColor(IDirect3DDevice9*,DWORD);
     void captureRim(IDirect3DDevice9*);
     IDirect3DPixelShader9* shader = nullptr;
     const AoMaterial* material = nullptr;
@@ -49,15 +56,17 @@ struct AoState {
 struct Gtao {
     struct Targets { TextureTarget depth, coverage, linear, normals, raw, rim, shadowMask; } t;
     ShadowSettings shadowSettings;
+    BrickMotion bricks;
+    bool classifyDraws=false;
     bool stencilAvailable = false;
     TextureTarget shadowMap, shadowColor;
     Com<IDirect3DPixelShader9> shadowShader, softShadowShader, normalDebug;
-    std::array<Com<IDirect3DPixelShader9>,3> receiverShaders;
+    std::array<Com<IDirect3DPixelShader9>,6> receiverShaders;
     HRESULT blendReceivers(IDirect3DDevice9*, IDirect3DSurface9*, IDirect3DSurface9*, const float*);
     bool needRim = false, shadows = false, shadowReady = false;
     HRESULT projectShadows(IDirect3DDevice9*, IDirect3DSurface9*, IDirect3DSurface9*, bool, bool);
     Com<IDirect3DPixelShader9> casterDebug;
-    Com<IDirect3DPixelShader9> linearize, normals, horizons, denoise, compose, covered, coveredNormal, coveredVertex;
+    Com<IDirect3DPixelShader9> linearize, normals, horizons, denoise, compose, covered, coveredCutout, coveredNormal, coveredVertex, coveredUnlit, coveredUnlitTexture;
     std::array<Com<IDirect3DPixelShader9>,size_t(Rim::count)> rimShaders;
     std::vector<IndexedReplay> draws;
     std::vector<AoState> states;

@@ -15,6 +15,20 @@ Outputs Store(float4 mask, float3 rim) {
 }
 // Explicit black prevents a nearer non-plastic surface inheriting a hidden rim.
 Outputs Covered() { return Store(float4(Control.x,0,0,1),0); }
+#include "unlit.hlsli"
+Outputs CoveredUnlit(float4 tint : COLOR0) {
+    return Store(float4(1-UnlitGate(tint.rgb),0,0,1),0);
+}
+// Stock Flair and Basic shaders multiply the sampled alpha by COLOR0.a.
+// The native GREATER_EQUAL 127 test rounds to eight bits before comparing.
+sampler2D SurfaceColor : register(s1);
+Outputs CoveredUnlitTexture(float2 uv : TEXCOORD0, float4 tint : COLOR0) {
+    return CoveredUnlit(tex2D(SurfaceColor,uv)*tint);
+}
+Outputs CoveredCutout(float2 uv : TEXCOORD0, float4 tint : COLOR0) {
+    clip(tex2D(SurfaceColor,uv).a * tint.a - 126.5/255.0);
+    return Store(float4(Control.rgb,1),0);
+}
 float4 Encode(float3 world, float emission) {
     float3 n = float3(dot(world,ViewX.xyz),dot(world,ViewY.xyz),dot(world,ViewZ.xyz));
     float scale = dot(abs(n),float3(1,1,1));

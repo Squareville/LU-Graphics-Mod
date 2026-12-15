@@ -21,6 +21,18 @@ float4 shade(float2 pixel, float3 world, float emission) {
     float amount=tex2D(Occlusion,uv).r*Sun.w*incidence*(1-saturate(emission));
     return float4(0,0,0,amount);
 }
+sampler2D SurfaceColor : register(s1);
+float4 ReceiverCutout(float2 pixel : VPOS, float2 uv : TEXCOORD0, float4 tint : COLOR0) : COLOR0 {
+    clip(tex2D(SurfaceColor,uv).a * tint.a - 126.5/255.0);
+    return shade(pixel,0,0);
+}
+#include "unlit.hlsli"
+float4 ReceiverUnlit(float2 pixel : VPOS, float4 tint : COLOR0) : COLOR0 {
+    return shade(pixel,0,UnlitGate(tint.rgb));
+}
+float4 ReceiverUnlitTexture(float2 pixel : VPOS, float2 uv : TEXCOORD0, float4 tint : COLOR0) : COLOR0 {
+    return ReceiverUnlit(pixel,tex2D(SurfaceColor,uv)*tint);
+}
 float4 ReceiverPlain(float2 pixel : VPOS) : COLOR0 {
     return shade(pixel,0,0);
 }
