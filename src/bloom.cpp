@@ -421,12 +421,13 @@ template<class T> struct Programs {
 };
 } // namespace
 
-// One scene boundary and shader cache for both independent effects.
+// Lighting can finish before transparency while bloom keeps the scene open.
 struct Bloom {
     AoView aoView = AoView::normal;
     bool bloom_enabled = false;
     std::unique_ptr<Gtao> ao;
-    bool pending() const { return !draws.empty() || (ao && ao->pending(aoView==AoView::casters)); }
+    bool lightingDone=false;
+    bool pending() const { return lightingDone || !draws.empty() || (ao && ao->pending(aoView==AoView::casters)); }
     Programs<IDirect3DPixelShader9> pixels;
     Programs<IDirect3DVertexShader9> vertices;
     DrawTrace trace;
@@ -452,6 +453,7 @@ void cancel_bloom(Bloom* b) {
     if (!b) return;
     b->scene.reset();
     b->depth.reset();
+    b->lightingDone=false;
     b->draws.clear();
     b->materials.clear();
     if (b->ao) b->ao->clear();
@@ -546,15 +548,20 @@ void touch_surface(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, IDirect3DSurfa
     }
 }
 
+static void finish_lighting(Bloom* b, IDirect3DDevice9* d) {
+    if (!b->ao || b->lightingDone) return;
+    b->ao->report={};
+    HRESULT replay=E_PENDING;
+    if (b->ao->pending(b->aoView==AoView::casters) && !b->debug)
+        replay=b->ao->render(d,b->scene.get(),b->depth.get(),b->aoView);
+    if (b->trace.sampling) b->trace.shadowPass(*b->ao,b->aoView,replay);
+    b->lightingDone=true;
+    b->ao->clear();
+}
+
 void finish_bloom(Bloom* b, IDirect3DDevice9* d) {
     if (!b || !b->scene) return;
-    if (b->ao) {
-        b->ao->report={};
-        HRESULT replay=E_PENDING;
-        if (b->ao->pending(b->aoView==AoView::casters) && !b->debug)
-            replay=b->ao->render(d,b->scene.get(),b->depth.get(),b->aoView);
-        if (b->trace.sampling) b->trace.shadowPass(*b->ao,b->aoView,replay);
-    }
+    finish_lighting(b,d);
     if (b->debug || !b->draws.empty()) {
         b->used = true;
         try {
@@ -602,7 +609,7 @@ void before_draw(Bloom* b, IDirect3DDevice9* d) {
     IDirect3DPixelShader9* ps = nullptr;
     auto* api = d->lpVtbl;
     // Query actual state, including changes made via state blocks.
-    if (b->ao && b->ao->shadows && b->ao->stencilAvailable) {
+    if (!b->lightingDone && b->ao && b->ao->shadows && b->ao->stencilAvailable) {
         DWORD enabled=0;
         if (FAILED(api->GetRenderState(d,D3DRS_STENCILENABLE,&enabled)) || enabled)
             b->ao->stencilAvailable=false;
@@ -616,8 +623,20 @@ void before_draw(Bloom* b, IDirect3DDevice9* d) {
     DWORD z = 0;
     if (b->pixel == "c94b7f6336c3c9e78592bd277d8d9e7504d3567525121c2fb4be40adacfa76d8" ||
         b->pixel == "4bf679d59a2643f7cef972ab6aa856008edf3dfcb2ae10420d265d2436004d48" ||
-        (b->pending() && SUCCEEDED(api->GetRenderState(d, D3DRS_ZENABLE, &z)) && !z))
+        (b->pending() && SUCCEEDED(api->GetRenderState(d, D3DRS_ZENABLE, &z)) && !z)) {
         finish_bloom(b, d);
+        return;
+    }
+    // The blended sky can precede more opaque geometry. Other depth-tested
+    // blends without depth writes start LU's transparent pass. Leave isolated
+    // diagnostics at scene end so the particles cannot obscure their output.
+    constexpr std::string_view sky="5dcc443b46f8b7a58124edc43c27ac437a5cae5021612fba9ada6288b2cdd777";
+    DWORD blend=0,write=0;
+    if (z==D3DZB_TRUE && !b->lightingDone && b->ao && b->ao->pending() &&
+        !b->debug && !diagnostic(b->aoView) && b->pixel!=sky &&
+        SUCCEEDED(api->GetRenderState(d,D3DRS_ALPHABLENDENABLE,&blend)) && blend &&
+        SUCCEEDED(api->GetRenderState(d,D3DRS_ZWRITEENABLE,&write)) && !write)
+        finish_lighting(b,d);
 }
 
 void record_emitter(Bloom* b, IDirect3DDevice9* d, D3DPRIMITIVETYPE type, INT base, UINT min,
@@ -625,7 +644,7 @@ void record_emitter(Bloom* b, IDirect3DDevice9* d, D3DPRIMITIVETYPE type, INT ba
     if (!b || !b->scene || b->pixel.empty() || !count ||
         (type != D3DPT_TRIANGLELIST && type != D3DPT_TRIANGLESTRIP)) return;
     std::string_view vertex;
-    if (b->ao && !b->debug && (b->aoView != AoView::bypass || b->ao->shadows || b->ao->shadowSettings.specular.enabled)) {
+    if (!b->lightingDone && b->ao && !b->debug && (b->aoView != AoView::bypass || b->ao->shadows || b->ao->shadowSettings.specular.enabled)) {
         IDirect3DVertexShader9* vs = nullptr;
         if (SUCCEEDED(d->lpVtbl->GetVertexShader(d,&vs))) {
             vertex = b->vertices.identify(vs);

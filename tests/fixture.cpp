@@ -125,6 +125,32 @@ void traceTest(IDirect3DDevice9* d) {
 }
 
 // Run against the real stock material pairs without redistributing shader bytes.
+// Simulate a depth-tested translucent layer across the center and AO contact.
+void blendLayer(IDirect3DDevice9* d,UINT width,UINT height,DWORD rgba,bool additive=false,
+                IDirect3DPixelShader9* sky=nullptr) {
+    auto a=d->lpVtbl;
+    IDirect3DStateBlock9* saved=nullptr;
+    check(a->CreateStateBlock(d,D3DSBT_ALL,&saved),"save particle state");
+    Com<IDirect3DStateBlock9> hold(saved);
+    check(a->SetVertexShader(d,nullptr),"particle VS");
+    check(a->SetPixelShader(d,sky),"particle PS");
+    check(a->SetFVF(d,D3DFVF_XYZRHW|D3DFVF_DIFFUSE|D3DFVF_TEX1),"particle layout");
+    for (auto [key,value]:{std::pair{D3DRS_ZENABLE,1u},{D3DRS_ZWRITEENABLE,0u},
+        {D3DRS_ALPHATESTENABLE,0u},{D3DRS_ALPHABLENDENABLE,1u},{D3DRS_LIGHTING,0u},
+        {D3DRS_SRCBLEND,UINT(additive?D3DBLEND_ONE:D3DBLEND_SRCALPHA)},
+        {D3DRS_DESTBLEND,UINT(additive?D3DBLEND_ONE:D3DBLEND_INVSRCALPHA)}})
+        check(a->SetRenderState(d,key,value),"particle state");
+    for (auto key:{D3DTSS_COLOROP,D3DTSS_ALPHAOP})
+        check(a->SetTextureStageState(d,0,key,D3DTOP_SELECTARG1),"particle op");
+    for (auto key:{D3DTSS_COLORARG1,D3DTSS_ALPHAARG1})
+        check(a->SetTextureStageState(d,0,key,D3DTA_DIFFUSE),"particle color");
+    float x=width*.47f,y=height*.46f,r=width*.62f,b=height*.54f;
+    const struct {float x,y,z,w; DWORD color;float u,v;} q[]={
+        {x,y,0,1,rgba,0,0},{r,y,0,1,rgba,1,0},{x,b,0,1,rgba,0,1},{r,b,0,1,rgba,1,1}};
+    check(a->DrawPrimitiveUP(d,D3DPT_TRIANGLESTRIP,2,q,sizeof q[0]),"particle");
+    check(saved->lpVtbl->Apply(saved),"restore particle state");
+}
+
 void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,const wchar_t* circle,int view,bool bench,int samples,bool dense) {
     auto* a=d->lpVtbl;
     auto load=[](const wchar_t* path,long offset,auto& bytes) {
@@ -141,7 +167,22 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
     IDirect3DSurface9* read=nullptr;
     check(a->CreateOffscreenPlainSurface(d,desc.Width,desc.Height,desc.Format,D3DPOOL_SYSTEMMEM,&read,nullptr),"shadow readback");
     Com<IDirect3DSurface9> buffer(read);
+    const bool transparency=view==25;
     const bool intermediate=view==22;
+    if (transparency) view=4;
+#ifdef LU_TEST_SKY
+    Com<IDirect3DPixelShader9> sky;
+    if (transparency) {
+        std::wstring path(world);
+        path.resize(path.find_last_of(L"/\\\\")+1);
+        path+=L"skydome.fxo";
+        DWORD bytes[81];
+        load(path.c_str(),6948,bytes);
+        IDirect3DPixelShader9* shader=nullptr;
+        check(a->CreatePixelShader(d,bytes,&shader),"skydome");
+        sky.reset(shader);
+    }
+#endif
     Com<IDirect3DTexture9> image;
     Com<IDirect3DSurface9> surface;
     const DWORD fullClear=D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER|D3DCLEAR_STENCIL;
@@ -627,6 +668,9 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
                 check(a->SetRenderState(d,D3DRS_ALPHATESTENABLE,FALSE),"restore test");
                 check(a->SetTexture(d,0,nullptr),"restore sampler");
             } else check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,3,0,1),"candidate draw");
+#ifdef LU_TEST_SKY
+            if (transparency && !blocker) blendLayer(d,desc.Width,desc.Height,0,false,sky.get());
+#endif
             if (overlap && !blocker) {
                 for(int i=0;i<extra-9;++i)
                     check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,3,0,1),"coincident receiver");
@@ -680,7 +724,16 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
                     check(a->SetVertexShaderConstantF(d,0,edge,4),"steep crease clip");
                     check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,3,0,1),"steep crease");
                 }
+                if (transparency) blendLayer(d,desc.Width,desc.Height,0x80ff0000);
                 DWORD pixel=end(extra==0);
+                if (transparency) {
+                    // Half red over a white or half-shadowed receiver.
+                    int background=pass ? 64 : 127;
+                    require(std::abs(int(pixel>>16)-background-128)<=2 &&
+                            std::abs(int(pixel>>8&255)-background)<=2 &&
+                            std::abs(int(pixel&255)-background)<=2,"shadow composited over particle");
+                    continue;
+                }
                 if (basicFloor) {
                     // Only red varies. Its brightness must protect all channels.
                     const int target=shadeCase==3 ? 64 : shadeCase==4 ? 96 : 128;
@@ -986,6 +1039,10 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
                     check(api->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,4,0,2), "batch draw");
                 }
             }
+            if (!bench && !scene && ao && !mask)
+                blendLayer(d,width,height,0xff000080,true);
+            if (!scene && (mask==6 || mask==7))
+                blendLayer(d,width,height,0x80000000);
             check(api->Clear(d,0,nullptr,D3DCLEAR_ZBUFFER,0,1,0), "AO depth handoff");
             check(api->EndScene(d), "AO end");
             if (bench && iteration < 24) check(api->Present(d,nullptr,nullptr,nullptr,nullptr), "bench present");
@@ -1013,6 +1070,7 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
         for (UINT x=width*56/100+1; x<width*59/100; ++x) {
             DWORD r = (row[x] >> 16) & 255;
             if (r < darkest) darkest = r;
+            if (!scene && ao && !mask) require((row[x]&255)==128,"AO darkened additive particle");
         }
         DWORD flat = (row[width/2] >> 16) & 255;
         if (open) {
@@ -1043,7 +1101,7 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
                 require(right>=11 && right<=16,"half blue specular mask");
             } else if (scene==0 || scene==9) {
                 DWORD channel=scene==0 ? rgb&255 : (rgb>>8)&255;
-                DWORD expected=scene==0 ? 27 : mask==7 ? 22 : 12;
+                DWORD expected=scene==0 ? (mask==5 ? 27 : 13) : mask==7 ? 22 : 12;
                 require(channel>=expected-2 && channel<=expected+2,"mirrored environment highlight");
                 require((rgb & (scene==0 ? 0xff00 : 0xff))==0,"sky tint leak");
                 if (mask==5) require(flat>=expected-2 && flat<=expected+2,"ambient tint missing");

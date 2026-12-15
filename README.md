@@ -122,8 +122,17 @@ The base composite multiplies shaded RGB by `1 - (Strength / 100) * weight * (1 
 before bloom. This affects direct light, rim and reflections together.
 Hardware depth testing protects nearer opaque geometry. Multiplicative
 blending preserves individual MSAA samples. The replay is single-sampled,
-so it can miss subpixel details. Translucent effects already blended into
-the scene without depth writes can also darken.
+so it can miss subpixel details.
+
+On 2026-12-15 the owner reported “AO and possibly shadows are compositing through transparent meshes like particles”
+and approved moving lighting ahead of transparency. Once receivers are queued,
+the first depth-tested blend with depth writes off triggers directional
+shadows, ambient specular and GTAO, including color bleed. The stock blended
+skydome is exempt because opaque geometry can follow it. Depth-writing
+cutouts remain in the opaque pass. Bloom and isolated diagnostic views keep
+their original scene boundary. Without a qualifying blend, lighting also runs
+at that boundary. Opaque geometry submitted after the transparent pass starts
+will miss the lighting replay.
 
 The 1.10.64 catalog contains 447 shader pairs. 388 can receive occlusion.
 The vertex-lit Nexus Tower materials receive shadows. The reflective variant
