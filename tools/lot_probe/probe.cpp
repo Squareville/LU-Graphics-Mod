@@ -44,10 +44,10 @@ struct BufferData {
     unsigned indices,indexBytes;
     const void* ib;
 };
-struct Capture { void* context; lot::Report report; lot::Stats* stats; bool hash; };
+struct Capture { void* context; lot::Report report; lot::Stats* stats; bool hash; lot::PathReport paths; };
 static DWORD clientThread;
 
-static void inspectMesh(NiGeometry* mesh,LWOGameObject* owner,Capture& capture) {
+static void inspectMesh(NiGeometry* mesh,LWOGameObject* owner,Capture& capture,const lot::Node* leaf) {
     auto& stats=*capture.stats;
     ++stats.meshes;
     // Lucurate declares m_spModelData after property and effect state.
@@ -64,16 +64,20 @@ static void inspectMesh(NiGeometry* mesh,LWOGameObject* owner,Capture& capture) 
     lot::Binding binding{owner->GetObjectID(),owner->templateId,data->GetVertexCount(),
         stream->buffer,buffers->ib,buffers->strides[0],0};
     if (capture.hash && data->GetVertices()) binding.hash=lot::fingerprint(data->GetVertices(),binding.vertices,sizeof(NiPoint3));
-    capture.report(capture.context,binding);
+    if (capture.paths) capture.paths(capture.context,binding,leaf);
+    else capture.report(capture.context,binding);
 }
 
 static void walk(NiAVObject* object,unsigned depth,unsigned& remaining,
-                 LWOGameObject* owner,ULONGLONG tick,Capture* capture=nullptr) {
+                 LWOGameObject* owner,ULONGLONG tick,Capture* capture=nullptr,const lot::Node* parent=nullptr) {
     if (!object || !remaining || depth>64) return;
     --remaining;
     auto type=getType(object);
+    bool named=capture && capture->paths;
+    lot::Node entry{parent,named ? object->m_kName.m_kHandle : nullptr,false};
     bool node=false,geometry=false;
     for (unsigned n=0;type && n<32;++n,type=type->base) {
+        if (named && !strcmp(type->name,"NiLODNode")) entry.lod=true;
         if (!strcmp(type->name,"NiNode")) {node=true; break;}
         if (!strcmp(type->name,"NiGeometry")) {geometry=true; break;}
     }
@@ -82,13 +86,13 @@ static void walk(NiAVObject* object,unsigned depth,unsigned& remaining,
         if (!c.m_pBase || c.m_usSize>c.m_usMaxSize) return;
         for (unsigned i=0;i<c.m_usSize && remaining;++i) {
             NiAVObject* child=c.m_pBase[i];
-            if (child && child->m_pkParent==object) walk(child,depth+1,remaining,owner,tick,capture);
+            if (child && child->m_pkParent==object) walk(child,depth+1,remaining,owner,tick,capture,&entry);
         }
         return;
     }
     if (!geometry) return;
     auto mesh=static_cast<NiGeometry*>(object);
-    if (capture) { inspectMesh(mesh,owner,*capture); return; }
+    if (capture) { inspectMesh(mesh,owner,*capture,&entry); return; }
     unsigned count=mesh->GetVertexCount();
     auto positions=mesh->GetVertices();
     if (!positions || !count) return;
@@ -177,10 +181,10 @@ static int visitLive(Capture& capture) {
     return 0;
 }
 
-static int visit(void* context,lot::Report report,lot::Stats* stats,bool hash) {
-    if (!getType || !manager || !objectMap || !renderType || !report || !stats) return 1;
+static int visit(void* context,lot::Report report,lot::Stats* stats,bool hash,lot::PathReport paths=nullptr) {
+    if (!getType || !manager || !objectMap || !renderType || (!report && !paths) || !stats) return 1;
     if (GetCurrentThreadId()!=clientThread) return 6;
-    Capture capture{context,report,stats,hash};
+    Capture capture{context,report,stats,hash,paths};
     __try { return visitLive(capture); }
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION ?
              EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) { return 7; }
@@ -191,6 +195,9 @@ extern "C" __declspec(dllexport) int __cdecl VisitLotBuffers(void* context,lot::
 }
 extern "C" __declspec(dllexport) int __cdecl VisitLotOwners(void* context,lot::Report report,lot::Stats* stats) {
     return visit(context,report,stats,false);
+}
+extern "C" __declspec(dllexport) int __cdecl VisitLotHierarchy(void* context,lot::PathReport paths,lot::Stats* stats) {
+    return visit(context,nullptr,stats,false,paths);
 }
 
 BOOL WINAPI DllMain(HMODULE, DWORD reason, LPVOID) {

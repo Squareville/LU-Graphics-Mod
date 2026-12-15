@@ -1,5 +1,6 @@
 #include "gtao.h"
 #include <cstdio>
+#include <charconv>
 #include <fstream>
 #include <set>
 #include <algorithm>
@@ -35,6 +36,15 @@ void Catalog::load(const wchar_t* ini) {
     std::wstring dir(ini);
     dir.resize(dir.find_last_of(L"\\/")+1);
     report=dir+L"LU-Inspect.txt";
+    for (const auto& key:readKeys(ini,L"MiscMesh")) {
+        auto sep=key.find('\\');
+        if (sep==key.npos || sep+1==key.size() || key.find('\\',sep+1)!=key.npos) continue;
+        int id=0;
+        auto end=key.data()+sep;
+        auto parsed=std::from_chars(key.data(),end,id);
+        if (parsed.ec==std::errc{} && parsed.ptr==end && id>0)
+            meshes[id].push_back(key.substr(sep+1));
+    }
     auto misc=readKeys(ini,L"MiscLOT");
     auto include=readKeys(ini,L"IncludeLOT"),exclude=readKeys(ini,L"ExcludeLOT");
     auto add=readKeys(ini,L"IncludeAsset"),remove=readKeys(ini,L"ExcludeAsset");
@@ -59,22 +69,26 @@ void Catalog::load(const wchar_t* ini) {
     }
 }
 
+template<class T> static T provider(const char* name) {
+    auto mod=GetModuleHandleW(L"LotProbe.dll");
+    auto fn=mod ? GetProcAddress(mod,name) : nullptr;
+    T visit;
+    static_assert(sizeof visit==sizeof fn);
+    memcpy(&visit,&fn,sizeof fn);
+    return visit;
+}
+
 // Build the index from the current replay. The probe callback only compares
 // identities and updates existing slots. No COM calls or allocations in it.
 void resolveOwners(Gtao& frame) {
     auto catalog=frame.shadowSettings.catalog;
     if (!catalog || catalog->objects.empty()) return;
-    auto mod=GetModuleHandleW(L"LotProbe.dll");
-    if (!mod) return;
-    auto fn=GetProcAddress(mod,"VisitLotOwners");
-    if (!fn) return;
-    lot::Visit visit;
-    static_assert(sizeof visit==sizeof fn);
-    memcpy(&visit,&fn,sizeof fn);
-    matchOwners(frame,visit);
+    auto paths=catalog->meshes.empty() ? nullptr : provider<lot::VisitPaths>("VisitLotHierarchy");
+    if (paths) matchOwners(frame,nullptr,paths);
+    else if (auto visit=provider<lot::Visit>("VisitLotOwners")) matchOwners(frame,visit);
 }
 
-void matchOwners(Gtao& frame,lot::Visit visit) {
+void matchOwners(Gtao& frame,lot::Visit visit,lot::VisitPaths paths) {
     auto& keys=frame.bindings;
     keys.clear();
     for (size_t i=0;i<frame.states.size();++i) {
@@ -85,7 +99,7 @@ void matchOwners(Gtao& frame,lot::Visit visit) {
     if (keys.empty()) return;
     std::sort(keys.begin(),keys.end());
     lot::Stats stats{};
-    auto collect=[](void* context,const lot::Binding& binding) {
+    static constexpr auto collect=[](void* context,const lot::Binding& binding,const lot::Node* leaf) {
         auto& f=*static_cast<Gtao*>(context);
         BufferKey key{uintptr_t(binding.vb),uintptr_t(binding.ib),binding.vertices,binding.stride};
         auto& entries=f.bindings;
@@ -95,19 +109,40 @@ void matchOwners(Gtao& frame,lot::Visit visit) {
         const auto& db=f.shadowSettings.catalog->objects;
         auto obj=db.find(binding.lot);
         auto& owners=f.states[it->second].owners;
-        if (obj==db.end()) owners.conflict=true;
-        else owners.add(binding.lot,obj->second.group);
+        if (obj==db.end()) { owners.conflict=true; return; }
+        auto group=obj->second.group;
+        if (leaf && group!=Group::include && group!=Group::exclude && group!=Group::misc) {
+            const auto& rules=f.shadowSettings.catalog->meshes;
+            auto rule=rules.find(binding.lot);
+            if (rule!=rules.end()) {
+                for (auto node=leaf;node && group!=Group::misc;node=node->parent) {
+                    if (!node->name) continue;
+                    for (const auto& name:rule->second) if (!_stricmp(node->name,name.c_str())) {
+                        group=Group::misc;
+                        owners.mesh=true;
+                        break;
+                    }
+                }
+            }
+        }
+        owners.add(binding.lot,group);
     };
-    bool failed=visit(&frame,collect,&stats)!=0 || stats.faults;
+    auto plain=[](void* c,const lot::Binding& b){ collect(c,b,nullptr); };
+    bool failed=(paths ? paths(&frame,collect,&stats) : visit(&frame,plain,&stats))!=0 || stats.faults;
     Owners shared;
     BufferKey previous{};
     for (auto [key,i]:keys) {
         auto& state=frame.states[i];
         if (key!=previous) { shared=state.owners; previous=key; }
         state.owners=failed ? Owners{} : shared;
-        if (failed || !shared.first || shared.conflict) continue;
+        if (failed || !shared.first) continue;
+        if (shared.conflict) {
+            // A shared buffer cannot safely distinguish a selected branch from its sibling.
+            if (shared.mesh) { state.group=Group::exclude; state.rule="ambiguous mesh"; }
+            continue;
+        }
         state.group=shared.group;
-        state.rule="live LOT";
+        state.rule=shared.mesh ? "live mesh" : "live LOT";
     }
     keys.clear();
 }
@@ -140,6 +175,41 @@ unsigned readId(IDirect3DDevice9* d,IDirect3DSurface9* color,POINT pt) {
     return ((rgb>>16)&255)==pickCheck(id) ? id : 0;
 }
 
+// Only picks need a printable path. Never retain game strings across callbacks.
+static std::string describeMesh(BufferKey key,int id) {
+    auto visit=provider<lot::VisitPaths>("VisitLotHierarchy");
+    if (!visit) return {};
+    struct Pick { BufferKey key; int id; char path[1024]{}; bool ambiguous=false; } pick{key,id};
+    auto describe=[](void* context,const lot::Binding& b,const lot::Node* leaf) {
+        auto& p=*static_cast<Pick*>(context);
+        if (p.id!=b.lot || p.key!=BufferKey{uintptr_t(b.vb),uintptr_t(b.ib),b.vertices,b.stride}) return;
+        char path[1024]{};
+        size_t used=0;
+        const char* target=nullptr;
+        bool lod=false;
+        for (auto n=leaf;n;n=n->parent) {
+            if (!n->name || !*n->name) continue;
+            if (!target || (n->lod && !lod)) target=n->name;
+            lod|=n->lod;
+            int count=snprintf(path+used,sizeof path-used,"%s%s%s",used ? " <- " : " | mesh ",
+                n->lod ? "[LOD] " : "",n->name);
+            if (count<0 || size_t(count)>=sizeof path-used) {p.ambiguous=true; return;}
+            used+=count;
+        }
+        if (!target) {p.ambiguous=true; return;}
+        if (!strpbrk(target,"=/\\\n\r")) {
+            int count=snprintf(path+used,sizeof path-used," | %d/%s=true",p.id,target);
+            if (count<0 || size_t(count)>=sizeof path-used) {p.ambiguous=true; return;}
+        }
+        if (*p.path && strcmp(path,p.path)) p.ambiguous=true;
+        else strcpy_s(p.path,path);
+    };
+    lot::Stats stats{};
+    if (visit(&pick,describe,&stats) || stats.faults) return " | hierarchy unavailable";
+    if (pick.ambiguous) return " | no unique named mesh";
+    return pick.path;
+}
+
 void inspectPixel(Gtao& frame,IDirect3DDevice9* d,IDirect3DSurface9* color,POINT pt) {
     auto catalog=frame.shadowSettings.catalog;
     if (!catalog) return;
@@ -157,6 +227,8 @@ void inspectPixel(Gtao& frame,IDirect3DDevice9* d,IDirect3DSurface9* color,POINT
             result+=" | LOT "+std::to_string(n)+" "+info.name+" | "+info.asset;
         }
         if (o.more) result+=" | more owners";
+        if (o.first && !o.second && !o.conflict)
+            result+=describeMesh({uintptr_t(s.vb.get()),uintptr_t(s.ib.get()),draw.vertex_count,s.stride},o.first);
         result+=" | vertices "+std::to_string(draw.vertex_count)+" triangles "+std::to_string(draw.primitives);
     }
     FILE* out=nullptr;

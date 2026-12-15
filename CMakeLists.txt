@@ -71,6 +71,8 @@ if(BUILD_TESTING)
     add_executable(fixture tests/fixture.cpp src/ownership.cpp)
     target_include_directories(fixture PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}")
     add_dependencies(fixture d3d9)
+    file(GENERATE OUTPUT "mesh-test.ini" CONTENT
+"[MiscMesh]\n6743/S01__VendorRack=true\n6678/S30__TreePlatform=1\n6743/S01__Dock=false\n6678x/invalid=true\n")
     add_test(NAME trace-vertices COMMAND fixture "$<TARGET_FILE:d3d9>" trace)
     set(LU_WORLD_FXO "" CACHE FILEPATH "Optional stock 1.10.64 legopplighting.fxo for GPU tests")
     if(LU_WORLD_FXO)

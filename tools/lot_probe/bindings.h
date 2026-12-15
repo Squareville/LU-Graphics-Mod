@@ -15,6 +15,14 @@ struct Binding {
 struct Stats {
     unsigned objects,roots,meshes,data,streams,faults;
 };
+// Stack-backed chain ending at the render root. Copy names before returning.
+struct Node {
+    const Node* parent;
+    const char* name;
+    bool lod;
+};
+using PathReport=void (__cdecl*)(void*,const Binding&,const Node*);
+using VisitPaths=int (__cdecl*)(void*,PathReport,Stats*);
 using Report=void (__cdecl*)(void*,const Binding&);
 using Visit=int (__cdecl*)(void*,Report,Stats*);
 }

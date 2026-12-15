@@ -12,6 +12,7 @@ struct LotInfo {
 };
 struct Catalog {
     std::unordered_map<int,LotInfo> objects;
+    std::unordered_map<int,std::vector<std::string>> meshes;
     std::wstring report;
     void load(const wchar_t* ini);
 };
@@ -23,19 +24,19 @@ struct BufferKey {
 struct Owners {
     int first=0,second=0;
     Group group=Group::other;
-    bool conflict=false,more=false;
+    bool conflict=false,more=false,mesh=false;
     void add(int id,Group kind) {
         if (!first) {first=id; group=kind; return;}
+        conflict |= kind!=group;
         if (id==first || id==second) return;
         if (!second) second=id;
         else more=true;
-        conflict |= kind!=group;
     }
 };
 inline unsigned pickCheck(unsigned id) { return ((id*197u)^(id>>8)^0xadu)&255; }
 struct Gtao;
 void resolveOwners(Gtao&);
-void matchOwners(Gtao&,lot::Visit);
+void matchOwners(Gtao&,lot::Visit,lot::VisitPaths=nullptr);
 unsigned readId(IDirect3DDevice9*,IDirect3DSurface9*,POINT);
 void inspectPixel(Gtao&,IDirect3DDevice9*,IDirect3DSurface9*,POINT);
 }

@@ -467,6 +467,9 @@ Misc=true
 
 [MiscLOT]
 ; 3964=true
+[MiscMesh]
+; 6743/S01__VendorRack=true
+; 6678/S30__TreePlatform=true
 [IncludeLOT]
 [ExcludeLOT]
 [IncludeAsset]
@@ -480,8 +483,24 @@ name and render asset. It is loaded once at startup. Live overrides require
 this catalog and the updated LotProbe. Each section takes one key per line
 with `=true`. Use a numeric LOT or a full render path from the TSV.
 Precedence is ExcludeLOT, IncludeLOT, MiscLOT, ExcludeAsset, IncludeAsset,
-then the catalog group. MiscLOT adds a LOT to the switchable Misc group.
+then MiscMesh and finally the catalog group. MiscLOT adds a LOT to the switchable Misc group.
 Everything bypasses these rules and retains the opaque material checks.
+
+On 2026-12-15 the owner said "You still select casters by ID, but then you also can select a specific subobject within the hierarchy of the object."
+
+For a glom, leave the whole LOT out of [MiscLOT]. Under [MiscMesh], use
+LOT/node=true with an exact, case-insensitive node name. This adds every
+matching branch in that LOT to Misc, including all descendants. For example,
+6743/S01__VendorRack selects the pirate area's three LODs. On Mountain 1,
+6678/S30__TreePlatform and 6678/S30__TreePlatform1 select separate siblings.
+A single merged mesh is the smallest selectable unit.
+
+Ctrl+P in the classification view shows the named chain from the picked mesh
+toward the root and suggests a key for the nearest named LOD group or the
+closest named node. Use another ancestor from that chain to select a larger
+branch. The key is a suggestion only. Edit the INI and restart to apply it.
+If a selected branch shares a buffer pair with a conflicting owner, the draw
+is excluded in Categories mode. Older probes support only whole-object rules.
 
 The provider walks live base render components on each selective shadow or
 classification replay. The renderer joins both buffer identities, vertex
