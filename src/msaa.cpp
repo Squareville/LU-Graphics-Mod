@@ -48,23 +48,52 @@ bool matches_target(const Com<IDirect3DSurface9>& surface,const D3DSURFACE_DESC&
 
 } // namespace
 
-// Only substitute the primary scene after the client's normal full clear.
-void Msaa::clear(IDirect3DDevice9* device, D3DMULTISAMPLE_TYPE samples, DWORD count,
+// One decision for replay and MSAA, including when samples are disabled.
+bool Msaa::clear(IDirect3DDevice9* device, D3DMULTISAMPLE_TYPE samples, DWORD count,
     const D3DRECT* rects, DWORD flags, D3DCOLOR clear_color, float z, DWORD stencil) {
-    if (unavailable || color || (flags & (D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER)) !=
-        (D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER)) return;
+    constexpr auto all = D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL;
+    if ((flags & all) != all || z != 1 || stencil) return false;
     auto* api = device->lpVtbl;
-    IDirect3DSurface9 *current = nullptr, *back = nullptr;
-    api->GetRenderTarget(device, 0, &current);
-    api->GetBackBuffer(device, 0, 0, D3DBACKBUFFER_TYPE_MONO, &back);
-    const Com<IDirect3DSurface9> current_ref(current), back_ref(back);
-    if (!back || current != back) return;
-    D3DSURFACE_DESC desc{};
-    const bool full = (count == 0 && !rects) || (count == 1 && rects &&
-        SUCCEEDED(back->lpVtbl->GetDesc(back, &desc)) && rects->x1 == 0 && rects->y1 == 0 &&
-        rects->x2 == static_cast<LONG>(desc.Width) && rects->y2 == static_cast<LONG>(desc.Height));
-    if (full && (flags & D3DCLEAR_STENCIL) && z == 1.0f && stencil == 0)
-        install(device, back, samples, clear_color);
+    IDirect3DSurface9 *current=nullptr, *back=nullptr;
+    if (FAILED(api->GetRenderTarget(device,0,&current)) || !current) return false;
+    Com<IDirect3DSurface9> target(current);
+    D3DSURFACE_DESC c{};
+    D3DVIEWPORT9 v{};
+    if (FAILED(current->lpVtbl->GetDesc(current,&c)) || FAILED(api->GetViewport(device,&v)) ||
+        v.X || v.Y || v.Width!=c.Width || v.Height!=c.Height) return false;
+    if ((count || rects) && !(count==1 && rects && !rects->x1 && !rects->y1 &&
+        rects->x2==LONG(c.Width) && rects->y2==LONG(c.Height))) return false;
+    if (color) return current==color.get();
+    if (FAILED(api->GetBackBuffer(device,0,0,D3DBACKBUFFER_TYPE_MONO,&back)) || !back) return false;
+    Com<IDirect3DSurface9> screen(back);
+    if (current!=back || intermediateDepth) {
+        IDirect3DSurface9* depthSurface=nullptr;
+        if (FAILED(api->GetDepthStencilSurface(device,&depthSurface)) || !depthSurface) return false;
+        Com<IDirect3DSurface9> bound(depthSurface);
+        if (current==back) {
+            const bool composite=depthSurface==intermediateDepth.get();
+            intermediateDepth.reset();
+            if (composite) return false;
+        } else {
+            // Nimbus Rock draws the world into a screen-sized texture first.
+            D3DSURFACE_DESC b{},ds{};
+            if (FAILED(back->lpVtbl->GetDesc(back,&b)) || FAILED(depthSurface->lpVtbl->GetDesc(depthSurface,&ds)) ||
+                c.Width!=b.Width || c.Height!=b.Height || c.Format!=b.Format || c.Format!=D3DFMT_X8R8G8B8 ||
+                ds.Width!=c.Width || ds.Height!=c.Height || ds.Format!=D3DFMT_D24S8 ||
+                c.MultiSampleType!=D3DMULTISAMPLE_NONE || ds.MultiSampleType!=D3DMULTISAMPLE_NONE) return false;
+            IDirect3DTexture9* texture=nullptr;
+            if (FAILED(current->lpVtbl->GetContainer(current,IID_IDirect3DTexture9,
+                reinterpret_cast<void**>(&texture))) || !texture) return false;
+            Com<IDirect3DTexture9> owner(texture);
+            D3DSURFACE_DESC base{};
+            if (FAILED(texture->lpVtbl->GetLevelDesc(texture,0,&base)) ||
+                base.Width!=c.Width || base.Height!=c.Height) return false;
+            intermediateDepth=std::move(bound);
+        }
+    }
+    if (samples!=D3DMULTISAMPLE_NONE && !unavailable)
+        install(device,current,samples,clear_color);
+    return true;
 }
 
 HRESULT Msaa::install(IDirect3DDevice9* device, IDirect3DSurface9* target, D3DMULTISAMPLE_TYPE samples,

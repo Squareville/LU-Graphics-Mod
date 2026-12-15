@@ -10,6 +10,10 @@ class DrawTrace {
     VertexTrace buffers;
     FILE* file=nullptr;
     FILE* refs=nullptr;
+    FILE* targets=nullptr;
+    FILE* shadows=nullptr;
+    unsigned events=0;
+    bool needSnapshot=true;
     lot::Visit visit=nullptr;
     ULONGLONG start=0, next=0, elapsed=0;
     unsigned frame=0, rows=0;
@@ -34,6 +38,10 @@ public:
     ~DrawTrace() { stop(); }
     void stop() {
         buffers.stop();
+        if (shadows) fclose(shadows);
+        shadows=nullptr;
+        if (targets) fclose(targets);
+        targets=nullptr;
         if (refs) fclose(refs);
         refs=nullptr;
         visit=nullptr;
@@ -50,6 +58,13 @@ public:
             _wfopen_s(&file,path,L"wbx")) return;
         fputs("frame,ms,draw,scene,kind,type,base,min,vertices,start,primitives,vb,ib,offset,stride,vbUsage,ibUsage,"
               "texture0,texture1,depth,write,zfunc,alphaTest,alphaFunc,alphaRef,blend,src,dst,cull,ps,vs,category,x,y,z\n",file);
+        if (swprintf_s(path,L"%sLU-targets-%lu-%llu.csv",dir,GetCurrentProcessId(),start)>=0 &&
+            !_wfopen_s(&targets,path,L"wbx"))
+            fputs("frame,ms,draw,event,slot,surface,texture,width,height,format,samples,backbuffer,"
+                  "depthSurface,depthWidth,depthHeight,depthFormat,depthSamples,vx,vy,vw,vh,flags,rects,z,stencil\n",targets);
+        if (swprintf_s(path,L"%sLU-shadows-%lu-%llu.csv",dir,GetCurrentProcessId(),start)>=0 &&
+            !_wfopen_s(&shadows,path,L"wbx"))
+            fputs("frame,ms,draw,mode,enabled,draws,receivers,selected,characters,lightInputs,found,sunX,sunY,sunZ,shadowHR,replayHR,ready\n",shadows);
         buffers.begin(dir,start);
         if (auto mod=GetModuleHandleW(L"LotProbe.dll")) {
             auto fn=GetProcAddress(mod,"VisitLotBuffers");
@@ -60,7 +75,8 @@ public:
                 fputs("frame,object,lot,vertices,vb,ib,stride,xyzHash\n",refs);
             }
         }
-        frame=rows=0;
+        frame=rows=events=0;
+        needSnapshot=true;
         elapsed=0;
         next=start+125;
         sampling=true;
@@ -75,6 +91,8 @@ public:
                         frame,status,stats.objects,stats.roots,stats.meshes,stats.data,stats.streams,stats.faults);
                 if (fflush(refs) || status || stats.faults) visit=nullptr;
             }
+            if (targets && fflush(targets)) { fclose(targets); targets=nullptr; }
+            if (shadows && fflush(shadows)) { fclose(shadows); shadows=nullptr; }
             buffers.flush(d);
             if (fflush(file) || ++frame>=32) { stop(); return; }
             sampling=false;
@@ -84,14 +102,63 @@ public:
         if (now>=next) {
             elapsed=now-start;
             next=now+125;
-            rows=0;
+            rows=events=0;
+            needSnapshot=true;
             sampling=true;
         }
+    }
+    void shadowPass(const Gtao& ao,AoView mode,HRESULT replay) {
+        if (!shadows || !sampling) return;
+        unsigned selected=0,characters=0,inputs=0;
+        for (const auto& state:ao.states) {
+            selected+=state.selected;
+            characters+=state.selected && state.group==Group::characters;
+            inputs+=!state.cutout && state.material->light>=0;
+        }
+        const auto& r=ao.report;
+        fprintf(shadows,"%u,%llu,%u,%u,%d,%zu,%d,%u,%u,%u,%d,%.8g,%.8g,%.8g,%08lx,%08lx,%d\n",
+            frame,elapsed,rows,unsigned(mode),ao.shadows,ao.states.size(),ao.receivers,selected,characters,inputs,
+            r.found,r.sun[0],r.sun[1],r.sun[2],DWORD(r.result),DWORD(replay),r.result==S_OK && SUCCEEDED(replay));
+    }
+    // Event indices point to the next draw. Query the native device so a
+    // client's clear and the substituted MSAA surfaces are distinguishable.
+    void target(IDirect3DDevice9* d,const char* event,DWORD slot=0,IDirect3DSurface9* surface=nullptr,
+                DWORD flags=0,DWORD rects=0,float z=0,DWORD stencil=0) {
+        if (!targets || !sampling || events>=4096) return;
+        ++events;
+        auto a=d->lpVtbl;
+        IDirect3DSurface9 *current=nullptr,*back=nullptr,*depth=nullptr;
+        if (!surface) a->GetRenderTarget(d,slot,&current);
+        Com<IDirect3DSurface9> held(current);
+        if (!surface) surface=current;
+        a->GetBackBuffer(d,0,0,D3DBACKBUFFER_TYPE_MONO,&back);
+        a->GetDepthStencilSurface(d,&depth);
+        Com<IDirect3DSurface9> bb(back),ds(depth);
+        D3DSURFACE_DESC c{},s{};
+        D3DVIEWPORT9 v{};
+        a->GetViewport(d,&v);
+        IDirect3DBaseTexture9* owner=nullptr;
+        if (surface) {
+            surface->lpVtbl->GetDesc(surface,&c);
+            surface->lpVtbl->GetContainer(surface,IID_IDirect3DBaseTexture9,reinterpret_cast<void**>(&owner));
+        }
+        Com<IDirect3DBaseTexture9> texture(owner);
+        if (depth) depth->lpVtbl->GetDesc(depth,&s);
+        const unsigned colorId=id(surface),textureId=id(owner),depthId=id(depth);
+        fprintf(targets,"%u,%llu,%u,%s,%lu,%u,%u,%u,%u,%u,%u,%d,%u,%u,%u,%u,%u,%lu,%lu,%lu,%lu,%lu,%lu,%.9g,%lu\n",
+            frame,elapsed,rows,event,slot,colorId,textureId,c.Width,c.Height,UINT(c.Format),UINT(c.MultiSampleType),
+            int(surface && surface==back),depthId,s.Width,s.Height,UINT(s.Format),UINT(s.MultiSampleType),
+            v.X,v.Y,v.Width,v.Height,flags,rects,z,stencil);
+        needSnapshot=true;
     }
     void record(IDirect3DDevice9* d,bool scene,const char* kind,D3DPRIMITIVETYPE type,
                 INT base,UINT min,UINT vertices,UINT first,UINT count,UINT stride,
                 std::string_view ps,std::string_view vs) {
         if (rows>=4096) return;
+        if (needSnapshot) {
+            target(d,"draw");
+            needSnapshot=false;
+        }
         auto api=d->lpVtbl;
         UINT offset=0;
         IDirect3DVertexBuffer9* v=nullptr;

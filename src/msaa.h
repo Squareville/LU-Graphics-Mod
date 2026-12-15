@@ -21,7 +21,9 @@ struct Msaa {
     D3DVIEWPORT9 stock_viewport{};
     bool unavailable = false;
 
-    void clear(IDirect3DDevice9*, D3DMULTISAMPLE_TYPE, DWORD, const D3DRECT*, DWORD, D3DCOLOR, float, DWORD);
+    // The next backbuffer clear sharing this depth is the native composite.
+    Com<IDirect3DSurface9> intermediateDepth;
+    bool clear(IDirect3DDevice9*, D3DMULTISAMPLE_TYPE, DWORD, const D3DRECT*, DWORD, D3DCOLOR, float, DWORD);
     HRESULT install(IDirect3DDevice9*, IDirect3DSurface9*, D3DMULTISAMPLE_TYPE, D3DCOLOR);
     HRESULT finish(IDirect3DDevice9*, bool resolve = true);
     void surface_access(IDirect3DDevice9* device, IDirect3DSurface9* surface) {

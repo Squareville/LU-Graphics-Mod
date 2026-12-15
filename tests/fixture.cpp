@@ -141,9 +141,44 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
     IDirect3DSurface9* read=nullptr;
     check(a->CreateOffscreenPlainSurface(d,desc.Width,desc.Height,desc.Format,D3DPOOL_SYSTEMMEM,&read,nullptr),"shadow readback");
     Com<IDirect3DSurface9> buffer(read);
+    const bool intermediate=view==22;
+    Com<IDirect3DTexture9> image;
+    Com<IDirect3DSurface9> surface;
+    const DWORD fullClear=D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER|D3DCLEAR_STENCIL;
+    const D3DRECT fullRect{0,0,LONG(desc.Width),LONG(desc.Height)};
+    auto verifyTarget=[&](IDirect3DSurface9* expected,int count) {
+        IDirect3DSurface9* active=nullptr;
+        check(a->GetRenderTarget(d,0,&active),"active target");
+        Com<IDirect3DSurface9> ref(active);
+        D3DSURFACE_DESC actual{};
+        check(active->lpVtbl->GetDesc(active,&actual),"target samples");
+        require(!expected || active==expected,"auxiliary or composite replaced");
+        require(int(actual.MultiSampleType)==count,"incorrect world MSAA");
+    };
+    if (intermediate) {
+        view=4;
+        auto makeTarget=[&](UINT w,UINT h) {
+            IDirect3DTexture9* tex=nullptr;
+            check(a->CreateTexture(d,w,h,1,D3DUSAGE_RENDERTARGET,desc.Format,D3DPOOL_DEFAULT,&tex,nullptr),"world texture");
+            image.reset(tex);
+            IDirect3DSurface9* rt=nullptr;
+            check(tex->lpVtbl->GetSurfaceLevel(tex,0,&rt),"world surface");
+            surface.reset(rt);
+        };
+        makeTarget(desc.Width/2,desc.Height/2);
+        check(a->SetRenderTarget(d,0,surface.get()),"small auxiliary");
+        check(a->Clear(d,0,nullptr,fullClear,0,1,0),"auxiliary clear");
+        verifyTarget(surface.get(),0);
+        makeTarget(desc.Width,desc.Height);
+    }
     auto end=[&](bool slopeTest=false) {
+        if (intermediate) {
+            check(a->SetRenderTarget(d,0,back),"switch to composite");
+            check(a->Clear(d,1,&fullRect,fullClear,0,1,0),"composite clear");
+            verifyTarget(back,0);
+        }
         check(a->EndScene(d),"shadow end");
-        check(a->GetRenderTargetData(d,back,read),"shadow copy");
+        check(a->GetRenderTargetData(d,intermediate ? surface.get() : back,read),"shadow copy");
         D3DLOCKED_RECT r{};
         check(read->lpVtbl->LockRect(read,&r,nullptr,D3DLOCK_READONLY),"shadow lock");
         auto* row=reinterpret_cast<DWORD*>(static_cast<BYTE*>(r.pBits)+r.Pitch*(desc.Height/2));
@@ -175,7 +210,11 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
         return rgb;
     };
     auto begin=[&] {
-        check(a->Clear(d,0,nullptr,D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER|D3DCLEAR_STENCIL,0xffffffff,1,0),"shadow clear");
+        if (intermediate) {
+            check(a->SetRenderTarget(d,0,surface.get()),"world bind");
+            check(a->Clear(d,1,&fullRect,fullClear,0xffffffff,1,0),"world clear");
+            verifyTarget(nullptr,samples);
+        } else check(a->Clear(d,0,nullptr,fullClear,0xffffffff,1,0),"shadow clear");
         check(a->BeginScene(d),"shadow begin");
         check(a->SetRenderState(d,D3DRS_CULLMODE,D3DCULL_NONE),"shadow cull");
         check(a->SetRenderState(d,D3DRS_ZENABLE,TRUE),"shadow depth");
@@ -203,7 +242,7 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
             require(cast==(step!=0),"brick movement or rest");
         }
     }
-    if(view==2) {
+    if(view==2 || view==23 || view==24) {
         BYTE bytes[16384];
         load(circle,128,bytes);
         for(bool match:{false,true}) {
@@ -230,7 +269,7 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
             check(a->GetRenderState(d,D3DRS_COLORWRITEENABLE,&writes),"circle restore");
             require(writes==15,"circle write mask leaked");
             auto rgb=end();
-            require((rgb==0xffffff)==match,"circle comparison mismatch");
+            require((rgb==0xffffff)==(match && view!=24),"circle comparison mismatch");
         }
         return;
     }
@@ -246,7 +285,7 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
     using Switch=void (__cdecl*)(int);
     Switch setFrontend;
     memcpy(&setFrontend,&transition,sizeof setFrontend);
-    const int standardPasses=setFrontend ? 4 : view>=17 ? 11 : view==16 ? receiverPasses : view==7 || view==10 ? 4 : view>=3 ? 2 : 1;
+    const int standardPasses=intermediate ? 3 : setFrontend ? 4 : view>=17 ? 11 : view==16 ? receiverPasses : view==7 || view==10 ? 4 : view>=3 ? 2 : 1;
     const int passes=bench ? 35 : standardPasses+((view==8 || view==10) ? 13 : 0);
     DWORD normalReference=0;
     for(int pass=0;pass<passes;++pass) {
@@ -432,6 +471,8 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
                 // The caster misses the center in camera space. Flip the light
                 // to project its shadow onto the center of the receiver.
                 float light[]{pass ? .624695f : -.624695f,0,-.780869f,0};
+                // Nimbus Rock loses all directional inputs after the fog settles.
+                if (intermediate && pass==2) light[0]=light[2]=0;
                 float transform[]{1,0,0,blocker?.8f:0,0,1,0,0,0,0,1.001f,blocker?-.101f:.9f,0,0,1,blocker?0.f:1.f};
                 if (blocker && (view==7 || view==10)) {
                     transform[0]=transform[5]=.58f;
@@ -672,6 +713,7 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
                 else if(view==6 || view==9) require(lit && lit==pixel,"unexpected scenery shadow");
                 else if(setFrontend && pass==2) require(pixel==lit,"front end should omit distant shadow");
                 else if(pass==3 && view!=16) require(pixel==0x808080 || pixel==0x7f7f7f,"distant shadow outside old map");
+                else if(intermediate && pass==2) require(pixel==lit,"stale sun shadow after transition");
                 else if(pass==2) require(pixel==0x808080 || pixel==0x7f7f7f,"PCSS contact should harden");
                 else if(view==7 || view==10) require(lit==0xffffff && pixel>0x808080 && pixel<lit,"PCSS penumbra");
                 else if(view==4 || view==8 || view==16) require(lit==0xffffff && (pixel==0x808080 || pixel==0x7f7f7f),"50% shadow");
@@ -1156,7 +1198,10 @@ void frame(IDirect3DDevice9* device, unsigned samples, unsigned generation, unsi
         {34.375f, 23.25f, .25f, 1, 0xffffffff}, {desc.Width-31.25f, desc.Height-29.125f, .25f, 1, 0xffffffff},
         {34.375f, desc.Height-29.125f, .25f, 1, 0xffffffff}
     };
+    // Stage zero uses diffuse only. Expose the earlier render texture to the trace.
+    check(api->SetTexture(device, 0, reinterpret_cast<IDirect3DBaseTexture9*>(ui_texture)), "bind prior target");
     check(api->DrawPrimitiveUP(device, D3DPT_TRIANGLELIST, 1, white, sizeof(Vertex)), "white triangle");
+    check(api->SetTexture(device, 0, nullptr), "release prior target");
     Vertex red[3];
     for (unsigned i = 0; i < 3; ++i) { red[i] = white[i]; red[i].z = .75f; red[i].color = 0xffff0000; }
     check(api->DrawPrimitiveUP(device, D3DPT_TRIANGLELIST, 1, red, sizeof(Vertex)), "occluded triangle");

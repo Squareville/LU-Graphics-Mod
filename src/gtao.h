@@ -68,7 +68,12 @@ struct Gtao {
     Com<IDirect3DPixelShader9> shadowShader, softShadowShader, normalDebug;
     std::array<Com<IDirect3DPixelShader9>,6> receiverShaders;
     HRESULT blendReceivers(IDirect3DDevice9*, IDirect3DSurface9*, IDirect3DSurface9*, const float*);
-    bool needRim = false, shadows = false, shadowReady = false;
+    struct ShadowReport {
+        HRESULT result=E_PENDING;
+        float sun[3]{};
+        bool found=false;
+    } report;
+    bool needRim = false, shadows = false;
     HRESULT projectShadows(IDirect3DDevice9*, IDirect3DSurface9*, IDirect3DSurface9*, bool, bool);
     float bleed=0, aoStrength=.5f;
     Com<IDirect3DPixelShader9> bounce, filterBounce, surfaceBounce;

@@ -432,7 +432,7 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
         }
         if (shadows) {
             auto result=projectShadows(d,color,depth,mode==AoView::shadow,desc.MultiSampleType!=D3DMULTISAMPLE_NONE);
-            shadowReady=result==S_OK;
+            report.result=result;
             if (onlyShadow) return result;
         }
         const float params[]{projection._33,projection._43,1/projection._11,1/projection._22,
@@ -486,7 +486,6 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
     for (auto restored : {api->SetRenderTarget(d,0,color),api->SetDepthStencilSurface(d,depth),
                           block->lpVtbl->Apply(block),api->SetViewport(d,&vp)})
         if (FAILED(restored)) hr = restored;
-    if (FAILED(hr)) shadowReady=false;
     return hr;
 }
 } // namespace lu

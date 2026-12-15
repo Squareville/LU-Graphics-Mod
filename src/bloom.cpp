@@ -461,6 +461,11 @@ void start_trace(Bloom* b,const wchar_t* dir) {
     if (b) b->trace.begin(dir);
 }
 
+void trace_target(Bloom* b,IDirect3DDevice9* d,const char* event,DWORD slot,IDirect3DSurface9* surface,
+                  DWORD flags,DWORD rects,float z,DWORD stencil) try {
+    if (b && b->trace.sampling) b->trace.target(d,event,slot,surface,flags,rects,z,stencil);
+} catch (const std::bad_alloc&) { b->trace.stop(); }
+
 void trace_draw(Bloom* b,IDirect3DDevice9* d,const char* kind,D3DPRIMITIVETYPE type,INT base,
                 UINT min,UINT vertices,UINT first,UINT count,UINT stride) try {
     if (!b->trace.sampling) return;
@@ -484,28 +489,14 @@ void present_bloom(Bloom* b,IDirect3DDevice9* device) {
     b->used = false;
 }
 
-void begin_bloom(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, DWORD count, const D3DRECT* rects,
-                 DWORD flags, float z, DWORD stencil, bool debug, AoView aoView, ShadowSettings shadows, float bleed, float aoStrength) {
-    if (!b || !(flags & (D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER))) return;
-    cancel_bloom(b);
-    constexpr auto all = D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL;
-    if ((flags & all) != all || z != 1 || stencil) return;
-    auto* api = d->lpVtbl;
-    IDirect3DSurface9* rt = nullptr;
-    if (FAILED(api->GetRenderTarget(d, 0, &rt)) || !rt) return;
+void begin_bloom(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, bool debug, AoView aoView,
+                 ShadowSettings shadows, float bleed, float aoStrength) {
+    auto* api=d->lpVtbl;
+    IDirect3DSurface9* rt=nullptr;
+    if (FAILED(api->GetRenderTarget(d,0,&rt)) || !rt) return;
     Com<IDirect3DSurface9> target(rt);
-    if (rt != aa.color.get()) {
-        IDirect3DSurface9* back = nullptr;
-        if (FAILED(api->GetBackBuffer(d, 0, 0, D3DBACKBUFFER_TYPE_MONO, &back))) return;
-        Com<IDirect3DSurface9> ref(back);
-        if (rt != back) return;
-    }
     D3DSURFACE_DESC desc{};
-    D3DVIEWPORT9 view{};
-    if (FAILED(rt->lpVtbl->GetDesc(rt, &desc)) || FAILED(api->GetViewport(d, &view)) ||
-        view.X || view.Y || view.Width != desc.Width || view.Height != desc.Height) return;
-    if ((count || rects) && !(count == 1 && rects && !rects->x1 && !rects->y1 &&
-        rects->x2 == LONG(desc.Width) && rects->y2 == LONG(desc.Height))) return;
+    if (FAILED(rt->lpVtbl->GetDesc(rt,&desc))) return;
     IDirect3DSurface9* depth = nullptr;
     if (FAILED(api->GetDepthStencilSurface(d, &depth)) || !depth) return;
     b->depth.reset(depth);
@@ -556,9 +547,13 @@ void touch_surface(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, IDirect3DSurfa
 
 void finish_bloom(Bloom* b, IDirect3DDevice9* d) {
     if (!b || !b->scene) return;
-    if (b->ao) b->ao->shadowReady=false;
-    if (b->ao && b->ao->pending(b->aoView==AoView::casters) && !b->debug)
-        b->ao->render(d,b->scene.get(),b->depth.get(),b->aoView);
+    if (b->ao) {
+        b->ao->report={};
+        HRESULT replay=E_PENDING;
+        if (b->ao->pending(b->aoView==AoView::casters) && !b->debug)
+            replay=b->ao->render(d,b->scene.get(),b->depth.get(),b->aoView);
+        if (b->trace.sampling) b->trace.shadowPass(*b->ao,b->aoView,replay);
+    }
     if (b->debug || !b->draws.empty()) {
         b->used = true;
         try {
@@ -568,12 +563,8 @@ void finish_bloom(Bloom* b, IDirect3DDevice9* d) {
     cancel_bloom(b);
 }
 
-// Opt-in comparison only. Match the original minifig/dropshadow.dds base mip
-// exactly, excluding the two UI variants. Unreadable or changed data stays visible.
-bool replacing_circles(Bloom* b) {
-    return b && b->ao && b->ao->shadows && b->ao->shadowReady;
-}
-
+// Match the original minifig/dropshadow.dds base mip exactly, excluding
+// the two UI variants. Unreadable or changed data stays visible.
 bool circle_shadow(Bloom* b, IDirect3DDevice9* d) {
     if (!b || !b->scene || b->debug || diagnostic(b->aoView)) return false;
     auto* api=d->lpVtbl;

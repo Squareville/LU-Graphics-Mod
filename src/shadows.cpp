@@ -117,6 +117,10 @@ HRESULT Gtao::projectShadows(IDirect3DDevice9* d, IDirect3DSurface9* color,
         if (m.caster!=Caster::other) break;
     }
     if (!found) return S_FALSE;
+    report.found=true;
+    report.sun[0]=XMVectorGetX(sun);
+    report.sun[1]=XMVectorGetY(sun);
+    report.sun[2]=XMVectorGetZ(sun);
     HRESULT hr;
     auto& shader=shadowSettings.pcss ? softShadowShader : shadowShader;
     auto* program=shadowSettings.pcss ? SoftShadowVisibility : ShadowVisibility;

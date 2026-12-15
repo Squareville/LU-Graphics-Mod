@@ -8,6 +8,19 @@ default to 4. Unrecognized values disable MSAA. If the adapter cannot support th
 requested color and depth samples, rendering stays native. Remove the local proxy
 to uninstall. Installing another d3d9.dll in the same folder would replace it.
 
+## World render targets
+
+On 2026-12-15 the requested change was “Extend the scene detection to handle intermediate world targets like this.”
+
+MSAA and lighting share the same full scene clear check. In addition to the
+backbuffer, a full-resolution X8R8G8B8 render texture matching the backbuffer
+with matching single-sample D24S8 depth can hold the world. The viewport and
+clear must cover the entire target. Smaller auxiliary textures stay native.
+On Nimbus Rock the mod finishes lighting and resolves into this texture
+before LU switches targets. The next full backbuffer clear in the same frame
+using that depth buffer starts LU’s own composite and skips the effects.
+This is a render-state heuristic. It does not depend on zone IDs.
+
 ## Bloom
 
 Bloom defaults to on, including when the INI or its bloom section is missing.
@@ -291,9 +304,12 @@ off and the alpha comparison is at least 127. Both depth replay and MSAA
 compositing sample the original texture with the original vertex fade. These
 cutouts never enter the light map, including in Everything. Animated props can cast,
 some equipment is missed, and culled characters cannot cast from off screen.
-A successful shadow pass enables stock circle suppression for the next frame.
+On 2026-12-15 the owner asked "When there is no valid sun, but we have shadows enabled, let's keep the blob shadow off."
+In normal gameplay, enabling directional shadows suppresses stock circles
+independently of the projection result. Without a usable sun direction the
+mod skips projection. It never reuses a previous frame’s sun.
 Only eligible blended draws matching the top mip of `textures/minifig/dropshadow.dds`
-on sampler zero qualify. Scene changes can leave a frame of overlap or missing circles.
+on sampler zero qualify.
 
 On 2026-12-15 the owner asked "Could we also increase the max pcss blur?"
 The cap doubled from 20 to 40 texels, keeping the inner 10 texels of the blocker search unchanged.
@@ -348,7 +364,19 @@ On 2026-12-15 the owner approved investigating the character shading with
 Start with the camera still, then smash one object within four seconds. Use a
 separate take for an enemy. Each CSV samples up to 32 frames, roughly 125 ms
 apart, with a limit of 4096 draws per snapshot. Capture adds CPU and disk work.
-Resource numbers are temporary identities within one file and may be reused
+LU-shadows-<pid>-<tick>.csv records the replay mode, caster counts, usable
+sun direction, shadow and replay HRESULTs and whether projection succeeded
+(ready). 8000000a marks a pass that did not run, 00000001 a skipped projection
+and 00000000 success. These diagnostics run only during capture.
+The companion LU-targets-<pid>-<tick>.csv shares resource IDs with LU-draws.
+Each event points to the next draw by frame and draw number. Clear records
+the client surface before MSAA substitution. A draw snapshot shows the actual
+target after a transition. Bind and depth record successful surface changes,
+copyFrom and copyTo pair StretchRect endpoints, and end marks EndScene.
+Match texture to texture0 or texture1 in later draws to follow a rendered
+image into a composite. Zero means no identified resource. Formats and clear
+flags are decimal D3D9 values. Each frame records up to 4096 target events.
+Resource numbers are temporary identities within one capture and may be reused
 after destruction. Positions are model origins for recognized transforms.
 The scene column marks whether the replay window is open at draw submission.
 Neither resource numbers nor positions establish gameplay ownership.
