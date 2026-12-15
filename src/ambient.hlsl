@@ -4,6 +4,8 @@ float4 ViewX : register(c1);
 float4 ViewY : register(c2);
 float4 ViewZ : register(c3);
 
+float4 CasterDebug() : COLOR0 { return float4(Control.rgb,1); }
+
 struct Outputs { float4 mask : COLOR0; float4 rim : COLOR1; };
 Outputs Store(float4 mask, float3 rim) {
     Outputs o;

@@ -5,7 +5,7 @@
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 namespace {
-D3DMULTISAMPLE_TYPE ReadSettings(bool& bloom, bool& debug, bool& gtao, int& aoDebug) {
+D3DMULTISAMPLE_TYPE ReadSettings(bool& bloom, bool& debug, bool& gtao, int& aoDebug, int& shadowDebug, lu::ShadowSettings& shadows) {
     wchar_t path[MAX_PATH]{}, value[16]{};
     const auto size = GetModuleFileNameW(reinterpret_cast<HMODULE>(&__ImageBase), path, MAX_PATH);
     if (!size || size >= MAX_PATH) return D3DMULTISAMPLE_NONE;
@@ -20,6 +20,16 @@ D3DMULTISAMPLE_TYPE ReadSettings(bool& bloom, bool& debug, bool& gtao, int& aoDe
     gtao = !wcscmp(value, L"1");
     GetPrivateProfileStringW(L"GTAO", L"Debug", L"0", value, 16, path);
     aoDebug = !gtao ? 0 : !wcscmp(value, L"1") ? 1 : !wcscmp(value, L"2") ? 2 : 0;
+    GetPrivateProfileStringW(L"Shadows", L"Debug", L"0", value, 16, path);
+    shadowDebug = !wcscmp(value,L"4") ? 4 : !wcscmp(value,L"3") ? 3 : !wcscmp(value,L"1") ? 1 : !wcscmp(value,L"2") ? 2 : 0;
+    GetPrivateProfileStringW(L"Shadows", L"Enabled", L"0", value, 16, path);
+    // Older builds used a single Enabled switch. Explicit Mode takes precedence.
+    bool legacy = !wcscmp(value,L"1");
+    GetPrivateProfileStringW(L"Shadows", L"Mode", legacy ? L"Characters" : L"Off", value, 16, path);
+    shadows.everything = !_wcsicmp(value,L"Everything");
+    shadows.enabled = shadows.everything || !_wcsicmp(value,L"Characters");
+    GetPrivateProfileStringW(L"Shadows", L"Filter", L"PCSS", value, 16, path);
+    shadows.pcss = _wcsicmp(value,L"PCF") != 0;
     GetPrivateProfileStringW(L"MSAA", L"Samples", L"4", value, 16, path);
     if (!wcscmp(value, L"4")) return D3DMULTISAMPLE_4_SAMPLES;
     if (!wcscmp(value, L"2")) return D3DMULTISAMPLE_2_SAMPLES;
@@ -42,7 +52,8 @@ struct FactoryProxy {
     IDirect3D9* native;
     D3DMULTISAMPLE_TYPE samples;
     bool bloom, debug, gtao;
-    int aoDebug;
+    int aoDebug, shadowDebug;
+    lu::ShadowSettings shadows;
     std::atomic<ULONG> references{1};
 };
 
@@ -52,8 +63,14 @@ struct DeviceProxy {
     FactoryProxy* factory;
     lu::Msaa msaa{};
     bool available = true;
-    bool showEmission = factory->debug && !factory->aoDebug;
-    lu::AoView aoView = factory->aoDebug == 2 ? lu::AoView::fresnel : factory->aoDebug ? lu::AoView::isolated : lu::AoView::normal;
+    bool showEmission = factory->debug && !factory->aoDebug && !factory->shadowDebug;
+    bool hideCircle = !factory->shadows.enabled && factory->shadowDebug==2;
+    lu::ShadowSettings shadows = factory->shadows;
+    bool f1 = false, f2 = false;
+    bool f3 = false, f4 = false, f5 = false;
+    bool f6 = false, f7 = false;
+    lu::AoView aoView = factory->shadowDebug==4 ? lu::AoView::normals : factory->shadowDebug==3 ? lu::AoView::shadow : factory->shadowDebug==1 ? lu::AoView::casters :
+        factory->shadowDebug==2 ? lu::AoView::normal : factory->aoDebug == 2 ? lu::AoView::fresnel : factory->aoDebug ? lu::AoView::isolated : lu::AoView::normal;
     bool f8 = false, f9 = false, f10 = false, f11 = false;
     lu::Bloom* bloom = nullptr;
     ~DeviceProxy() { lu::destroy_bloom(bloom); }
@@ -136,7 +153,7 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* iface, const RECT* src, cons
                                   HWND window, const RGNDATA* dirty) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
-    if (proxy->factory->debug || proxy->factory->aoDebug) {
+    if (proxy->factory->debug || proxy->factory->aoDebug || proxy->factory->shadowDebug) {
         DWORD pid = 0;
         GetWindowThreadProcessId(GetForegroundWindow(), &pid);
         auto pressed = [&](int key, bool& previous) {
@@ -146,6 +163,33 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* iface, const RECT* src, cons
             return trigger;
         };
         using lu::AoView;
+        if (proxy->factory->shadowDebug && pressed(VK_F1,proxy->f1))
+            proxy->shadows.receiverPlane=!proxy->shadows.receiverPlane;
+        if (proxy->factory->shadowDebug && pressed(VK_F2,proxy->f2)) {
+            proxy->showEmission=false;
+            proxy->hideCircle=false;
+            proxy->aoView=proxy->aoView==AoView::normals ? AoView::normal : AoView::normals;
+        }
+        if (proxy->factory->shadowDebug && pressed(VK_F3,proxy->f3))
+            proxy->shadows.everything=!proxy->shadows.everything;
+        if (proxy->factory->shadowDebug && pressed(VK_F4,proxy->f4))
+            proxy->shadows.pcss=!proxy->shadows.pcss;
+        if (proxy->factory->shadowDebug && pressed(VK_F5,proxy->f5)) {
+            proxy->showEmission=false;
+            proxy->hideCircle=false;
+            proxy->aoView=proxy->aoView==AoView::shadow ? AoView::normal : AoView::shadow;
+        }
+        if (proxy->factory->shadowDebug && pressed(VK_F7,proxy->f7)) {
+            proxy->showEmission=false;
+            proxy->hideCircle=false;
+            proxy->aoView=proxy->aoView==AoView::casters ? AoView::normal : AoView::casters;
+        }
+        if (proxy->factory->shadowDebug && pressed(VK_F6,proxy->f6)) {
+            proxy->showEmission=false;
+            proxy->aoView=AoView::normal;
+            if (proxy->factory->shadows.enabled) proxy->shadows.enabled=!proxy->shadows.enabled;
+            else proxy->hideCircle=!proxy->hideCircle;
+        }
         if (proxy->factory->aoDebug && pressed(VK_F8,proxy->f8)) {
             proxy->showEmission = false;
             proxy->aoView = proxy->aoView == AoView::applied ? AoView::coverage :
@@ -191,9 +235,10 @@ HRESULT STDMETHODCALLTYPE Clear(IDirect3DDevice9* iface, DWORD count, const D3DR
     if (SUCCEEDED(status) && proxy->available) {
         if (proxy->factory->samples != D3DMULTISAMPLE_NONE)
             proxy->msaa.clear(native, proxy->factory->samples, count, rects, flags, color, z, stencil);
-        if (proxy->factory->bloom || proxy->factory->gtao) {
-            if (!proxy->bloom) proxy->bloom = lu::create_bloom(proxy->factory->bloom, proxy->factory->gtao);
-            lu::begin_bloom(proxy->bloom, native, proxy->msaa, count, rects, flags, z, stencil, proxy->showEmission, proxy->aoView);
+        if (proxy->factory->bloom || proxy->factory->gtao || proxy->factory->shadows.enabled || proxy->factory->shadowDebug) {
+            if (!proxy->bloom) proxy->bloom = lu::create_bloom(proxy->factory->bloom, proxy->factory->gtao || proxy->factory->shadows.enabled || proxy->factory->shadowDebug);
+            lu::begin_bloom(proxy->bloom, native, proxy->msaa, count, rects, flags, z, stencil, proxy->showEmission,
+                !proxy->factory->gtao && proxy->aoView==lu::AoView::normal ? lu::AoView::bypass : proxy->aoView, proxy->shadows);
         }
     }
     return status;
@@ -267,10 +312,24 @@ HRESULT STDMETHODCALLTYPE UpdateSurface(IDirect3DDevice9* iface, IDirect3DSurfac
 }
 
 
+// Keep the native draw (including UP stream resets) and mask only its color.
+struct CircleGuard {
+    IDirect3DDevice9* d;
+    DWORD color=0;
+    explicit CircleGuard(DeviceProxy* proxy) : d(proxy->native) {
+        if ((!proxy->hideCircle && !lu::replacing_circles(proxy->bloom)) || !lu::circle_shadow(proxy->bloom,d)) return;
+        DWORD mask=0;
+        if (SUCCEEDED(d->lpVtbl->GetRenderState(d,D3DRS_COLORWRITEENABLE,&mask)) && mask &&
+            SUCCEEDED(d->lpVtbl->SetRenderState(d,D3DRS_COLORWRITEENABLE,0))) color=mask;
+    }
+    ~CircleGuard() { if (color) d->lpVtbl->SetRenderState(d,D3DRS_COLORWRITEENABLE,color); }
+};
+
 HRESULT STDMETHODCALLTYPE DrawPrimitive(IDirect3DDevice9* iface, D3DPRIMITIVETYPE type, UINT start, UINT count) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
     if (proxy->bloom) lu::before_draw(proxy->bloom, native);
+    CircleGuard circle(proxy);
     lu::Msaa::DrawGuard guard(proxy->msaa, native);
     return native->lpVtbl->DrawPrimitive(native, type, start, count);
 }
@@ -280,6 +339,7 @@ HRESULT STDMETHODCALLTYPE DrawIndexedPrimitive(IDirect3DDevice9* iface, D3DPRIMI
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
     if (proxy->bloom) lu::before_draw(proxy->bloom, native);
+    CircleGuard circle(proxy);
     lu::Msaa::DrawGuard guard(proxy->msaa, native);
     const auto status = native->lpVtbl->DrawIndexedPrimitive(native, type, base, min, vertices, start, count);
     if (proxy->bloom && SUCCEEDED(status))
@@ -292,6 +352,7 @@ HRESULT STDMETHODCALLTYPE DrawPrimitiveUP(IDirect3DDevice9* iface, D3DPRIMITIVET
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
     if (proxy->bloom) lu::before_draw(proxy->bloom, native);
+    CircleGuard circle(proxy);
     lu::Msaa::DrawGuard guard(proxy->msaa, native);
     return native->lpVtbl->DrawPrimitiveUP(native, type, count, verts, stride);
 }
@@ -302,8 +363,23 @@ HRESULT STDMETHODCALLTYPE DrawIndexedPrimitiveUP(IDirect3DDevice9* iface, D3DPRI
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
     if (proxy->bloom) lu::before_draw(proxy->bloom, native);
+    CircleGuard circle(proxy);
     lu::Msaa::DrawGuard guard(proxy->msaa, native);
     return native->lpVtbl->DrawIndexedPrimitiveUP(native, type, min, vertices, count, indices, format, verts, stride);
+}
+
+HRESULT STDMETHODCALLTYPE DrawRectPatch(IDirect3DDevice9* iface, UINT handle, const float* segments,
+                                        const D3DRECTPATCH_INFO* info) {
+    auto* proxy=ProxyOf<DeviceProxy>(iface);
+    lu::before_draw(proxy->bloom,proxy->native);
+    return proxy->native->lpVtbl->DrawRectPatch(proxy->native,handle,segments,info);
+}
+
+HRESULT STDMETHODCALLTYPE DrawTriPatch(IDirect3DDevice9* iface, UINT handle, const float* segments,
+                                       const D3DTRIPATCH_INFO* info) {
+    auto* proxy=ProxyOf<DeviceProxy>(iface);
+    lu::before_draw(proxy->bloom,proxy->native);
+    return proxy->native->lpVtbl->DrawTriPatch(proxy->native,handle,segments,info);
 }
 
 #define DEVICE(slot) .slot = &Forward<DeviceProxy, &IDirect3DDevice9Vtbl::slot, decltype(IDirect3DDevice9Vtbl::slot)>::Call
@@ -343,7 +419,7 @@ IDirect3DDevice9Vtbl device_table{
     DEVICE(SetIndices), DEVICE(GetIndices), DEVICE(CreatePixelShader),
     DEVICE(SetPixelShader), DEVICE(GetPixelShader), DEVICE(SetPixelShaderConstantF), DEVICE(GetPixelShaderConstantF),
     DEVICE(SetPixelShaderConstantI), DEVICE(GetPixelShaderConstantI), DEVICE(SetPixelShaderConstantB), DEVICE(GetPixelShaderConstantB),
-    DEVICE(DrawRectPatch), DEVICE(DrawTriPatch), DEVICE(DeletePatch), DEVICE(CreateQuery)
+    .DrawRectPatch = &DrawRectPatch, .DrawTriPatch = &DrawTriPatch, DEVICE(DeletePatch), DEVICE(CreateQuery)
 };
 #undef DEVICE
 
@@ -380,9 +456,10 @@ extern "C" IDirect3D9* WINAPI LuDirect3DCreate9(UINT sdk_version) {
     if (!create) return nullptr;
     auto* native = create(sdk_version);
     static bool bloom = false, debug = false, gtao = false;
-    static int aoDebug = 0;
-    static const auto samples = ReadSettings(bloom, debug, gtao, aoDebug);
-    if (!native || (!bloom && !gtao && samples == D3DMULTISAMPLE_NONE)) return native;
-    auto* proxy = new (std::nothrow) FactoryProxy{{&factory_table}, native, samples, bloom, debug, gtao, aoDebug};
+    static lu::ShadowSettings shadows;
+    static int aoDebug = 0, shadowDebug = 0;
+    static const auto samples = ReadSettings(bloom, debug, gtao, aoDebug, shadowDebug, shadows);
+    if (!native || (!bloom && !gtao && !shadows.enabled && !shadowDebug && samples == D3DMULTISAMPLE_NONE)) return native;
+    auto* proxy = new (std::nothrow) FactoryProxy{{&factory_table}, native, samples, bloom, debug, gtao, aoDebug, shadowDebug, shadows};
     return proxy ? &proxy->iface : native;
 }

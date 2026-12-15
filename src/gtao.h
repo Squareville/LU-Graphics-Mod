@@ -7,9 +7,12 @@
 namespace lu {
 enum class Emission { none, uniform, vertex };
 enum class Rim { none, brick, vertex, texture, tinted, decal, count };
+// Shader evidence only. Skinned includes animated props and item ownership is unknown.
+enum class Caster { other, skinned, item };
 struct AoMaterial {
     std::string_view ps, vs;
-    int clip;
+    int clip, light;
+    Caster caster;
     bool receiver, world_normal = false;
     Emission emission = Emission::none;
     Rim rim = Rim::none;
@@ -39,12 +42,21 @@ struct AoState {
     void captureRim(IDirect3DDevice9*);
     IDirect3DPixelShader9* shader = nullptr;
     const AoMaterial* material = nullptr;
-    bool capture(IDirect3DDevice9*,const AoMaterial&);
+    bool capture(IDirect3DDevice9*,const AoMaterial&,bool);
     HRESULT apply(IDirect3DDevice9*,const AoState*) const;
 };
 
 struct Gtao {
-    struct Targets { TextureTarget depth, coverage, linear, normals, raw, rim; } t;
+    struct Targets { TextureTarget depth, coverage, linear, normals, raw, rim, shadowMask; } t;
+    ShadowSettings shadowSettings;
+    bool stencilAvailable = false;
+    TextureTarget shadowMap, shadowColor;
+    Com<IDirect3DPixelShader9> shadowShader, softShadowShader, normalDebug;
+    std::array<Com<IDirect3DPixelShader9>,3> receiverShaders;
+    HRESULT blendReceivers(IDirect3DDevice9*, IDirect3DSurface9*, IDirect3DSurface9*, const float*);
+    bool needRim = false, shadows = false, shadowReady = false;
+    HRESULT projectShadows(IDirect3DDevice9*, IDirect3DSurface9*, IDirect3DSurface9*, bool, bool);
+    Com<IDirect3DPixelShader9> casterDebug;
     Com<IDirect3DPixelShader9> linearize, normals, horizons, denoise, compose, covered, coveredNormal, coveredVertex;
     std::array<Com<IDirect3DPixelShader9>,size_t(Rim::count)> rimShaders;
     std::vector<IndexedReplay> draws;
@@ -54,9 +66,9 @@ struct Gtao {
     unsigned idle_frames = 0;
     bool failed = false, receivers = false;
     void clear() { draws.clear(); states.clear(); failed = receivers = false; }
-    bool pending() const { return receivers && !failed; }
+    bool pending(bool classify=false) const { return !failed && (classify ? !draws.empty() : receivers); }
     void record(IDirect3DDevice9*, std::string_view, std::string_view, IndexedReplay);
-    HRESULT prepare(IDirect3DDevice9*, const D3DSURFACE_DESC&);
+    HRESULT prepare(IDirect3DDevice9*, const D3DSURFACE_DESC&, bool onlyShadow);
     HRESULT render(IDirect3DDevice9*, IDirect3DSurface9*, IDirect3DSurface9*, AoView mode);
 };
 }

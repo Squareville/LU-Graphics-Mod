@@ -13,6 +13,8 @@ namespace {
 #include "DenoiseVisibility.h"
 #include "SurfaceAmbient.h"
 #include "Covered.h"
+#include "CasterDebug.h"
+#include "ShadowNormals.h"
 #include "CoveredNormal.h"
 #include "CoveredVertex.h"
 #include "RimBrick.h"
@@ -83,7 +85,7 @@ void AoState::captureRim(IDirect3DDevice9* d) {
     rim=m.rim;
 }
 
-bool AoState::capture(IDirect3DDevice9* d, const AoMaterial& m) {
+bool AoState::capture(IDirect3DDevice9* d, const AoMaterial& m, bool needRim) {
     auto* api = d->lpVtbl;
     material = &m;
     control[0] = m.receiver ? 1.f : 0.f;
@@ -116,7 +118,7 @@ bool AoState::capture(IDirect3DDevice9* d, const AoMaterial& m) {
         FAILED(api->GetScissorRect(d,&scissor))) return false;
     for (size_t i=0;i<std::size(keys);++i)
         if (FAILED(api->GetRenderState(d,keys[i],&values[i]))) return false;
-    if (m.rim!=Rim::none) captureRim(d);
+    if (needRim && m.rim!=Rim::none) captureRim(d);
     return values[std::size(keys)-1]==D3DCMP_LESS || values[std::size(keys)-1]==D3DCMP_LESSEQUAL;
 }
 
@@ -180,12 +182,12 @@ void Gtao::record(IDirect3DDevice9* d, std::string_view ps, std::string_view vs,
     projection = p;
     if (draws.size() >= 4096) { failed = true; return; }
     auto& state = states.emplace_back();
-    if (!state.capture(d,*m)) { states.pop_back(); return; }
+    if (!state.capture(d,*m,needRim)) { states.pop_back(); return; }
     draws.push_back(std::move(draw));
     receivers |= m->receiver;
 } catch (const std::bad_alloc&) { failed = true; }
 
-HRESULT Gtao::prepare(IDirect3DDevice9* d, const D3DSURFACE_DESC& desc) {
+HRESULT Gtao::prepare(IDirect3DDevice9* d, const D3DSURFACE_DESC& desc, bool onlyShadow) {
     const auto shader = [&](const BYTE* bytes, auto& out) {
         return out ? S_OK : create_pixel_shader(d,reinterpret_cast<const DWORD*>(bytes),out);
     };
@@ -202,7 +204,7 @@ HRESULT Gtao::prepare(IDirect3DDevice9* d, const D3DSURFACE_DESC& desc) {
         if (index && FAILED(shader(programs[index],rimShaders[index]))) state.rim=Rim::none;
     }
     const UINT w = desc.Width, h = desc.Height;
-    if (t.coverage.width==w && t.coverage.height==h) return S_OK;
+    if (t.coverage.width==w && t.coverage.height==h && (onlyShadow || t.raw.surface)) return S_OK;
     t = {};
     Targets next;
     auto* api = d->lpVtbl;
@@ -215,6 +217,7 @@ HRESULT Gtao::prepare(IDirect3DDevice9* d, const D3DSURFACE_DESC& desc) {
     if (FAILED(hr = texture->lpVtbl->GetSurfaceLevel(texture,0,&surface))) return hr;
     next.depth.surface.reset(surface);
     for (auto* target : {&next.coverage,&next.linear,&next.normals,&next.raw,&next.rim}) {
+        if (onlyShadow && target!=&next.coverage) continue;
         const auto format = target == &next.linear ? D3DFMT_R32F : D3DFMT_X8R8G8B8;
         if (FAILED(hr = create_texture_target(d,w,h,*target,format))) return hr;
     }
@@ -237,7 +240,10 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
         return D3DERR_NOTAVAILABLE;
     }
     idle_frames = 0;
-    auto hr = prepare(d,desc);
+    const bool onlyShadow = mode==AoView::normals || mode==AoView::shadow || mode==AoView::bypass;
+    const bool classify = mode==AoView::casters;
+    auto hr = classify ? (casterDebug ? S_OK :
+        create_pixel_shader(d,reinterpret_cast<const DWORD*>(CasterDebug),casterDebug)) : prepare(d,desc,onlyShadow);
     if (FAILED(hr)) return hr;
     IDirect3DStateBlock9* block = nullptr;
     if (FAILED(hr = api->CreateStateBlock(d,D3DSBT_ALL,&block))) return hr;
@@ -245,6 +251,28 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
     const auto w = desc.Width, h = desc.Height;
     const auto run = [&]() -> HRESULT {
         HRESULT status;
+        if (classify) {
+            // Test against the game's own depth including excluded foreground objects.
+            // Preserve multisample coverage and leave all scene depth samples intact.
+            for (auto [key,value] : {std::pair{D3DRS_ZENABLE,1u},{D3DRS_ALPHATESTENABLE,0u},
+                 {D3DRS_FOGENABLE,0u},{D3DRS_ALPHABLENDENABLE,0u},{D3DRS_STENCILENABLE,0u},
+                 {D3DRS_MULTISAMPLEANTIALIAS,1u},{D3DRS_CLIPPLANEENABLE,0u},{D3DRS_MULTISAMPLEMASK,~0u}})
+                if (FAILED(status=api->SetRenderState(d,key,value))) return status;
+            TextureTarget target;
+            color->lpVtbl->AddRef(color);
+            target.surface.reset(color);
+            return draw_depth_equal_replay(d,target,draws,[&](size_t i) {
+                auto& state=states[i];
+                const auto& m=*state.material;
+                state.shader=casterDebug.get();
+                state.rim=Rim::none;
+                state.values[std::size(AoState::keys)-1]=D3DCMP_EQUAL;
+                state.control[0]=m.caster==Caster::item ? 1.f : 0.f;
+                state.control[1]=m.caster!=Caster::other ? 1.f : 0.f;
+                state.control[2]=m.caster==Caster::other && m.receiver ? 1.f : 0.f;
+                return state.apply(d,i ? &states[i-1] : nullptr);
+            });
+        }
         const float axes[]{view._11,view._21,view._31,0, view._12,view._22,view._32,0, view._13,view._23,view._33,view._43};
         if (FAILED(status=api->SetDepthStencilSurface(d,nullptr)) ||
             FAILED(status=api->SetRenderTarget(d,0,t.coverage.surface.get())) ||
@@ -254,7 +282,7 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
              {D3DRS_ALPHATESTENABLE,0u},{D3DRS_FOGENABLE,0u},{D3DRS_ALPHABLENDENABLE,0u},
              {D3DRS_STENCILENABLE,0u},{D3DRS_CLIPPLANEENABLE,0u},{D3DRS_MULTISAMPLEMASK,~0u}})
             if (FAILED(status=api->SetRenderState(d,key,value))) return status;
-        const bool mrt = !isolated && mode!=AoView::coverage && mode!=AoView::applied &&
+        const bool mrt = !onlyShadow && !isolated && mode!=AoView::coverage && mode!=AoView::applied &&
             SUCCEEDED(api->SetRenderTarget(d,1,t.rim.surface.get()));
         if (mrt && FAILED(api->SetRenderState(d,D3DRS_COLORWRITEENABLE1,7))) return E_FAIL;
         status=draw_depth_equal_replay(d,t.coverage,draws,[&](size_t i) {
@@ -268,6 +296,16 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
         },true);
         if (mrt && FAILED(api->SetRenderTarget(d,1,nullptr))) return E_FAIL;
         if (FAILED(status)) return status;
+        if (mode==AoView::normals) {
+            if (!normalDebug && FAILED(status=create_pixel_shader(d,
+                reinterpret_cast<const DWORD*>(ShadowNormals),normalDebug))) return status;
+            return draw_pixel_pass(d,color,w,h,normalDebug.get(),t.coverage.texture.get(),D3DTEXF_POINT);
+        }
+        if (shadows) {
+            auto result=projectShadows(d,color,depth,mode==AoView::shadow,desc.MultiSampleType!=D3DMULTISAMPLE_NONE);
+            shadowReady=result==S_OK;
+            if (onlyShadow) return result;
+        }
         const float params[]{projection._33,projection._43,1/projection._11,1/projection._22,
                              1.f/w,1.f/h,.65f,isolated ? 1.f : 0.f};
         auto pass = [&](TextureTarget& dest, auto& shader, TextureTarget& input, IDirect3DTexture9* aux = nullptr) {
@@ -300,6 +338,7 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
     for (auto restored : {api->SetRenderTarget(d,0,color),api->SetDepthStencilSurface(d,depth),
                           block->lpVtbl->Apply(block),api->SetViewport(d,&vp)})
         if (FAILED(restored)) hr = restored;
+    if (FAILED(hr)) shadowReady=false;
     return hr;
 }
 } // namespace lu

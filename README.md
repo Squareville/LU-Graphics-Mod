@@ -132,6 +132,51 @@ surfaces. The proposed scene layout (X8R8G8B8, R32F, two A8R8G8B8 targets
 and D24S8 depth) returned black inside the triangle at 2x and 4x.
 The mod retains its current GTAO path.
 
+### Multisampled shadow receivers
+
+On 2026-12-15 the owner requested "Retire the depth bypass and investigate multisampled receiver coverage and normal capture."
+The shadow composite always uses the native depth comparison again.
+
+Run `build/Release/mrt_probe.exe --receivers` after building the optional probe.
+It replays two indexed triangles against D24S8 depth with EQUAL, then reads back
+a single target containing coverage, octahedral normal and clamped light cosine.
+A nonzero exit indicates at least one format failed linear capture or replay.
+
+On the RTX 4080 at both 2x and 4x, a half-covered pixel resolved to 188/255
+in RGBA8 red and 127/255 in alpha. FP16 preserved half coverage. Decoding the
+averaged FP16 normal gave a light cosine of 0.71 versus 0.50 when averaged
+after lighting. Even applying that average cosine to resolved brightness gave
+134/255 versus 115/255 for individually shaded faces. Depth-equal blending
+before resolve matched within one code value in both formats. This synthetic
+test uses a constant shadow and distinct depths. It does not exercise PCSS,
+coplanar draws or game performance. The camera depth capture remains single-sampled.
+
+On 2026-12-15 the owner reported "Much better." and approved keeping native
+depth-equal replay and stencil protection with "Let's do it".
+
+With MSAA the renderer filters a single shadow mask
+per pixel, then replays supported receivers against native depth with writes
+disabled. Each face applies its own normal and emission weight to the samples
+it owns. Isolated shadows still show the center sample. The fullscreen path
+remains available if mask allocation or shader creation fails. Separate depths
+in a pixel still share one shadow lookup.
+
+The first depth-equal receiver marks bit zero per sample on the mod's D24S8
+surface. Subsequent matches fail stencil. The initial scene clear provides
+zero stencil and a stencil-only clear restores it after replay. Any intervening
+stencil clear, stencil-enabled draw or failed stencil state query disables
+the guard for that scene. Unguarded replay can darken coincident draws twice.
+
+With the same RTX 4080 4K 4x MSAA Everything PCSS fixture, five alternating
+runs gave median times of 0.852 ms without and 0.912 ms with the guard.
+Dense medians were 3.911 and 3.776 ms respectively, with overlapping ranges.
+
+On the RTX 4080, three alternating runs of the 4K 4x MSAA Everything PCSS
+fixture gave median times of 1.17 ms (fullscreen) and 1.23 ms (replay).
+Replacing the final fixture argument `--bench` with `--dense` adds 1024 indexed
+receiver draws and yielded 4.49 and 5.07 ms respectively. These are synthetic
+frame costs including the original draws.
+
 ### Inspect GTAO
 
 On 2026-12-14 the project owner asked, “We need a GTAO debug view so that we can isolate it and see it by itself”.
@@ -150,6 +195,99 @@ visible. Unsupported scenes can remain in color.
 - Ctrl+F11 switches between bypass and normal GTAO. Use this comparison for
   performance because isolation skips bloom and the final composite.
 - Ctrl+F9 still requires Bloom Debug. The two views are mutually exclusive.
+
+## Directional shadows
+
+Set these keys in `LU-Graphics.ini` and restart the client.
+
+```ini
+[Shadows]
+Mode=Off
+Filter=PCSS
+Debug=0
+```
+
+- `Off` keeps LU's stock shadows. This is the default.
+- `Characters` casts from skinned draws and rigid item candidates.
+- `Everything` also casts from supported opaque scenery.
+- `PCF` uses 16 comparisons with a fixed footprint. `PCSS` searches for blockers
+  and widens the filter with separation using a 16 degree light disk. It uses
+  up to 48 extra filter taps and caps the radius at 40 shadow texels.
+
+Mode takes precedence over the old Enabled switch. Without Mode, Enabled=1
+selects Characters. An unknown mode disables replacement shadows. A missing or unknown
+filter selects PCSS.
+
+One stabilized 4096 x 4096 map covers 160 world units centered 40 units ahead
+of the camera. Both modes prefer the first available character or item light
+vector. Everything can fall back to a scenery light. The shadow pass reuses LU's
+animation and corrects the receiver plane for each depth comparison.
+On 2026-12-15 the owner requested "Replace the experimental terminator correction with normal-weighted shadow compositing."
+After comparing the results on 2026-12-15, the owner confirmed “Agreed” to keeping normal weighting permanently and retiring the comparison toggle.
+Full shadow reduces scene RGB by up to 50% before bloom. PCF and PCSS scale that
+reduction by the clamped cosine between the authored normal and the light direction.
+Receivers without authored normals keep full strength. Characters can shadow
+themselves. Both modes use the same lit receivers and share the camera depth
+replay with GTAO when active.
+
+Only submitted, supported opaque draws participate. Animated props can cast,
+some equipment is missed, and culled characters cannot cast from off screen.
+A successful shadow pass enables stock circle suppression for the next frame.
+Only eligible blended draws matching the top mip of `textures/minifig/dropshadow.dds`
+on sampler zero qualify. Scene changes can leave a frame of overlap or missing circles.
+
+On 2026-12-15 the owner asked "Could we also increase the max pcss blur?"
+The cap doubled from 20 to 40 texels, keeping the inner 10 texels of the blocker search unchanged.
+
+On 2026-12-15 the owner requested "Let's fix the composite depth comparison first."
+In the fallback MSAA composite, the final depth test uses the nearest depth estimated across the pixel
+from the smaller one-sided gradient on each axis. Shadow lookup and filtering
+start from the center depth. The isolated view bypasses this test.
+
+On 2026-12-15 the owner approved normal-aware bias and MSAA edge work with
+"Let's do it." On supported materials, the lookup moves along the interpolated
+normal by up to 0.75 shadow texels at grazing angles. This uses the existing
+coverage texture even with GTAO off. Materials without normals keep the geometric
+slope correction.
+
+On 2026-12-15 the owner requested "Let's attack the MSAA artifact now".
+At steep creases the fallback composite caps the neighboring depth correction at one
+shadow texel. Discarding larger differences left some native samples unshadowed
+even though the crease crossed the pixel within that limit.
+
+### Inspect shadows
+
+With shadows enabled, use Debug=2 to start in color with controls active,
+Debug=1 for caster classification, Debug=3 for isolated shadows or Debug=4 for
+the receiver normal preview. Zero disables controls.
+
+On 2026-12-15 the owner approved investigating the character shading with
+"Go ahead. We can disable gtao for now." These diagnostics work with GTAO off.
+
+- **Ctrl+F1** toggles receiver-plane depth extrapolation for the shadow taps.
+  It starts on. Turn it back on after comparing because slopes can self-shadow without it.
+- **Ctrl+F2** shows the authored normals stored in the receiver texture. Color gradients
+  indicate interpolated directions, magenta means no stored normal and black means
+  zero receive weight or missing coverage. This view displays the folded normal
+  before orienting it toward the camera.
+- **Ctrl+F3** switches between Characters and Everything.
+- **Ctrl+F4** switches between PCF and PCSS.
+- **Ctrl+F5** toggles isolated shadow visibility. White is lit and black is fully shadowed.
+- **Ctrl+F6** returns to color and switches between directional shadows and stock circles.
+- **Ctrl+F7** toggles material classification. Green marks skinned draws, yellow marks
+  item candidates, blue marks other receiver candidates and black marks excluded or
+  uncaptured surfaces. The colors describe materials in both casting modes.
+
+Controls last until restart. With shadows disabled, Ctrl+F6 only toggles stock
+circle suppression in debug mode and Debug=2 starts with circles hidden.
+
+On 2026-12-15 the owner requested "suppressing LU's existing circular character shadows when we have shadows turned on."
+The owner then specified "For shadow settings, I want shadows off, characters only, and everything. I also want filtering settings PCF and PCSS."
+and "Raise full shadow strength to 50%".
+
+On 2026-12-15 the owner requested "shadows off, but with filtering set to PCSS"
+and asked about shadow draw distance, "Can we double it?" The map width, depth,
+forward offset and resolution doubled together to preserve world-space detail.
 
 ## Build and test
 

@@ -3,18 +3,26 @@
 
 namespace lu {
 // Optional, device-local state. All entry points run on the client render thread.
-enum class AoView { normal, isolated, bypass, applied, coverage, fresnel };
+enum class AoView { normal, isolated, bypass, applied, coverage, fresnel, shadow, normals, casters };
 inline bool diagnostic(AoView mode) {
-    return mode == AoView::isolated || mode == AoView::applied || mode == AoView::coverage || mode == AoView::fresnel;
+    return mode == AoView::isolated || mode == AoView::applied || mode == AoView::coverage || mode == AoView::fresnel || mode == AoView::shadow || mode == AoView::normals || mode == AoView::casters;
 }
+struct ShadowSettings {
+    bool enabled = false;
+    bool everything = false;
+    bool pcss = false;
+    bool receiverPlane = true;
+};
 struct Bloom;
 Bloom* create_bloom(bool bloom, bool gtao) noexcept;
 void destroy_bloom(Bloom*);
-void begin_bloom(Bloom*, IDirect3DDevice9*, const Msaa&, DWORD, const D3DRECT*, DWORD, float, DWORD, bool, AoView);
+void begin_bloom(Bloom*, IDirect3DDevice9*, const Msaa&, DWORD, const D3DRECT*, DWORD, float, DWORD, bool, AoView, ShadowSettings);
 void before_clear(Bloom*, IDirect3DDevice9*, DWORD);
 void change_target(Bloom*, IDirect3DDevice9*, DWORD, IDirect3DSurface9*);
 void change_depth(Bloom*, IDirect3DDevice9*, IDirect3DSurface9*);
 void touch_surface(Bloom*, IDirect3DDevice9*, const Msaa&, IDirect3DSurface9*);
+bool replacing_circles(Bloom*);
+bool circle_shadow(Bloom*, IDirect3DDevice9*);
 void before_draw(Bloom*, IDirect3DDevice9*);
 void record_emitter(Bloom*, IDirect3DDevice9*, D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT);
 void finish_bloom(Bloom*, IDirect3DDevice9*);

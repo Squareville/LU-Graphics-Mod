@@ -15,6 +15,338 @@ void require(bool value, const char* operation) {
     if (!value) { std::fprintf(stderr, "%s\n", operation); std::exit(1); }
 }
 
+// Run against the real stock material pairs without redistributing shader bytes.
+void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,const wchar_t* circle,int view,bool bench,int samples,bool dense) {
+    auto* a=d->lpVtbl;
+    auto load=[](const wchar_t* path,long offset,auto& bytes) {
+        FILE* f=nullptr;
+        require(!_wfopen_s(&f,path,L"rb"),"open shadow fixture asset");
+        require(!fseek(f,offset,SEEK_SET) && fread(bytes,sizeof bytes,1,f)==1,"read shadow asset");
+        fclose(f);
+    };
+    IDirect3DSurface9* back=nullptr;
+    check(a->GetBackBuffer(d,0,0,D3DBACKBUFFER_TYPE_MONO,&back),"shadow backbuffer");
+    Com<IDirect3DSurface9> hold(back);
+    D3DSURFACE_DESC desc{};
+    check(back->lpVtbl->GetDesc(back,&desc),"shadow dimensions");
+    IDirect3DSurface9* read=nullptr;
+    check(a->CreateOffscreenPlainSurface(d,desc.Width,desc.Height,desc.Format,D3DPOOL_SYSTEMMEM,&read,nullptr),"shadow readback");
+    Com<IDirect3DSurface9> buffer(read);
+    auto end=[&](bool slopeTest=false) {
+        check(a->EndScene(d),"shadow end");
+        check(a->GetRenderTargetData(d,back,read),"shadow copy");
+        D3DLOCKED_RECT r{};
+        check(read->lpVtbl->LockRect(read,&r,nullptr,D3DLOCK_READONLY),"shadow lock");
+        auto* row=reinterpret_cast<DWORD*>(static_cast<BYTE*>(r.pBits)+r.Pitch*(desc.Height/2));
+        DWORD rgb=row[desc.Width/2]&0xffffff;
+        if (slopeTest) {
+            unsigned misses=0;
+            for (int y=-8;y<8;++y) {
+                auto* line=reinterpret_cast<DWORD*>(reinterpret_cast<BYTE*>(row)+y*r.Pitch);
+                for (int x=-8;x<8;++x) {
+                    DWORD value=line[desc.Width/2+x]&0xffffff;
+                    misses+=value!=0x808080 && value!=0x7f7f7f;
+                }
+            }
+            std::printf("shadow slope: %u / 256 incorrect pixels\n",misses);
+            require(!misses,"partial shadow on fully covered slope");
+        }
+        if (view>10 && view!=15) {
+            unsigned dark=0;
+            for (int y=-16;y<16;++y) {
+                auto* line=reinterpret_cast<DWORD*>(reinterpret_cast<BYTE*>(row)+y*r.Pitch);
+                for (int x=-16;x<16;++x) dark+=(line[desc.Width/2+x]&0xffffff)!=0xffffff;
+            }
+            std::printf("unobstructed plane: %u / 1024 false shadows\n",dark);
+            require(!dark,"self-shadow on an unobstructed plane");
+        }
+        check(read->lpVtbl->UnlockRect(read),"shadow unlock");
+        std::printf("shadow view %d center %06lx\n",view,rgb);
+        check(a->Present(d,nullptr,nullptr,nullptr,nullptr),"shadow present");
+        return rgb;
+    };
+    auto begin=[&] {
+        check(a->Clear(d,0,nullptr,D3DCLEAR_TARGET|D3DCLEAR_ZBUFFER|D3DCLEAR_STENCIL,0xffffffff,1,0),"shadow clear");
+        check(a->BeginScene(d),"shadow begin");
+        check(a->SetRenderState(d,D3DRS_CULLMODE,D3DCULL_NONE),"shadow cull");
+        check(a->SetRenderState(d,D3DRS_ZENABLE,TRUE),"shadow depth");
+    };
+    if(view==2) {
+        BYTE bytes[16384];
+        load(circle,128,bytes);
+        for(bool match:{false,true}) {
+            // A single changed block outside the sample must prevent suppression.
+            bytes[0]^=1;
+            IDirect3DTexture9* tex=nullptr;
+            check(a->CreateTexture(d,128,128,1,0,D3DFMT_DXT3,D3DPOOL_MANAGED,&tex,nullptr),"circle texture");
+            Com<IDirect3DTexture9> ref(tex);
+            D3DLOCKED_RECT r{};
+            check(tex->lpVtbl->LockRect(tex,0,&r,nullptr,0),"circle lock");
+            for(int i=0;i<32;++i) std::memcpy(static_cast<BYTE*>(r.pBits)+i*r.Pitch,bytes+512*i,512);
+            check(tex->lpVtbl->UnlockRect(tex,0),"circle unlock");
+            begin();
+            check(a->SetFVF(d,D3DFVF_XYZRHW|D3DFVF_TEX1),"circle layout");
+            check(a->SetTexture(d,0,reinterpret_cast<IDirect3DBaseTexture9*>(tex)),"circle bind");
+            check(a->SetRenderState(d,D3DRS_ZWRITEENABLE,FALSE),"circle depth");
+            check(a->SetRenderState(d,D3DRS_ALPHABLENDENABLE,TRUE),"circle blend");
+            check(a->SetRenderState(d,D3DRS_SRCBLEND,D3DBLEND_SRCALPHA),"circle src");
+            check(a->SetRenderState(d,D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA),"circle dest");
+            float w=float(desc.Width),h=float(desc.Height);
+            float quad[][6]{{0,0,.5,1,0,0},{w,0,.5,1,1,0},{0,h,.5,1,0,1},{w,h,.5,1,1,1}};
+            check(a->DrawPrimitiveUP(d,D3DPT_TRIANGLESTRIP,2,quad,sizeof quad[0]),"circle draw");
+            DWORD writes=0;
+            check(a->GetRenderState(d,D3DRS_COLORWRITEENABLE,&writes),"circle restore");
+            require(writes==15,"circle write mask leaked");
+            auto rgb=end();
+            require((rgb==0xffffff)==match,"circle comparison mismatch");
+        }
+        return;
+    }
+    DWORD lit=0;
+    LARGE_INTEGER start{},stop{},freq{};
+    const int standardPasses=view==7 || view==10 ? 4 : view>=3 ? 2 : 1;
+    const int passes=bench ? 35 : standardPasses+((view==8 || view==10) ? 13 : 0);
+    DWORD normalReference=0;
+    for(int pass=0;pass<passes;++pass) {
+        const int extra=bench ? -1 : pass-standardPasses;
+        const bool steepCrease=extra==7 || extra==8;
+        const bool splitFace=extra==9;
+        const bool overlap=extra==10 || extra==11;
+        const bool occupiedStencil=extra==12;
+        const bool slopeTest=overlap || occupiedStencil || splitFace || extra==0 || extra==1 || extra==2 || steepCrease;
+        const bool foreground=extra==1 || extra==8;
+        const bool normalTest=extra>=3 && extra<=6;
+        if (bench && pass==5) {
+            check(a->GetRenderTargetData(d,back,read),"flush shadow warmup");
+            QueryPerformanceFrequency(&freq);
+            QueryPerformanceCounter(&start);
+        }
+        for(int kind:{0,1,2}) {
+            if (view>=3 && kind==2) continue;
+            bool blocker=kind==1;
+            bool skin=(blocker && view<8) || view>=13;
+            DWORD rigid[331],skinned[632],gear[300],brick[311],gearPixel[284];
+            load(world,116888,rigid); load(world,100744,skinned); load(world,129656,brick);
+            load(item,12864,gear); load(item,22204,gearPixel);
+            IDirect3DVertexShader9* vs=nullptr;
+            IDirect3DPixelShader9* ps=nullptr;
+            check(a->CreateVertexShader(d,skin?skinned:kind==2?gear:rigid,&vs),"caster VS");
+            check(a->CreatePixelShader(d,kind==2?gearPixel:brick,&ps),"caster PS");
+            Com<IDirect3DVertexShader9> v(vs);
+            Com<IDirect3DPixelShader9> p(ps);
+            auto upload=[](auto* b,const auto& bytes) {
+                void* ptr=nullptr;
+                check(b->lpVtbl->Lock(b,0,sizeof bytes,&ptr,0),"geometry lock");
+                std::memcpy(ptr,bytes,sizeof bytes);
+                check(b->lpVtbl->Unlock(b),"geometry unlock");
+            };
+            float points[][12]{{-.5f,-.5f,1,1},{0,.5f,1,1},{.5f,-.5f,1,1}};
+            const WORD indices[]{0,1,2};
+            IDirect3DVertexBuffer9* vb=nullptr;
+            IDirect3DIndexBuffer9* ib=nullptr;
+            check(a->CreateVertexBuffer(d,sizeof points,0,0,D3DPOOL_MANAGED,&vb,nullptr),"caster vb");
+            check(a->CreateIndexBuffer(d,sizeof indices,0,D3DFMT_INDEX16,D3DPOOL_MANAGED,&ib,nullptr),"caster ib");
+            Com<IDirect3DVertexBuffer9> vertices(vb);
+            Com<IDirect3DIndexBuffer9> order(ib);
+            if (!skin && (!blocker || steepCrease || extra==2) && view>=3 && view<=10) for (auto& point : points) {
+                // Align the receiver with the light for full-strength checks.
+                point[3]=.624695f;
+                point[5]=-.780869f;
+            }
+            if (splitFace && blocker) for (auto& point : points) {
+                point[3]=-.96f;
+                point[5]=-.28f;
+            }
+            if (normalTest && !blocker) for (auto& point : points) {
+                point[3]=extra==3 ? .624695f : -.5f;
+                point[5]=extra==3 ? -.780869f : -.8660254f;
+                if (extra==5) { point[3]=0; point[5]=-1; }
+                if (extra==6) { point[3]=-.96f; point[5]=-.28f; }
+            }
+            if (view==15) for (auto& point : points) {
+                point[7]=pass ? .6f : -.6f;
+                point[9]=-.8f;
+            }
+            upload(vb,points); upload(ib,indices);
+            if(view<3 || !blocker) begin();
+            check(a->SetFVF(d,(skin?D3DFVF_XYZB4|D3DFVF_LASTBETA_UBYTE4:D3DFVF_XYZ)|D3DFVF_NORMAL|D3DFVF_TEX1),"caster layout");
+            check(a->SetStreamSource(d,0,vb,0,sizeof points[0]),"caster stream");
+            check(a->SetIndices(d,ib),"caster indices");
+            check(a->SetVertexShader(d,vs),"bind caster VS");
+            check(a->SetPixelShader(d,ps),"bind caster PS");
+            D3DMATRIX projection{};
+            projection._11=projection._22=projection._34=1;
+            projection._33=1.001f; projection._43=-.101f;
+            check(a->SetTransform(d,D3DTS_PROJECTION,&projection),"caster perspective");
+            const float identity[]{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+            const float white[]{1,1,1,1},clip[]{1,0,0,0,0,1,0,0,0,0,1.001f,-.101f,0,0,1,0};
+            check(a->SetVertexShaderConstantF(d,0,identity,4),"bone");
+            check(a->SetVertexShaderConstantF(d,4,identity,4),"world");
+            check(a->SetVertexShaderConstantF(d,skin?57:13,white,1),"scale");
+            check(a->SetVertexShaderConstantF(d,skin?48:0,clip,4),"clip");
+            if(view==15) {
+                check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,3,0,1),"normal preview");
+                DWORD sample=end();
+                std::printf("normal sample %06lx\n",sample);
+                require((sample&255)>200 && ((sample>>8)&255)>110 && ((sample>>8)&255)<145 &&
+                    (pass ? (sample>>16)>180 : (sample>>16)<75),"skinned normal preview");
+                break;
+            }
+            if(view>10) {
+                // A single unobstructed triangle in both camera and light space.
+                // First use grazing light, then tilt the plane toward the camera.
+                float slope=pass ? 1.8f : 0.f;
+                float light[]{pass ? 0.f : .99f,0,pass ? -1.f : -.14f,0};
+                float plane[]{32,0,0,0, 0,32,0,0, 32*slope*projection._33,0,projection._33,
+                    23*projection._33+projection._43, 32*slope,0,1,23};
+                check(a->SetVertexShaderConstantF(d,skin?48:0,plane,4),"plane clip");
+                check(a->SetVertexShaderConstantF(d,skin?60:16,light,1),"plane sun");
+                check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,3,0,1),"open plane");
+                end();
+                break;
+            }
+            if(view>=3) {
+                // The caster misses the center in camera space. Flip the light
+                // to project its shadow onto the center of the receiver.
+                float light[]{pass ? .624695f : -.624695f,0,-.780869f,0};
+                float transform[]{1,0,0,blocker?.8f:0,0,1,0,0,0,0,1.001f,blocker?-.101f:.9f,0,0,1,blocker?0.f:1.f};
+                if (blocker && (view==7 || view==10)) {
+                    transform[0]=transform[5]=.58f;
+                    if (!bench && pass==2) {
+                        // Slide the same blocker toward the receiver along the light ray.
+                        transform[3]=.24f;
+                        transform[11]=.7f*1.001f-.101f;
+                        transform[15]=.7f;
+                    }
+                }
+                if (normalTest) {
+                    // Fixed geometry and light. Only the authored receiver normal changes.
+                    transform[0]=transform[5]=1;
+                    transform[3]=blocker ? (extra>=5 ? .8f : 1.05f) : 0.f;
+                } else if (slopeTest) {
+                    // Tilt the receiver along both screen axes beneath a broad blocker.
+                    transform[0]=transform[5]=4;
+                    transform[3]=blocker ? 1.6f : 0;
+                    transform[12]=blocker ? 0 : 1.4f;
+                    transform[13]=blocker ? 0 : .6f;
+                    transform[15]=blocker ? 0.f : 2.f;
+                    transform[8]=projection._33*transform[12];
+                    transform[9]=projection._33*transform[13];
+                    transform[11]=projection._33*transform[15]+projection._43;
+                } else if (!bench && pass==3) {
+                    // At z=94 the receiver is 46 light-space units from the
+                    // old map center (outside its 40-unit half-width).
+                    float shift=blocker ? 89.f : 93.f;
+                    transform[0]=transform[5]=blocker ? 5.f : 24.f;
+                    transform[3]=blocker ? 3.2f : 0.f;
+                    transform[11]=shift*projection._33+projection._43;
+                    transform[15]=shift;
+                }
+                // Cover the viewport in the throughput run so all pixels filter the map.
+                if (bench && !blocker) transform[0]=transform[5]=16;
+                check(a->SetVertexShaderConstantF(d,skin?48:0,transform,4),"shadow transform");
+                check(a->SetVertexShaderConstantF(d,skin?60:16,light,1),"shadow light");
+                check(a->SetVertexShaderConstantF(d,19,white,1),"shadow vertex pigment");
+                check(a->SetPixelShaderConstantF(d,4,white,1),"shadow fade");
+                check(a->SetPixelShaderConstantF(d,8,white,1),"shadow pigment");
+                check(a->SetVertexShaderConstantF(d,17,white,1),"shadow ambient");
+                check(a->SetPixelShaderConstantF(d,5,white,1),"shadow scale");
+            }
+            check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,3,0,1),"candidate draw");
+            if (overlap && !blocker) {
+                for(int i=0;i<extra-9;++i)
+                    check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,3,0,1),"coincident receiver");
+            }
+            if (occupiedStencil && !blocker)
+                check(a->Clear(d,0,nullptr,D3DCLEAR_STENCIL,0,1,1),"game stencil clear");
+            if (dense && bench && !blocker) {
+                for (int i=0;i<1024;++i) {
+                    float tile[]{.05f,0,0,(i%32-15.5f)/20, 0,.05f,0,(i/32-15.5f)/20,
+                                 0,0,projection._33,.5f*projection._33+projection._43, 0,0,1,.5f};
+                    check(a->SetVertexShaderConstantF(d,0,tile,4),"tile transform");
+                    check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,3,0,1),"tile draw");
+                }
+            }
+            if(view>=3) {
+                if(!blocker) continue;
+                if (bench && pass>=2) {
+                    check(a->EndScene(d),"shadow benchmark end");
+                    check(a->Present(d,nullptr,nullptr,nullptr,nullptr),"shadow benchmark present");
+                    continue;
+                }
+                if (foreground) {
+                    // A closer surface excluded from the replay must still pass untouched.
+                    float front[]{1,0,0,0,0,1,0,0,0,0,projection._33,projection._43,0,0,1,0};
+                    if (steepCrease) {
+                        // At 2.95 the foreground is beyond the one-texel allowance
+                        // from z=3, but closer to the receiver than its neighbor.
+                        front[15]=1.95f;
+                        front[11]=projection._33*front[15]+projection._43;
+                    }
+                    check(a->SetVertexShaderConstantF(d,0,front,4),"excluded foreground");
+                    check(a->SetRenderState(d,D3DRS_ALPHATESTENABLE,TRUE),"exclude from replay");
+                    check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,3,0,1),"foreground");
+                    check(a->SetRenderState(d,D3DRS_ALPHATESTENABLE,FALSE),"restore opaque");
+                }
+                if (extra==2 || splitFace) {
+                    // A second shadowed face barely misses the pixel center but
+                    // covers some of the same pixel's native MSAA samples.
+                    float edge[]{1,0,0,.25f+.2f/desc.Width,0,1,0,0,0,0,projection._33,
+                                 1.99f*projection._33+projection._43,0,0,1,1.99f};
+                    check(a->SetVertexShaderConstantF(d,0,edge,4),"crease clip");
+                    check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,3,0,1),"crease");
+                }
+                if (steepCrease) {
+                    // Two planes intersect just beyond the pixel center. At +1 pixel
+                    // the second is >1 shadow texel closer, at MSAA samples <1.
+                    float slope=-.06f*desc.Width/6.f;
+                    float edge[]{.1f,0,0,0, 0,.1f,0,0,
+                                 .1f*slope*projection._33,0,0,3.006f*projection._33+projection._43,
+                                 .1f*slope,0,0,3.006f};
+                    check(a->SetVertexShaderConstantF(d,0,edge,4),"steep crease clip");
+                    check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,3,0,1),"steep crease");
+                }
+                DWORD pixel=end(extra==0);
+                if (steepCrease && !foreground) {
+                    std::printf("steep crease %06lx\n",pixel);
+                    require(pixel==0x808080 || pixel==0x7f7f7f,"bright steep MSAA crease");
+                }
+                if (normalTest) {
+                    if (extra==6) require(pixel==0xffffff,"away-facing receiver darkened");
+                    else if (extra==5) require((pixel&255)>=153 && (pixel&255)<=158,"cosine-weighted shadow");
+                    else if (extra==3) normalReference=pixel;
+                    else require(pixel!=normalReference,"authored normal did not affect shadow lookup");
+                    continue;
+                }
+                // With the side facing away from the light, only samples on the side should be brighter.
+                if (splitFace && samples) require(pixel>0x808080 && pixel<0xffffff,"mixed face shadow weights");
+                if (extra==2 || (splitFace && !samples)) require(pixel==0x808080 || pixel==0x7f7f7f,"bright MSAA crease");
+                if (overlap || occupiedStencil)
+                    require(pixel==0x808080 || pixel==0x7f7f7f,"shadow applied repeatedly or skipped");
+                if (slopeTest) {
+                    if (foreground) require(pixel==lit,"shadow leaked onto foreground");
+                    continue;
+                }
+                if(!pass) lit=pixel;
+                else if(view==3) require(lit==0xffffff && pixel==0,"isolated directional shadow");
+                else if(view==6 || view==9) require(lit && lit==pixel,"unexpected scenery shadow");
+                else if(pass==3) require(pixel==0x808080 || pixel==0x7f7f7f,"distant shadow outside old map");
+                else if(pass==2) require(pixel==0x808080 || pixel==0x7f7f7f,"PCSS contact should harden");
+                else if(view==7 || view==10) require(lit==0xffffff && pixel>0x808080 && pixel<lit,"PCSS penumbra");
+                else if(view==4 || view==8) require(lit==0xffffff && (pixel==0x808080 || pixel==0x7f7f7f),"50% shadow");
+                else require(lit>pixel && pixel>0,"directional shadow composite");
+                continue;
+            }
+            require(end()==(skin?0x00ff00u:kind==2?0xffff00u:0x0000ffu),"caster class mismatch");
+        }
+    }
+    if (bench) {
+        check(a->GetRenderTargetData(d,back,read),"flush shadow benchmark");
+        QueryPerformanceCounter(&stop);
+        std::printf("4K shadow mode %d %.3f ms/frame\n",view,1000.*(stop.QuadPart-start.QuadPart)/(30.*freq.QuadPart));
+    }
+}
+
 // Exercise the production hash policy with the original rigid brick shader pair.
 // CMake verifies the FXO digest. No game shader bytes are shipped with the mod.
 void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool debug, const wchar_t* basic, bool ao, int mask, int bench) {
@@ -580,7 +912,9 @@ int wmain(int argc, wchar_t** argv) {
     D3DPRESENT_PARAMETERS p{};
     p.BackBufferWidth = 640; p.BackBufferHeight = 360; p.BackBufferFormat = D3DFMT_X8R8G8B8;
     const int bench = argc == 10 ? (!wcscmp(argv[9], L"--plastic") ? 3 : !wcscmp(argv[9], L"--dense") ? 2 : !wcscmp(argv[9], L"--bench")) : 0;
-    if (bench) { p.BackBufferWidth = 3840; p.BackBufferHeight = 2160; }
+    bool denseShadows=argc==14 && !wcscmp(argv[13],L"--dense");
+    bool timeShadows=denseShadows || (argc==14 && !wcscmp(argv[13],L"--bench"));
+    if (bench || timeShadows) { p.BackBufferWidth = 3840; p.BackBufferHeight = 2160; }
     p.BackBufferCount = 1; p.SwapEffect = D3DSWAPEFFECT_DISCARD; p.hDeviceWindow = window;
     p.Windowed = TRUE; p.EnableAutoDepthStencil = TRUE; p.AutoDepthStencilFormat = D3DFMT_D24S8;
     p.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
@@ -602,6 +936,11 @@ int wmain(int argc, wchar_t** argv) {
             p.BackBufferWidth = generation == 1 ? 896 : 640;
             p.BackBufferHeight = generation == 1 ? 512 : 360;
             check(device->lpVtbl->Reset(device, &p), "Reset");
+        }
+        if ((argc==13 || timeShadows) && !wcscmp(argv[9],L"--shadows")) {
+            shadow_test(device,argv[3],argv[11],argv[12],_wtoi(argv[10]),timeShadows,_wtoi(argv[2]),denseShadows);
+            if(timeShadows) return 0;
+            continue;
         }
         if (argc >= 6) test_bloom(device, argv[3], _wtoi(argv[4]) != 0, debug, argc >= 7 ? argv[6] : nullptr, argc >= 8 && _wtoi(argv[7]) != 0, argc >= 9 ? _wtoi(argv[8]) : 0, bench);
         if (bench) return 0;

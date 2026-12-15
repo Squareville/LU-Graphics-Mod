@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <bcrypt.h>
 #include <cmath>
+#include <cstring>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -424,7 +425,7 @@ struct Bloom {
     AoView aoView = AoView::normal;
     bool bloom_enabled = false;
     std::unique_ptr<Gtao> ao;
-    bool pending() const { return !draws.empty() || (ao && ao->pending()); }
+    bool pending() const { return !draws.empty() || (ao && ao->pending(aoView==AoView::casters)); }
     Programs<IDirect3DPixelShader9> pixels;
     Programs<IDirect3DVertexShader9> vertices;
     Workspace work;
@@ -466,7 +467,7 @@ void present_bloom(Bloom* b) {
 }
 
 void begin_bloom(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, DWORD count, const D3DRECT* rects,
-                 DWORD flags, float z, DWORD stencil, bool debug, AoView aoView) {
+                 DWORD flags, float z, DWORD stencil, bool debug, AoView aoView, ShadowSettings shadows) {
     if (!b || !(flags & (D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER))) return;
     cancel_bloom(b);
     constexpr auto all = D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL;
@@ -491,6 +492,12 @@ void begin_bloom(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, DWORD count, con
     if (FAILED(api->GetDepthStencilSurface(d, &depth)) || !depth) return;
     b->depth.reset(depth);
     if (b->ao) {
+        b->ao->needRim = aoView==AoView::normal || aoView==AoView::fresnel;
+        // The full scene clear above established zero stencil. Only borrow
+        // our own multisampled D24S8 while that invariant still holds.
+        b->ao->stencilAvailable = depth==aa.depth.get() && aoView!=AoView::shadow;
+        b->ao->shadowSettings = shadows;
+        b->ao->shadows = !debug && (aoView==AoView::shadow || (shadows.enabled && !diagnostic(aoView)));
         b->ao->width = desc.Width;
         b->ao->height = desc.Height;
     }
@@ -501,6 +508,7 @@ void begin_bloom(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, DWORD count, con
 
 // Submit the queued draws while the original depth and color pair is still bound.
 void before_clear(Bloom* b, IDirect3DDevice9* d, DWORD flags) {
+    if (b && b->ao && (flags & D3DCLEAR_STENCIL)) b->ao->stencilAvailable=false;
     if (b && (b->debug || b->pending()) && (flags & D3DCLEAR_ZBUFFER) && !(flags & D3DCLEAR_TARGET)) {
         finish_bloom(b, d);
     }
@@ -527,7 +535,8 @@ void touch_surface(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, IDirect3DSurfa
 
 void finish_bloom(Bloom* b, IDirect3DDevice9* d) {
     if (!b || !b->scene) return;
-    if (b->ao && b->ao->pending() && !b->debug)
+    if (b->ao) b->ao->shadowReady=false;
+    if (b->ao && b->ao->pending(b->aoView==AoView::casters) && !b->debug)
         b->ao->render(d,b->scene.get(),b->depth.get(),b->aoView);
     if (b->debug || !b->draws.empty()) {
         b->used = true;
@@ -538,10 +547,53 @@ void finish_bloom(Bloom* b, IDirect3DDevice9* d) {
     cancel_bloom(b);
 }
 
+// Opt-in comparison only. Match the original minifig/dropshadow.dds base mip
+// exactly, excluding the two UI variants. Unreadable or changed data stays visible.
+bool replacing_circles(Bloom* b) {
+    return b && b->ao && b->ao->shadows && b->ao->shadowReady;
+}
+
+bool circle_shadow(Bloom* b, IDirect3DDevice9* d) {
+    if (!b || !b->scene || b->debug || diagnostic(b->aoView)) return false;
+    auto* api=d->lpVtbl;
+    for (auto [key,expected] : {std::pair{D3DRS_ALPHABLENDENABLE,1u},{D3DRS_ZENABLE,1u},
+                               {D3DRS_ZWRITEENABLE,0u},{D3DRS_STENCILENABLE,0u}}) {
+        DWORD value=0;
+        if (FAILED(api->GetRenderState(d,key,&value)) || value!=expected) return false;
+    }
+    IDirect3DBaseTexture9* bound=nullptr;
+    if (FAILED(api->GetTexture(d,0,&bound)) || !bound) return false;
+    Com<IDirect3DBaseTexture9> ref(bound);
+    if (bound->lpVtbl->GetType(bound)!=D3DRTYPE_TEXTURE) return false;
+    auto* texture=reinterpret_cast<IDirect3DTexture9*>(bound);
+    D3DSURFACE_DESC desc{};
+    if (FAILED(texture->lpVtbl->GetLevelDesc(texture,0,&desc)) || desc.Width!=128 || desc.Height!=128 ||
+        desc.Format!=D3DFMT_DXT3 || desc.Usage & (D3DUSAGE_DYNAMIC|D3DUSAGE_RENDERTARGET)) return false;
+    D3DLOCKED_RECT lock{};
+    if (FAILED(texture->lpVtbl->LockRect(texture,0,&lock,nullptr,D3DLOCK_READONLY))) return false;
+    constexpr int pitch=32*16;
+    BYTE blocks[32*pitch];
+    if (lock.Pitch>=pitch)
+        for (int y=0;y<32;++y)
+            std::memcpy(blocks+y*pitch,static_cast<const BYTE*>(lock.pBits)+y*lock.Pitch,pitch);
+    if (FAILED(texture->lpVtbl->UnlockRect(texture,0)) || lock.Pitch<pitch) return false;
+    constexpr BYTE stock[]{0xf4,0x69,0xf7,0x85,0x8d,0xde,0x68,0x21,0xce,0x9b,0xcb,0x8d,0x89,0x38,0xed,0xad,
+                           0x17,0x53,0xb3,0xee,0x8e,0x2f,0xbc,0x64,0x5d,0x49,0x97,0x9e,0x1c,0x61,0xd1,0x0f};
+    BYTE digest[32]{};
+    return BCryptHash(BCRYPT_SHA256_ALG_HANDLE,nullptr,0,blocks,sizeof blocks,digest,sizeof digest)>=0 &&
+           std::memcmp(stock,digest,sizeof digest)==0;
+}
+
 void before_draw(Bloom* b, IDirect3DDevice9* d) {
     if (!b || !b->scene) return;
     IDirect3DPixelShader9* ps = nullptr;
     auto* api = d->lpVtbl;
+    // Query actual state, including changes made via state blocks.
+    if (b->ao && b->ao->shadows && b->ao->stencilAvailable) {
+        DWORD enabled=0;
+        if (FAILED(api->GetRenderState(d,D3DRS_STENCILENABLE,&enabled)) || enabled)
+            b->ao->stencilAvailable=false;
+    }
     b->pixel = {};
     if (SUCCEEDED(api->GetPixelShader(d, &ps))) {
         try { b->pixel = b->pixels.identify(ps); }
@@ -560,7 +612,7 @@ void record_emitter(Bloom* b, IDirect3DDevice9* d, D3DPRIMITIVETYPE type, INT ba
     if (!b || !b->scene || b->pixel.empty() || !count ||
         (type != D3DPT_TRIANGLELIST && type != D3DPT_TRIANGLESTRIP)) return;
     std::string_view vertex;
-    if (b->ao && !b->debug && b->aoView != AoView::bypass) {
+    if (b->ao && !b->debug && (b->aoView != AoView::bypass || b->ao->shadows)) {
         IDirect3DVertexShader9* vs = nullptr;
         if (SUCCEEDED(d->lpVtbl->GetVertexShader(d,&vs))) {
             vertex = b->vertices.identify(vs);
