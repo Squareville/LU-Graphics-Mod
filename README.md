@@ -62,10 +62,16 @@ diagnostic view bypasses GTAO.
 On 2026-12-14 the project owner approved the single-replay design with
 “Let's do it”. GTAO replays eligible geometry once into a full-resolution
 INTZ depth buffer and a texture holding surface normals and receive weights.
-The horizon pass uses a 0.65 view-unit radius and four angular slices with
-five samples per side. A depth-aware 5x5 filter smooths the result.
+On 2026-12-15 the owner asked “Can we increase GTAO radius? Maybe double what it is?”
+The horizon pass uses a 1.3 view-unit radius for both occlusion and color bleed,
+with the existing 96-pixel cap, four angular slices and five samples per side. A depth-aware 5x5 filter smooths the result.
 
-The base composite multiplies shaded RGB by `1 - 0.5 * weight * (1 - visibility)`
+On 2026-12-15 the owner reported "I feel like the GTAO is still not strong enough, and the color bleed isn't strong enough either".
+The stronger Wonderland preset uses `Strength=80` and `ColorBleed=75` under `[GTAO]`.
+Strength controls darkening independently from bounce. It accepts 0 to 100
+and defaults to 50. Restart after editing. Use `Enabled=0` to disable both passes.
+
+The base composite multiplies shaded RGB by `1 - (Strength / 100) * weight * (1 - visibility)`
 before bloom. This affects direct light, rim and reflections together.
 Hardware depth testing protects nearer opaque geometry. Multiplicative
 blending preserves individual MSAA samples. The replay is single-sampled,
@@ -92,7 +98,7 @@ unknown materials, alpha tests, blending, clipping planes, dynamic geometry
 and multiple vertex streams. Those objects cannot cast contact shadows.
 
 On 2026-12-15 the project owner requested “Make sure you disable the gtao debug and do a clean commit.”
-The distributed configuration sets both GTAO flags to zero.
+The distributed configuration sets Enabled, Debug and ColorBleed to zero.
 
 ### Surface normals
 
@@ -186,6 +192,32 @@ Replacing the final fixture argument `--bench` with `--dense` adds 1024 indexed
 receiver draws and yielded 4.49 and 5.07 ms respectively. These are synthetic
 frame costs including the original draws.
 
+### Experimental color bleed
+
+On 2026-12-15 the owner approved trying horizon-based color bleed with
+“Commit our stuff so far and then let's do this”.
+
+On 2026-12-15 the owner requested "more halfway between the regular GTAO and the color bleed".
+With GTAO enabled, set `ColorBleed=50` under `[GTAO]` and restart for that midpoint.
+This halves the added bounce while keeping the original occlusion strength and radius.
+The integer is a strength percentage from 0 to 100. Zero disables the effect.
+With nonzero strength, Ctrl+B toggles the bounce while retaining GTAO.
+Ctrl+I toggles a full-strength view of incoming color before surface tint.
+`Debug=3` starts in that view.
+
+Each side of each GTAO slice samples the shaded scene at its winning horizon.
+The blocked arc weights the contribution. The bloom brightness curve suppresses
+bright donors. The existing depth-aware filter smooths RGB alongside visibility.
+A depth-tested pass adds the bounce modulated by the shaded surface color.
+This estimates one bounce from visible pixels. Offscreen surfaces contribute
+nothing, and reflections or blended effects can contaminate the sampled color.
+
+This adds up to eight color reads per pixel, a scene resolve and a composite
+pass. It reuses the geometry replay. The extra 32-bit scene texture costs
+31.6 MiB at 3840×2160 and stays allocated after toggling until target reset.
+Normal rendering falls back to scalar GTAO if the bounce shaders or scene
+resolve are unavailable.
+
 ### Inspect GTAO
 
 On 2026-12-14 the project owner asked, “We need a GTAO debug view so that we can isolate it and see it by itself”.
@@ -197,7 +229,7 @@ and darker gray indicates stronger occlusion. This shows filtered visibility
 before material masking, lighting strength and bloom. UI drawn later stays
 visible. Unsupported scenes can remain in color.
 
-- Ctrl+F8 cycles through the 50% weighted darkening factor (brighter means
+- Ctrl+F8 cycles through the configured weighted darkening factor (brighter means
   more darkening), receiver weight (green), reconstructed Fresnel color, and normal rendering. These
   diagnostics show the replay before the final native depth test.
 - Ctrl+F10 switches between isolated visibility and normal GTAO.
@@ -217,15 +249,15 @@ Debug=0
 ```
 
 - `Off` keeps LU's stock shadows. This is the default.
-- `Characters` casts from skinned draws, rigid item candidates, recognized
-  smashable meshes and moving loose bricks.
+- `Categories` uses the four [caster switches](#caster-categories). The old
+  `Characters` value remains an alias for existing installations.
 - `Everything` also casts from supported opaque scenery.
 - `PCF` uses 16 comparisons with a fixed footprint. `PCSS` searches for blockers
   and widens the filter with separation using a 16 degree light disk. It uses
   up to 48 extra filter taps and caps the radius at 40 shadow texels.
 
 Mode takes precedence over the old Enabled switch. Without Mode, Enabled=1
-selects Characters. An unknown mode disables replacement shadows. A missing or unknown
+selects Categories. An unknown mode disables replacement shadows. A missing or unknown
 filter selects PCSS.
 
 One stabilized 4096 x 4096 map covers 160 world units centered 40 units ahead
@@ -284,13 +316,20 @@ On 2026-12-15 the owner approved investigating the character shading with
   indicate interpolated directions, magenta means no stored normal and black means
   zero receive weight or missing coverage. This view displays the folded normal
   before orienting it toward the camera.
-- **Ctrl+F3** switches between Characters and Everything.
+- **Ctrl+F3** switches between Categories and Everything.
 - **Ctrl+F4** switches between PCF and PCSS.
 - **Ctrl+F5** toggles isolated shadow visibility. White is lit and black is fully shadowed.
 - **Ctrl+F6** returns to color and switches between directional shadows and stock circles.
-- **Ctrl+F7** toggles material classification. Green marks skinned draws, recognized smashables and moving pieces. Yellow marks
-  item candidates, blue marks other receiver candidates and black marks excluded or
-  uncaptured surfaces. The colors describe materials in both casting modes.
+- **Ctrl+F7** toggles caster classification. Green and yellow are selected
+  casters (yellow marks equipment and vehicle candidates). Blue marks other
+  receiver candidates. Black covers excluded and uncaptured surfaces.
+- **Ctrl+P** in that view inspects the pixel under the cursor. Aim inside the
+  object. An extra depth-equal replay encodes draw IDs, resolves MSAA if
+  necessary and reads one pixel. This can pause the frame. An edge shared
+  between draws can give a mixed or incorrect result. The title bar shows
+  the result until leaving the view. `LU-Inspect.txt` alongside the DLL keeps
+  a local history. Selection describes eligibility, not whether the draw is
+  inside the current shadow map. A mesh match alone cannot establish a LOT.
 
 **Ctrl+F12** with shadow debug enabled records a short draw trace beside the DLL.
 Start with the camera still, then smash one object within four seconds. Use a
@@ -323,13 +362,154 @@ On 2026-12-15 the owner requested "shadows off, but with filtering set to PCSS"
 and asked about shadow draw distance, "Can we double it?" The map width, depth,
 forward offset and resolution doubled together to preserve world-space detail.
 
-### Characters mode design
+### Optional LOT provider
+
+On 2026-12-15 the owner requested “Let's do it. See if we can get the LOT directly from the client.”
+The standalone LotProbe mod uses the Lucurate SDK's render component startup
+callback to read the owner's object ID and templateId (LOT), the render
+component ID, and the node translation if one exists. No game pointers are
+retained. The graphics proxy can still run without the provider.
+
+For Wonderland 1.10.64 with Lucurate and TrampolinePatcher already installed,
+build with MSVC Win32 using [Squareville's SDK](https://github.com/Squareville/lucurate-sdk/tree/ade4e51608494f3390e277b32fd2f28a27b56bba).
+The import definitions match the two Lucurate exports used by this diagnostic.
+
+```
+cmake -S tools/lot_probe -B build/lot-probe -A Win32 -DSDK=<absolute-sdk-directory>
+cmake --build build/lot-probe --config Release
+```
+
+For live ownership, with the client closed, place LotProbe.dll in
+`Client/mods/LotProbe/` and append `LotProbe` after the other entries in
+`Client/lucurateloadorder.luc`. Remove that line to disable it on next launch.
+Each launch writes `Client/LU-lots-<pid>-<tick>.csv`. Run
+`python tools/lot_probe/verify.py <lot-csv> [draw-csv ...]` with the CSVs
+beside the client's res directory. The verifier checks LOT and render ID pairs
+against the client database. Optional Ctrl+F12 traces show candidate meshes
+only. A component may start before its node exists or has moved from the
+origin. Startup events do not establish which objects are still visible.
+
+On 2026-12-15 the owner requested “See if we can follow the scene graph all the way down to the GPU buffers.”
+With LotProbe loaded, render startup also writes `LU-graph-<pid>-<tick>.csv`.
+The probe visits NiNode children and fingerprints the first 16 object-space
+XYZ positions of each NiGeometry with CPU vertex data. It uses the SDK's
+NiObject::GetStreamableRTTI entry and stops traversal on a layout fault.
+
+During Ctrl+F12 capture only, the graphics proxy samples static indexed
+draws with a known shader, zero-based ranges and float3 POSITION0 at the
+start of stream zero. It renders the same positions as points into a float
+target and reads them back in batches. This can stall the GPU during capture.
+`LU-buffers-<pid>-<tick>.csv` associates each fingerprint with the vertex and
+index buffer IDs from the corresponding draw CSV. The index buffer ID
+records the binding only. No index contents are compared.
+
+Run `python tools/lot_probe/match.py <draw-csv> ...` with the original
+filenames in one directory. The report matches vertex count and ordered
+position fingerprint against graph records through each draw's time.
+A unique candidate is evidence of matching geometry, not proof of ownership.
+Shared assets, identical prefixes, destroyed objects and buffer reuse can
+confuse the match. These results never change shadow selection.
+
+The first four Wonderland captures on 2026-12-15 matched the launchpad
+meshes to LOTs 14249 and 14303 and equipped geometry to 12809 and 7538.
+The small pad matched despite its root offset. Two LOTs (7621 and 7622)
+shared a fingerprint. The hair mesh matched the first 16 positions in
+`cc_hair_08.nif` but had no corresponding probe entry. Keep the existing
+shader and asset classification available for such cases.
+
+#### Direct GPU buffer references
+
+On 2026-12-15 the owner asked "Let's do it. See if we can get the GPU buffer references directly."
+
+With the probe loaded, Ctrl+F12 also writes `LU-refs-<pid>-<tick>.csv`.
+Keep the draws, buffers and refs CSVs together and run
+`python tools/lot_probe/refs.py <draw-csv>`. For Wonderland 1.10.64
+Win32, the probe walks live base render component trees during capture.
+On rigid geometry, `NiGeometryData::ext0` points to a descriptor holding
+the index buffer and a stream-zero chip pointing to the vertex buffer.
+The layout was informed by [NiGeometryBufferData](https://github.com/WallSoGB/yUI-NVSE/blob/HEAD/CommonLib/Gamebryo/NiGeometryBufferData.hpp)
+and [NiVBChip](https://github.com/WallSoGB/yUI-NVSE/blob/HEAD/CommonLib/Gamebryo/NiVBChip.hpp).
+
+The trace converts both references to capture-local IDs using the D3D9
+bindings from GetStreamSource and GetIndices. The report joins on frame,
+both IDs, vertex count and stride. It checks the position fingerprint
+independently. Raw addresses stay in memory.
+
+Five in-world captures on 2026-12-15 matched 21,790 of 26,298 known-category
+indexed draws across 147 sampled frames. All matches agreed with the
+position check, including all 38 recognized launchpad draws and 646
+recognized smashable draws. For 219 draws, several LOTs shared the pair.
+Each group agreed on its asset category (hammer parts, hoods or chassis).
+The 4,508 misses included skinned draws and hair. Only captures request the position hash and readback for verification.
+
+### Caster categories
+
+On 2026-12-15 the owner said "we can ditch the characters-only mode idea, I like your new config syntax with categories".
+The four switches under `[ShadowCasters]` control these groups.
+
+- `Characters` covers players, NPCs, enemies, pets, summons, equipped items and hair.
+- `Smashables` covers intact smashables and loose bricks.
+- `Vehicles` covers cars, rockets and mounts.
+- `Misc` covers all launchpads, player mailboxes, binoculars and Nexus Force plaques.
+
+Set `Mode=Categories` under `[Shadows]` and restart. All groups default on.
+Use `false` or `0` to disable a group. Example settings follow.
+
+```ini
+[ShadowCasters]
+Characters=true
+Smashables=true
+Vehicles=true
+Misc=true
+
+[MiscLOT]
+; 3964=true
+[IncludeLOT]
+[ExcludeLOT]
+[IncludeAsset]
+[ExcludeAsset]
+```
+
+Run `python tools/build_casters.py <unpacked-client-res-directory>` from the
+mod root to generate the fallback table and local `build/LU-Objects.tsv`.
+Copy the TSV next to the graphics DLL. Its fields are LOT, category, object
+name and render asset. It is loaded once at startup. Live overrides require
+this catalog and the updated LotProbe. Each section takes one key per line
+with `=true`. Use a numeric LOT or a full render path from the TSV.
+Precedence is ExcludeLOT, IncludeLOT, MiscLOT, ExcludeAsset, IncludeAsset,
+then the catalog group. MiscLOT adds a LOT to the switchable Misc group.
+Everything bypasses these rules and retains the opaque material checks.
+
+The provider walks live base render components on each selective shadow or
+classification replay. The renderer joins both buffer identities, vertex
+count and stride within that replay. Shared owners must agree on the group.
+Missing and conflicting ownership or traversal failures use the shader,
+mesh and motion rules below. No runtime mesh readback is needed for this
+join. Traversal cost depends on the loaded scene.
+
+Misc includes component 67, LU Mailbox (3964), the world binoculars and
+the Story Plaque and Nexus Tower plaque (8139 and 13054). The separate
+smashable NS mailbox remains in Smashables. Vehicle modules use component
+28 and possessables use 108. Pet component 26 belongs to Characters.
+
+### Shader and mesh fallback
 
 On 2026-12-15 the owner confirmed "Sounds good. I agree with your proposed characters behavior. Go ahead".
 
 The agreed target is for players, NPCs, enemies, pets, equipped items, smashables
 and loose pieces from smashed enemies and smashables to cast and receive.
-Scenery, terrain and alpha cutouts receive only. Transparent effects do neither.
+On 2026-12-15 the owner reported “Nosecone of the rocket seems to not be casting shadows”
+and asked “The launchpads also don't cast shadows, can we get them casting shadows?”
+
+The fallback recognizes equipped rocket modules (component 28, ModuleComponent
+buildType 3) and rocket launchpads (component 67). These roles take priority
+over scenery aliases of the same asset. For example, the classic nose cone
+also appears as three crate graphics. Those instances can cast too.
+Distinct assets with conflicting roles remain excluded, including a 70-vertex,
+40-triangle pad mesh shared by count with two Ninjago monastery models.
+Ctrl+F7 shows the rocket modules in yellow and the launchpads in green.
+
+Other scenery, terrain and alpha cutouts receive only. Transparent effects do neither.
 Run `python tools/build_casters.py <unpacked-client-res-directory>` from the
 mod root to regenerate src/smashables.inc before a build. The installed DLL
 needs no database lookup. The table groups rigid meshes by topology, vertex
@@ -348,7 +528,7 @@ each mesh size across consecutive replays. When a pose disappears and another
 appears, the new pose casts. Resting pieces keep casting while continuously
 visible. This costs one observation before motion can be detected. Visibility
 changes and unrelated moving bricks can look like debris. No parent object
-ID is available. Shader classification still takes precedence for skinned and item draws.
+ID is available. Live ownership takes precedence over these estimates.
 
 On 2026-12-15, five runs each of the 4K 4x MSAA Characters PCF fixture
 gave a median of 1.381 ms/frame for opaque view 4 and 1.590 ms/frame

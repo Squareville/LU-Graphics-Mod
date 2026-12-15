@@ -29,7 +29,7 @@ HRESULT draw_pixel_pass(IDirect3DDevice9* device, IDirect3DSurface9* destination
                         IDirect3DPixelShader9* pixel, IDirect3DTexture9* input,
                         D3DTEXTUREFILTERTYPE filter, std::span<const float> constants,
                         IDirect3DTexture9* second, bool additive, std::span<IDirect3DTexture9* const> extra_inputs,
-                        bool write_alpha,const RECT* destination_rect, IDirect3DSurface9* multiply_depth) {
+                        bool write_alpha,const RECT* destination_rect, IDirect3DSurface9* multiply_depth, bool isolate) {
     if (constants.size() % 4 != 0 || extra_inputs.size() > 14) return D3DERR_INVALIDCALL;
     const RECT bounds=destination_rect ? *destination_rect : RECT{0,0,static_cast<LONG>(width),static_cast<LONG>(height)};
     if (bounds.left<0 || bounds.top<0 || bounds.right<=bounds.left || bounds.bottom<=bounds.top ||
@@ -65,10 +65,17 @@ HRESULT draw_pixel_pass(IDirect3DDevice9* device, IDirect3DSurface9* destination
         set(api->SetRenderState(device,D3DRS_ZENABLE,TRUE));
         set(api->SetRenderState(device,D3DRS_ZFUNC,D3DCMP_LESSEQUAL));
         set(api->SetRenderState(device,D3DRS_ALPHABLENDENABLE,TRUE));
-        // Subtract the additional rim term while weighting each original sample.
-        set(api->SetRenderState(device,D3DRS_BLENDOP,D3DBLENDOP_REVSUBTRACT));
-        set(api->SetRenderState(device,D3DRS_SRCBLEND,D3DBLEND_ONE));
-        set(api->SetRenderState(device,D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA));
+        if (isolate) {
+            if (FAILED(hr)) return hr;
+            set(api->Clear(device,0,nullptr,D3DCLEAR_TARGET,0,1.f,0));
+            set(api->SetRenderState(device,D3DRS_ALPHABLENDENABLE,FALSE));
+        } else if (additive) {
+            // Modulate bounce by each shaded MSAA sample to retain surface color.
+            set(api->SetRenderState(device,D3DRS_SRCBLEND,D3DBLEND_DESTCOLOR));
+        } else {
+            set(api->SetRenderState(device,D3DRS_BLENDOP,D3DBLENDOP_REVSUBTRACT));
+            set(api->SetRenderState(device,D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA));
+        }
     }
     for (DWORD sampler=0; sampler<sampler_count; ++sampler) {
         set(api->SetSamplerState(device, sampler, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP));

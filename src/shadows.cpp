@@ -1,5 +1,6 @@
 #include "gtao.h"
 #include <DirectXMath.h>
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -91,10 +92,11 @@ HRESULT Gtao::projectShadows(IDirect3DDevice9* d, IDirect3DSurface9* color,
     auto* api=d->lpVtbl;
     XMVECTOR sun=XMVectorZero();
     bool found=false;
+    if (std::none_of(states.begin(),states.end(),[](const AoState& s){return s.selected;})) return S_FALSE;
     // Prefer the same sun in both modes even when scenery is submitted first.
     for (const auto& state : states) {
         const auto& m=*state.material;
-        if (state.cutout || (!state.character && (!shadowSettings.everything || found)) || m.light<0) continue;
+        if (state.cutout || m.light<0 || (found && m.caster==Caster::other)) continue;
         auto light=XMVectorSet(state.vertex[4*m.light],state.vertex[4*m.light+1],state.vertex[4*m.light+2],0);
         float len=XMVectorGetX(XMVector3Length(light));
         if (!(len>0 && std::isfinite(len))) continue;
@@ -143,7 +145,7 @@ HRESULT Gtao::projectShadows(IDirect3DDevice9* d, IDirect3DSurface9* color,
         FAILED(hr=api->Clear(d,0,nullptr,D3DCLEAR_ZBUFFER,0,1,0))) return hr;
     for (size_t i=0;i<states.size();++i) {
         const auto& s=states[i];
-        if (s.cutout || (!shadowSettings.everything && !s.character)) continue;
+        if (!s.selected) continue;
         const auto& g=draws[i];
         auto reg=s.material->clip;
         XMFLOAT4X4 bound;

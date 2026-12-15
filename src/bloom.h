@@ -1,13 +1,17 @@
 #pragma once
 #include "msaa.h"
+#include "casters.h"
 
 namespace lu {
 // Optional, device-local state. All entry points run on the client render thread.
-enum class AoView { normal, isolated, bypass, applied, coverage, fresnel, shadow, normals, casters };
+enum class AoView { normal, isolated, bypass, applied, coverage, fresnel, shadow, normals, casters, bounce };
 inline bool diagnostic(AoView mode) {
-    return mode == AoView::isolated || mode == AoView::applied || mode == AoView::coverage || mode == AoView::fresnel || mode == AoView::shadow || mode == AoView::normals || mode == AoView::casters;
+    return mode == AoView::bounce || mode == AoView::isolated || mode == AoView::applied || mode == AoView::coverage || mode == AoView::fresnel || mode == AoView::shadow || mode == AoView::normals || mode == AoView::casters;
 }
+struct Catalog;
 struct ShadowSettings {
+    Categories groups;
+    const Catalog* catalog=nullptr;
     bool enabled = false;
     bool everything = false;
     bool pcss = false;
@@ -16,7 +20,7 @@ struct ShadowSettings {
 struct Bloom;
 Bloom* create_bloom(bool bloom, bool gtao) noexcept;
 void destroy_bloom(Bloom*);
-void begin_bloom(Bloom*, IDirect3DDevice9*, const Msaa&, DWORD, const D3DRECT*, DWORD, float, DWORD, bool, AoView, ShadowSettings);
+void begin_bloom(Bloom*, IDirect3DDevice9*, const Msaa&, DWORD, const D3DRECT*, DWORD, float, DWORD, bool, AoView, ShadowSettings, float bleed, float aoStrength);
 void before_clear(Bloom*, IDirect3DDevice9*, DWORD);
 void change_target(Bloom*, IDirect3DDevice9*, DWORD, IDirect3DSurface9*);
 void change_depth(Bloom*, IDirect3DDevice9*, IDirect3DSurface9*);
@@ -29,5 +33,5 @@ void finish_bloom(Bloom*, IDirect3DDevice9*);
 void cancel_bloom(Bloom*);
 void start_trace(Bloom*,const wchar_t*);
 void trace_draw(Bloom*,IDirect3DDevice9*,const char*,D3DPRIMITIVETYPE,INT,UINT,UINT,UINT,UINT,UINT);
-void present_bloom(Bloom*);
+void present_bloom(Bloom*,IDirect3DDevice9*);
 } // namespace lu

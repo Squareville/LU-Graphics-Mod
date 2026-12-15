@@ -1,11 +1,12 @@
 #include "bloom.h"
+#include "ownership.h"
 #include <atomic>
 #include <string>
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 
 namespace {
-D3DMULTISAMPLE_TYPE ReadSettings(bool& bloom, bool& debug, bool& gtao, int& aoDebug, int& shadowDebug, lu::ShadowSettings& shadows) {
+D3DMULTISAMPLE_TYPE ReadSettings(bool& bloom, bool& debug, bool& gtao, int& aoDebug, int& shadowDebug, lu::ShadowSettings& shadows, float& bleed, float& aoStrength) {
     wchar_t path[MAX_PATH]{}, value[16]{};
     const auto size = GetModuleFileNameW(reinterpret_cast<HMODULE>(&__ImageBase), path, MAX_PATH);
     if (!size || size >= MAX_PATH) return D3DMULTISAMPLE_NONE;
@@ -19,7 +20,11 @@ D3DMULTISAMPLE_TYPE ReadSettings(bool& bloom, bool& debug, bool& gtao, int& aoDe
     GetPrivateProfileStringW(L"GTAO", L"Enabled", L"0", value, 16, path);
     gtao = !wcscmp(value, L"1");
     GetPrivateProfileStringW(L"GTAO", L"Debug", L"0", value, 16, path);
-    aoDebug = !gtao ? 0 : !wcscmp(value, L"1") ? 1 : !wcscmp(value, L"2") ? 2 : 0;
+    const auto occlusion=GetPrivateProfileIntW(L"GTAO",L"Strength",50,path);
+    aoStrength=occlusion<=100 ? occlusion*.01f : .5f;
+    const auto strength=GetPrivateProfileIntW(L"GTAO",L"ColorBleed",0,path);
+    bleed=gtao && strength<=100 ? strength*.01f : 0.f;
+    aoDebug = !gtao ? 0 : bleed>0 && !wcscmp(value,L"3") ? 3 : !wcscmp(value, L"1") ? 1 : !wcscmp(value, L"2") ? 2 : 0;
     GetPrivateProfileStringW(L"Shadows", L"Debug", L"0", value, 16, path);
     shadowDebug = !wcscmp(value,L"4") ? 4 : !wcscmp(value,L"3") ? 3 : !wcscmp(value,L"1") ? 1 : !wcscmp(value,L"2") ? 2 : 0;
     GetPrivateProfileStringW(L"Shadows", L"Enabled", L"0", value, 16, path);
@@ -27,7 +32,17 @@ D3DMULTISAMPLE_TYPE ReadSettings(bool& bloom, bool& debug, bool& gtao, int& aoDe
     bool legacy = !wcscmp(value,L"1");
     GetPrivateProfileStringW(L"Shadows", L"Mode", legacy ? L"Characters" : L"Off", value, 16, path);
     shadows.everything = !_wcsicmp(value,L"Everything");
-    shadows.enabled = shadows.everything || !_wcsicmp(value,L"Characters");
+    shadows.enabled = shadows.everything || !_wcsicmp(value,L"Categories") || !_wcsicmp(value,L"Characters");
+    auto enabled=[&](const wchar_t* name) {
+        GetPrivateProfileStringW(L"ShadowCasters",name,L"true",value,16,path);
+        return _wcsicmp(value,L"false") && wcscmp(value,L"0");
+    };
+    shadows.groups={enabled(L"Characters"),enabled(L"Smashables"),enabled(L"Vehicles"),enabled(L"Misc")};
+    if (shadows.enabled || shadowDebug) {
+        static lu::Catalog catalog;
+        try { catalog.load(path); shadows.catalog=&catalog; }
+        catch (const std::bad_alloc&) { shadows.catalog=nullptr; }
+    }
     GetPrivateProfileStringW(L"Shadows", L"Filter", L"PCSS", value, 16, path);
     shadows.pcss = _wcsicmp(value,L"PCF") != 0;
     GetPrivateProfileStringW(L"MSAA", L"Samples", L"4", value, 16, path);
@@ -54,6 +69,7 @@ struct FactoryProxy {
     bool bloom, debug, gtao;
     int aoDebug, shadowDebug;
     lu::ShadowSettings shadows;
+    float bleed, aoStrength;
     std::atomic<ULONG> references{1};
 };
 
@@ -69,6 +85,8 @@ struct DeviceProxy {
     bool f1 = false, f2 = false;
     bool f3 = false, f4 = false, f5 = false;
     bool f6 = false, f7 = false, f12 = false;
+    wchar_t priorTitle[256]{};
+    HWND inspectedWindow=nullptr;
     bool checkCapture = factory->shadowDebug!=0;
     void capture(bool startup=false) {
         wchar_t path[MAX_PATH]{};
@@ -82,7 +100,8 @@ struct DeviceProxy {
         *name=0;
         lu::start_trace(bloom,path);
     }
-    lu::AoView aoView = factory->shadowDebug==4 ? lu::AoView::normals : factory->shadowDebug==3 ? lu::AoView::shadow : factory->shadowDebug==1 ? lu::AoView::casters :
+    bool bleedEnabled=true, keyBleed=false, keyIndirect=false;
+    lu::AoView aoView = factory->aoDebug==3 ? lu::AoView::bounce : factory->shadowDebug==4 ? lu::AoView::normals : factory->shadowDebug==3 ? lu::AoView::shadow : factory->shadowDebug==1 ? lu::AoView::casters :
         factory->shadowDebug==2 ? lu::AoView::normal : factory->aoDebug == 2 ? lu::AoView::fresnel : factory->aoDebug ? lu::AoView::isolated : lu::AoView::normal;
     bool f8 = false, f9 = false, f10 = false, f11 = false;
     lu::Bloom* bloom = nullptr;
@@ -166,7 +185,7 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* iface, const RECT* src, cons
                                   HWND window, const RGNDATA* dirty) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
-    if (proxy->factory->debug || proxy->factory->aoDebug || proxy->factory->shadowDebug) {
+    if (proxy->factory->bleed>0 || proxy->factory->debug || proxy->factory->aoDebug || proxy->factory->shadowDebug) {
         DWORD pid = 0;
         GetWindowThreadProcessId(GetForegroundWindow(), &pid);
         auto pressed = [&](int key, bool& previous) {
@@ -176,6 +195,17 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* iface, const RECT* src, cons
             return trigger;
         };
         using lu::AoView;
+        if (proxy->factory->bleed>0) {
+            if (pressed('B',proxy->keyBleed)) {
+                proxy->showEmission=false;
+                proxy->aoView=AoView::normal;
+                proxy->bleedEnabled=!proxy->bleedEnabled;
+            }
+            if (pressed('I',proxy->keyIndirect)) {
+                proxy->showEmission=false;
+                proxy->aoView=proxy->aoView==AoView::bounce ? AoView::normal : AoView::bounce;
+            }
+        }
         if (proxy->factory->shadowDebug && pressed(VK_F12,proxy->f12)) proxy->capture();
         if (proxy->factory->shadowDebug && pressed(VK_F1,proxy->f1))
             proxy->shadows.receiverPlane=!proxy->shadows.receiverPlane;
@@ -223,7 +253,16 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* iface, const RECT* src, cons
             proxy->aoView = proxy->aoView == AoView::bypass ? AoView::normal : AoView::bypass;
         }
     }
-    lu::present_bloom(proxy->bloom);
+    if (proxy->aoView==lu::AoView::casters && !proxy->inspectedWindow) {
+        D3DDEVICE_CREATION_PARAMETERS cp{};
+        if (SUCCEEDED(native->lpVtbl->GetCreationParameters(native,&cp)) &&
+            GetWindowTextW(cp.hFocusWindow,proxy->priorTitle,256))
+            proxy->inspectedWindow=cp.hFocusWindow;
+    } else if (proxy->aoView!=lu::AoView::casters && proxy->inspectedWindow) {
+        SetWindowTextW(proxy->inspectedWindow,proxy->priorTitle);
+        proxy->inspectedWindow=nullptr;
+    }
+    lu::present_bloom(proxy->bloom,native);
     proxy->msaa.finish(native);
     return native->lpVtbl->Present(native, src, dst, window, dirty);
 }
@@ -256,7 +295,8 @@ HRESULT STDMETHODCALLTYPE Clear(IDirect3DDevice9* iface, DWORD count, const D3DR
                 proxy->capture(true);
             }
             lu::begin_bloom(proxy->bloom, native, proxy->msaa, count, rects, flags, z, stencil, proxy->showEmission,
-                !proxy->factory->gtao && proxy->aoView==lu::AoView::normal ? lu::AoView::bypass : proxy->aoView, proxy->shadows);
+                !proxy->factory->gtao && proxy->aoView==lu::AoView::normal ? lu::AoView::bypass : proxy->aoView, proxy->shadows,
+                proxy->bleedEnabled || proxy->aoView==lu::AoView::bounce ? proxy->factory->bleed : 0.f, proxy->factory->aoStrength);
         }
     }
     return status;
@@ -479,9 +519,10 @@ extern "C" IDirect3D9* WINAPI LuDirect3DCreate9(UINT sdk_version) {
     auto* native = create(sdk_version);
     static bool bloom = false, debug = false, gtao = false;
     static lu::ShadowSettings shadows;
+    static float bleed=0, aoStrength=.5f;
     static int aoDebug = 0, shadowDebug = 0;
-    static const auto samples = ReadSettings(bloom, debug, gtao, aoDebug, shadowDebug, shadows);
+    static const auto samples = ReadSettings(bloom, debug, gtao, aoDebug, shadowDebug, shadows, bleed, aoStrength);
     if (!native || (!bloom && !gtao && !shadows.enabled && !shadowDebug && samples == D3DMULTISAMPLE_NONE)) return native;
-    auto* proxy = new (std::nothrow) FactoryProxy{{&factory_table}, native, samples, bloom, debug, gtao, aoDebug, shadowDebug, shadows};
+    auto* proxy = new (std::nothrow) FactoryProxy{{&factory_table}, native, samples, bloom, debug, gtao, aoDebug, shadowDebug, shadows, bleed, aoStrength};
     return proxy ? &proxy->iface : native;
 }

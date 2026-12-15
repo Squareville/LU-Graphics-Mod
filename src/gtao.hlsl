@@ -64,10 +64,21 @@ float Arc(float h, float sinN, float cosN) {
     return 0.25 * (cosN + 2.0 * h * sinN - cos(2.0 * h) * cosN - sin(2.0 * h) * sinN);
 }
 
-float4 IntegrateHorizons(float2 uv : TEXCOORD0) : COLOR0 {
+sampler2D Scene : register(s3);
+#include "unlit.hlsli"
+
+// The resolved scene includes specular and emissive color. Limit brilliant donors.
+float3 Donor(float2 uv) {
+    float3 rgb = tex2Dlod(Scene,float4(uv,0,0)).rgb;
+    return rgb * (1 - UnlitGate(rgb));
+}
+
+// R retains visibility. GBA store occlusion-weighted incident RGB.
+float4 Integrate(float2 uv, bool bounce) {
+    const float4 clearValue = float4(1,0,0,0);
     float z = tex2D(Primary, uv).r;
     float3 packed = tex2D(Auxiliary, uv).rgb;
-    if (z <= 0.0 || !any(packed > 0.0)) return 1;
+    if (z <= 0.0 || !any(packed > 0.0)) return clearValue;
     float3 geometric = normalize(packed * 2.0 - 1.0);
     float3 normal = geometric;
     float3 receiver = tex2D(Receiver,uv).rgb;
@@ -81,13 +92,14 @@ float4 IntegrateHorizons(float2 uv : TEXCOORD0) : COLOR0 {
     float3 toEye = -normalize(p);
     float2 radiusUV = 0.5 * Screen.z / (z * Projection.zw);
     float pixelRadius = min(radiusUV.x / Screen.x, radiusUV.y / Screen.y);
-    if (pixelRadius < 2.0) return 1;
+    if (pixelRadius < 2.0) return clearValue;
     radiusUV *= min(1.0, 96.0 / pixelRadius);
     // Interleaved gradient noise breaks up the old repeating diagonal ramp.
     float2 pixel = floor(uv / Screen.xy);
     float jitter = frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
     float radial = frac(dot(pixel, float2(0.754877666, 0.569840296)));
 
+    float3 incoming = 0;
     float obscured = 0.0;
     float unobstructed = 0.0;
 
@@ -103,6 +115,7 @@ float4 IntegrateHorizons(float2 uv : TEXCOORD0) : COLOR0 {
         sinN *= invProjected;
         cosN *= invProjected;
         float n = atan2(sinN, max(cosN, 1e-5));
+        float2 nearPlus = uv, nearMinus = uv;
         float plus = -sinN;
         float minus = sinN;
 
@@ -111,8 +124,12 @@ float4 IntegrateHorizons(float2 uv : TEXCOORD0) : COLOR0 {
             float2 offset = float2(dir.x, -dir.y) * (t * t) * radiusUV;
             offset = round(offset / Screen.xy) * Screen.xy;
             if (any(abs(offset) > 0.0)) {
-                plus = max(plus, Horizon(uv + offset, p, toEye, geometric, -sinN));
-                minus = max(minus, Horizon(uv - offset, p, toEye, geometric, sinN));
+                float hp = Horizon(uv + offset, p, toEye, geometric, -sinN);
+                float hm = Horizon(uv - offset, p, toEye, geometric, sinN);
+                if (bounce && hp > plus) nearPlus = uv + offset;
+                if (bounce && hm > minus) nearMinus = uv - offset;
+                plus = max(plus,hp);
+                minus = max(minus,hm);
             }
         }
         float openArc = cosN + n * sinN;
@@ -123,15 +140,30 @@ float4 IntegrateHorizons(float2 uv : TEXCOORD0) : COLOR0 {
         float h0 = -acos(clamp(minus, -1.0, 1.0));
         h1 = clamp(h1, n - 1.57079633, n + 1.57079633);
         h0 = clamp(h0, n - 1.57079633, n + 1.57079633);
-        obscured += projected * max(0, openArc - Arc(h0, sinN, cosN) - Arc(h1, sinN, cosN));
+        float left = Arc(h0, sinN, cosN), right = Arc(h1, sinN, cosN);
+        float blocked = projected * max(0, openArc - left - right);
+        obscured += blocked;
+        if (bounce) {
+            // Split the blocked arc between the two winning horizon samples.
+            float a = minus > sinN ? max(0, Arc(n-1.57079633,sinN,cosN)-left) : 0;
+            float b = plus > -sinN ? max(0, Arc(n+1.57079633,sinN,cosN)-right) : 0;
+            incoming += blocked * (a*Donor(nearMinus)+b*Donor(nearPlus)) / max(a+b,1e-5);
+        }
     }
-    return saturate(1 - obscured / max(unobstructed, 1e-5));
+    float scale = rcp(max(unobstructed,1e-5));
+    return saturate(float4(1 - obscured*scale, incoming*scale));
+}
+float4 IntegrateHorizons(float2 uv : TEXCOORD0) : COLOR0 {
+    return Integrate(uv,false).rrrr;
+}
+float4 IntegrateBounce(float2 uv : TEXCOORD0) : COLOR0 {
+    return Integrate(uv,true);
 }
 
-float4 DenoiseVisibility(float2 uv : TEXCOORD0) : COLOR0 {
+float4 FilterVisibility(float2 uv) {
     float z = tex2D(Primary, uv).r;
-    if (z <= 0.0) return 1.0;
-    float total = 0.0;
+    if (z <= 0.0) return float4(1,0,0,0);
+    float4 total = 0.0;
     float weightSum = 0.0;
     [loop] for (int y = -2; y <= 2; ++y) {
         [unroll] for (int x = -2; x <= 2; ++x) {
@@ -139,9 +171,16 @@ float4 DenoiseVisibility(float2 uv : TEXCOORD0) : COLOR0 {
             float neighbor = tex2Dlod(Primary, float4(tap,0,0)).r;
             float depthWeight = saturate(1.0 - Difference(neighbor, z) / max(0.05, 0.006 * z));
             float weight = depthWeight * exp2(-0.32 * (x * x + y * y));
-            total += weight * tex2Dlod(Auxiliary, float4(tap,0,0)).r;
+            total += weight * tex2Dlod(Auxiliary, float4(tap,0,0));
             weightSum += weight;
         }
     }
     return saturate(total / max(weightSum, 1e-5));
+}
+
+float4 DenoiseVisibility(float2 uv : TEXCOORD0) : COLOR0 {
+    return FilterVisibility(uv).rrrr;
+}
+float4 DenoiseBounce(float2 uv : TEXCOORD0) : COLOR0 {
+    return FilterVisibility(uv);
 }

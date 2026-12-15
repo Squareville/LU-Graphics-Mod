@@ -77,7 +77,8 @@ sampler2D Depth : register(s2);
 sampler2D RimLight : register(s3);
 // The composite uses c1.x for MRT availability after the geometry pass.
 float4 CompositeFlags : register(c1);
-float4 SurfaceAmbient(float2 uv : TEXCOORD0, out float z : DEPTH) : COLOR0 {
+float SurfaceDepth(float2 uv) {
+    float z;
     z = tex2D(Depth,uv).r;
     // Use the nearer side of the pixel footprint for the MSAA depth test.
     // The smaller one-sided slope avoids borrowing depth across silhouettes.
@@ -85,6 +86,16 @@ float4 SurfaceAmbient(float2 uv : TEXCOORD0, out float z : DEPTH) : COLOR0 {
     float sx = min(abs(tex2D(Depth,uv+dx).r-z),abs(tex2D(Depth,uv-dx).r-z));
     float sy = min(abs(tex2D(Depth,uv+dy).r-z),abs(tex2D(Depth,uv-dy).r-z));
     z = saturate(z - 0.5*(sx+sy));
+    return z;
+}
+float4 SurfaceBounce(float2 uv : TEXCOORD0, out float z : DEPTH) : COLOR0 {
+    z = SurfaceDepth(uv);
+    float4 filtered = tex2D(Visibility,uv);
+    float3 incoming = min(filtered.gba,1-filtered.r);
+    return float4(incoming*tex2D(Coverage,uv).r*CompositeFlags.y,0);
+}
+float4 SurfaceAmbient(float2 uv : TEXCOORD0, out float z : DEPTH) : COLOR0 {
+    z = SurfaceDepth(uv);
     float weight = tex2D(Coverage,uv).r;
     float removed = Control.x * weight * (1-tex2D(Visibility,uv).r);
     float3 rim = CompositeFlags.x > 0 ? tex2D(RimLight,uv).rgb : 0;

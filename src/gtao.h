@@ -1,6 +1,6 @@
 #pragma once
 #include "passes.h"
-#include "casters.h"
+#include "ownership.h"
 #include "bloom.h"
 #include <vector>
 #include <string_view>
@@ -43,7 +43,10 @@ struct AoState {
     float pigment[4]{}, fog[4]{0,1,0,0};
     Com<IDirect3DBaseTexture9> color;
     DWORD sampler[D3DSAMP_SRGBTEXTURE]{};
-    bool cutout=false, character=false, equipment=false;
+    bool cutout=false, selected=false, equipment=false;
+    Group group=Group::other;
+    Owners owners;
+    const char* rule="material";
     bool usesColor() const { return cutout || material->emission==Emission::unlitTexture; }
     bool captureColor(IDirect3DDevice9*,DWORD);
     void captureRim(IDirect3DDevice9*);
@@ -54,8 +57,10 @@ struct AoState {
 };
 
 struct Gtao {
-    struct Targets { TextureTarget depth, coverage, linear, normals, raw, rim, shadowMask; } t;
+    struct Targets { TextureTarget depth, coverage, linear, normals, raw, rim, shadowMask, scene; } t;
     ShadowSettings shadowSettings;
+    bool pickDown=false;
+    std::vector<std::pair<BufferKey,size_t>> bindings;
     BrickMotion bricks;
     bool classifyDraws=false;
     bool stencilAvailable = false;
@@ -65,6 +70,8 @@ struct Gtao {
     HRESULT blendReceivers(IDirect3DDevice9*, IDirect3DSurface9*, IDirect3DSurface9*, const float*);
     bool needRim = false, shadows = false, shadowReady = false;
     HRESULT projectShadows(IDirect3DDevice9*, IDirect3DSurface9*, IDirect3DSurface9*, bool, bool);
+    float bleed=0, aoStrength=.5f;
+    Com<IDirect3DPixelShader9> bounce, filterBounce, surfaceBounce;
     Com<IDirect3DPixelShader9> casterDebug;
     Com<IDirect3DPixelShader9> linearize, normals, horizons, denoise, compose, covered, coveredCutout, coveredNormal, coveredVertex, coveredUnlit, coveredUnlitTexture;
     std::array<Com<IDirect3DPixelShader9>,size_t(Rim::count)> rimShaders;

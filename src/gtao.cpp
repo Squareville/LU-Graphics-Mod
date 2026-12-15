@@ -1,4 +1,7 @@
 #include "gtao.h"
+#include "IntegrateBounce.h"
+#include "DenoiseBounce.h"
+#include "SurfaceBounce.h"
 #include <DirectXMath.h>
 #include <algorithm>
 #include <bit>
@@ -241,18 +244,24 @@ void Gtao::record(IDirect3DDevice9* d, std::string_view ps, std::string_view vs,
     state.cutout=alpha!=0;
     if (!state.capture(d,*m,needRim)) { states.pop_back(); return; }
     if (state.cutout) state.control[0]=1;
-    state.character=m->caster!=Caster::other;
     state.equipment=m->caster==Caster::item;
-    if (!state.character && !state.cutout && (shadows || classifyDraws) && m->world_normal &&
+    if (m->caster!=Caster::other) state.group=Group::characters;
+    if (!state.cutout && (shadows || classifyDraws) && m->world_normal &&
         (draw.type==D3DPT_TRIANGLELIST || draw.type==D3DPT_TRIANGLESTRIP) && !looseMaterial(*m)) {
-        const auto role=rigidRole(draw.type==D3DPT_TRIANGLESTRIP,draw.vertex_count,draw.primitives);
-        state.equipment=role==Rigid::gear;
-        state.character=state.equipment || (role==Rigid::smash && m->rim!=Rim::brick);
-        // Lighting can change with distance while the color texture stays bound.
+        auto role=rigidRole(draw.type==D3DPT_TRIANGLESTRIP,draw.vertex_count,draw.primitives);
+        if (m->caster!=Caster::other && role!=Rigid::vehicle && role!=Rigid::misc) role=Rigid::other;
+        if (role==Rigid::vehicle) state.group=Group::vehicles;
+        if (role==Rigid::misc) state.group=Group::misc;
+        if (role==Rigid::gear || role==Rigid::body) state.group=Group::characters;
+        if (role==Rigid::smash && m->rim!=Rim::brick) state.group=Group::smashables;
         if (role==Rigid::texturedSmash && m->sampler) {
             IDirect3DBaseTexture9* bound=nullptr;
-            state.character=SUCCEEDED(api->GetTexture(d,m->sampler,&bound)) && bound;
+            if (SUCCEEDED(api->GetTexture(d,m->sampler,&bound)) && bound) state.group=Group::smashables;
             Com<IDirect3DBaseTexture9> release(bound);
+        }
+        if (role!=Rigid::other && state.group!=Group::other) {
+            state.equipment=role==Rigid::gear || role==Rigid::vehicle;
+            state.rule="mesh";
         }
     }
     draws.push_back(std::move(draw));
@@ -291,7 +300,8 @@ HRESULT Gtao::prepare(IDirect3DDevice9* d, const D3DSURFACE_DESC& desc, bool onl
     next.depth.surface.reset(surface);
     for (auto* target : {&next.coverage,&next.linear,&next.normals,&next.raw,&next.rim}) {
         if (onlyShadow && target!=&next.coverage) continue;
-        const auto format = target == &next.linear ? D3DFMT_R32F : D3DFMT_X8R8G8B8;
+        const auto format = target == &next.linear ? D3DFMT_R32F :
+            (target==&next.raw || target==&next.normals) ? D3DFMT_A8R8G8B8 : D3DFMT_X8R8G8B8;
         if (FAILED(hr = create_texture_target(d,w,h,*target,format))) return hr;
     }
     t = std::move(next);
@@ -330,15 +340,21 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
         HRESULT status;
         bricks.begin();
         if (shadows || classify) {
+            if (classify || !shadowSettings.everything) resolveOwners(*this);
             for (size_t i=0;i<states.size();++i) {
                 auto& s=states[i];
                 const auto& m=*s.material;
                 // This rigid brick pair outputs world space using c4..c6.
-                if (!s.character && draws[i].type==D3DPT_TRIANGLELIST && looseMaterial(m))
+                if (s.group==Group::other && (!s.owners.first || s.owners.conflict) && draws[i].type==D3DPT_TRIANGLELIST && looseMaterial(m))
                     bricks.add(i,draws[i].vertex_count,draws[i].primitives,s.vertex+16);
             }
         }
-        bricks.finish([&](size_t i){states[i].character=true;});
+        bricks.finish([&](size_t i){
+            states[i].group=Group::smashables;
+            states[i].rule="moving brick";
+        });
+        for (auto& s:states)
+            s.selected=!s.cutout && (shadowSettings.everything || shadowSettings.groups.allows(s.group));
         if (classify) {
             // Test against the game's own depth including excluded foreground objects.
             // Preserve multisample coverage and leave all scene depth samples intact.
@@ -349,17 +365,40 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
             TextureTarget target;
             color->lpVtbl->AddRef(color);
             target.surface.reset(color);
-            return draw_depth_equal_replay(d,target,draws,[&](size_t i) {
-                auto& state=states[i];
-                const auto& m=*state.material;
-                state.shader=state.cutout ? coveredCutout.get() : casterDebug.get();
-                state.rim=Rim::none;
-                state.values[std::size(AoState::keys)-1]=D3DCMP_EQUAL;
-                state.control[0]=state.equipment ? 1.f : 0.f;
-                state.control[1]=state.character ? 1.f : 0.f;
-                state.control[2]=!state.character && (m.receiver || state.cutout) ? 1.f : 0.f;
-                return state.apply(d,i ? &states[i-1] : nullptr);
-            });
+            auto replay=[&](bool picking) {
+                return draw_depth_equal_replay(d,target,draws,[&](size_t i) {
+                    auto& state=states[i];
+                    const auto& m=*state.material;
+                    state.shader=state.cutout ? coveredCutout.get() : casterDebug.get();
+                    state.rim=Rim::none;
+                    state.values[std::size(AoState::keys)-1]=D3DCMP_EQUAL;
+                    if (picking) {
+                        unsigned id=unsigned(i)+1;
+                        state.control[0]=float(pickCheck(id))/255.f;
+                        state.control[1]=float(id>>8)/255.f;
+                        state.control[2]=float(id&255)/255.f;
+                    } else {
+                        state.control[0]=state.selected && state.equipment ? 1.f : 0.f;
+                        state.control[1]=state.selected ? 1.f : 0.f;
+                        state.control[2]=!state.selected && (m.receiver || state.cutout) ? 1.f : 0.f;
+                    }
+                    return state.apply(d,i ? &states[i-1] : nullptr);
+                });
+            };
+            const bool down=(GetAsyncKeyState('P')&0x8000)!=0;
+            const bool pick=down && !pickDown && (GetAsyncKeyState(VK_CONTROL)&0x8000);
+            pickDown=down;
+            D3DDEVICE_CREATION_PARAMETERS cp{};
+            RECT area{};
+            POINT pt{};
+            if (pick && SUCCEEDED(api->GetCreationParameters(d,&cp)) && cp.hFocusWindow==GetForegroundWindow() &&
+                GetCursorPos(&pt) && ScreenToClient(cp.hFocusWindow,&pt) &&
+                GetClientRect(cp.hFocusWindow,&area) && PtInRect(&area,pt)) {
+                pt.x=LONG(uint64_t(pt.x)*w/area.right);
+                pt.y=LONG(uint64_t(pt.y)*h/area.bottom);
+                if (SUCCEEDED(replay(true))) inspectPixel(*this,d,color,pt);
+            }
+            return replay(false);
         }
         const float axes[]{view._11,view._21,view._31,0, view._12,view._22,view._32,0, view._13,view._23,view._33,view._43};
         if (FAILED(status=api->SetDepthStencilSurface(d,nullptr)) ||
@@ -397,29 +436,48 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
             if (onlyShadow) return result;
         }
         const float params[]{projection._33,projection._43,1/projection._11,1/projection._22,
-                             1.f/w,1.f/h,.65f,isolated ? 1.f : 0.f};
+                             1.f/w,1.f/h,1.3f,isolated ? 1.f : 0.f};
         auto pass = [&](TextureTarget& dest, auto& shader, TextureTarget& input, IDirect3DTexture9* aux = nullptr) {
             return draw_pixel_pass(d,dest.surface.get(),w,h,shader.get(),input.texture.get(),D3DTEXF_POINT,params,aux);
         };
-        IDirect3DTexture9* const normalInput[]{t.coverage.texture.get()};
+        // Resolve the shaded, pre-AO scene once. Fall back to scalar visibility
+        // if this device cannot allocate or sample the optional bounce path.
+        const bool preview=mode==AoView::bounce;
+        const auto ensure=[&](const BYTE* code,auto& shader) {
+            return shader || SUCCEEDED(create_pixel_shader(d,reinterpret_cast<const DWORD*>(code),shader));
+        };
+        const bool useBounce=bleed>0 && (mode==AoView::normal || preview) &&
+            ensure(IntegrateBounce,bounce) && ensure(DenoiseBounce,filterBounce) &&
+            ensure(SurfaceBounce,surfaceBounce) &&
+            (t.scene.surface || SUCCEEDED(create_texture_target(d,w,h,t.scene,desc.Format))) &&
+            SUCCEEDED(api->StretchRect(d,color,nullptr,t.scene.surface.get(),nullptr,D3DTEXF_NONE));
+        if (preview && !useBounce) return D3DERR_NOTAVAILABLE;
+        IDirect3DTexture9* const inputs[]{t.coverage.texture.get(),t.scene.texture.get()};
         if (FAILED(status = pass(t.linear,linearize,t.depth)) ||
             FAILED(status = pass(t.normals,normals,t.linear)) ||
-            FAILED(status = draw_pixel_pass(d,t.raw.surface.get(),w,h,horizons.get(),t.linear.texture.get(),
-                                            D3DTEXF_POINT,params,t.normals.texture.get(),false,normalInput))) return status;
+            FAILED(status = draw_pixel_pass(d,t.raw.surface.get(),w,h,useBounce ? bounce.get() : horizons.get(),t.linear.texture.get(),
+                                            D3DTEXF_POINT,params,t.normals.texture.get(),false,
+                                            std::span(inputs).first(useBounce ? 2 : 1),useBounce))) return status;
         // Show the filtered visibility before strength, lighting, and bloom.
         if (isolated) return draw_pixel_pass(d,color,w,h,denoise.get(),t.linear.texture.get(),
                                              D3DTEXF_POINT,params,t.raw.texture.get());
         // The horizon pass has consumed the geometric normals. Reuse that
         // target for filtered visibility, leaving the second replay output intact.
-        if (FAILED(status = draw_pixel_pass(d,t.normals.surface.get(),w,h,denoise.get(),
-            t.linear.texture.get(),D3DTEXF_POINT,params,t.raw.texture.get()))) return status;
+        if (FAILED(status = draw_pixel_pass(d,t.normals.surface.get(),w,h,useBounce ? filterBounce.get() : denoise.get(),
+            t.linear.texture.get(),D3DTEXF_POINT,params,t.raw.texture.get(),false,{},useBounce))) return status;
 
-        const float settings[]{.5f,mode==AoView::applied ? 1.f : mode==AoView::coverage ? 2.f :
-            mode==AoView::fresnel ? 3.f : 0.f,1.f/w,1.f/h, mrt ? 1.f : 0.f,0,0,0};
+        const float settings[]{aoStrength,mode==AoView::applied ? 1.f : mode==AoView::coverage ? 2.f :
+            mode==AoView::fresnel ? 3.f : 0.f,1.f/w,1.f/h, mrt ? 1.f : 0.f,preview ? 1.f : bleed,0,0};
         IDirect3DTexture9* const extra[]{t.depth.texture.get(),t.rim.texture.get()};
-        return draw_pixel_pass(d,color,w,h,compose.get(),t.normals.texture.get(),
-            D3DTEXF_POINT,settings,t.coverage.texture.get(),false,extra,false,nullptr,
-            diagnostic(mode) ? nullptr : depth);
+        if (!preview) {
+            status=draw_pixel_pass(d,color,w,h,compose.get(),t.normals.texture.get(),
+                D3DTEXF_POINT,settings,t.coverage.texture.get(),false,extra,false,nullptr,
+                diagnostic(mode) ? nullptr : depth);
+            if (FAILED(status) || !useBounce) return status;
+        }
+        return draw_pixel_pass(d,color,w,h,surfaceBounce.get(),t.normals.texture.get(),
+            D3DTEXF_POINT,settings,t.coverage.texture.get(),!preview,extra,false,nullptr,
+            depth,preview);
     };
     try { hr = run(); } catch (const std::bad_alloc&) { hr = E_OUTOFMEMORY; }
     api->SetRenderTarget(d,1,nullptr);

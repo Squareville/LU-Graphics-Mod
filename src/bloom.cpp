@@ -472,10 +472,10 @@ void trace_draw(Bloom* b,IDirect3DDevice9* d,const char* kind,D3DPRIMITIVETYPE t
     b->trace.record(d,bool(b->scene),kind,type,base,min,vertices,first,count,stride,pixel,vertex);
 } catch (const std::bad_alloc&) { b->trace.stop(); }
 
-void present_bloom(Bloom* b) {
+void present_bloom(Bloom* b,IDirect3DDevice9* device) {
     if (!b) return;
     cancel_bloom(b);
-    b->trace.present();
+    b->trace.present(device);
     // Same idle policy as the preview. Retain buffers across brief scene gaps.
     if (b->used) b->work.idle_frames = 0;
     else if (b->work.targets.scene.surface && ++b->work.idle_frames >= 120) b->work.targets = {};
@@ -485,7 +485,7 @@ void present_bloom(Bloom* b) {
 }
 
 void begin_bloom(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, DWORD count, const D3DRECT* rects,
-                 DWORD flags, float z, DWORD stencil, bool debug, AoView aoView, ShadowSettings shadows) {
+                 DWORD flags, float z, DWORD stencil, bool debug, AoView aoView, ShadowSettings shadows, float bleed, float aoStrength) {
     if (!b || !(flags & (D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER))) return;
     cancel_bloom(b);
     constexpr auto all = D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL;
@@ -515,8 +515,10 @@ void begin_bloom(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, DWORD count, con
         // our own multisampled D24S8 while that invariant still holds.
         b->ao->stencilAvailable = depth==aa.depth.get() && aoView!=AoView::shadow;
         b->ao->classifyDraws = aoView==AoView::casters;
+        b->ao->bleed = bleed;
+        b->ao->aoStrength = aoStrength;
         b->ao->shadowSettings = shadows;
-        b->ao->shadows = !debug && (aoView==AoView::shadow || (shadows.enabled && !diagnostic(aoView)));
+        b->ao->shadows = !debug && (aoView==AoView::shadow || (shadows.enabled && (!diagnostic(aoView) || aoView==AoView::bounce)));
         b->ao->width = desc.Width;
         b->ao->height = desc.Height;
     }

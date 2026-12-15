@@ -6,7 +6,22 @@
 #include <vector>
 
 namespace lu {
-enum class Rigid { other, smash, gear, texturedSmash };
+enum class Rigid { other, smash, gear, texturedSmash, misc, vehicle, body };
+enum class Group { other, characters, smashables, vehicles, misc, include, exclude };
+inline constexpr const char* groupNames[]{"Other","Characters","Smashables","Vehicles","Misc","Include","Exclude"};
+struct Categories {
+    bool characters=true, smashables=true, vehicles=true, misc=true;
+    bool allows(Group g) const {
+        switch (g) {
+        case Group::characters: return characters;
+        case Group::smashables: return smashables;
+        case Group::vehicles: return vehicles;
+        case Group::misc: return misc;
+        case Group::include: return true;
+        default: return false;
+        }
+    }
+};
 
 inline Rigid rigidRole(bool strip,unsigned vertices,unsigned primitives) {
     if (vertices>65535 || primitives>65535) return Rigid::other;

@@ -1,5 +1,6 @@
 #include "msaa.h"
-#include "casters.h"
+#include "trace_vertices.h"
+#include "gtao.h"
 #include <cstdio>
 #include <initializer_list>
 #include <cstdlib>
@@ -14,6 +15,74 @@ void check(HRESULT status, const char* operation) {
 }
 void require(bool value, const char* operation) {
     if (!value) { std::fprintf(stderr, "%s\n", operation); std::exit(1); }
+}
+
+void traceTest(IDirect3DDevice9* d) {
+    FILE* sink=nullptr;
+    require(!tmpfile_s(&sink),"trace temp file");
+    lu::VertexTrace trace(sink);
+    auto a=d->lpVtbl;
+    for (auto samples:{D3DMULTISAMPLE_NONE,D3DMULTISAMPLE_2_SAMPLES,D3DMULTISAMPLE_4_SAMPLES}) {
+        IDirect3DSurface9* rt=nullptr;
+        check(a->CreateRenderTarget(d,32,32,D3DFMT_X8R8G8B8,samples,0,FALSE,&rt,nullptr),"pick target");
+        Com<IDirect3DSurface9> held(rt);
+        check(a->BeginScene(d),"pick begin");
+        for (unsigned id:{1u,256u,4096u}) {
+            check(a->ColorFill(d,rt,nullptr,(lu::pickCheck(id)<<16)|id),"encode ID");
+            require(lu::readId(d,rt,{14,13})==id,"inspector readback");
+        }
+        check(a->EndScene(d),"pick end");
+    }
+    float points[16][4]{};
+    for (int i=0;i<16;++i) {points[i][0]=float(i)-3.125f;points[i][1]=i*26.f;points[i][2]=1.5f;}
+    IDirect3DVertexBuffer9* vb=nullptr;
+    check(a->CreateVertexBuffer(d,sizeof points,D3DUSAGE_WRITEONLY,0,D3DPOOL_MANAGED,&vb,nullptr),"trace VB");
+    Com<IDirect3DVertexBuffer9> hold(vb);
+    {
+        lu::Catalog catalog;
+        catalog.objects[1].group=catalog.objects[2].group=lu::Group::misc;
+        catalog.objects[3].group=lu::Group::vehicles;
+        lu::Gtao frame;
+        frame.shadowSettings.catalog=&catalog;
+        frame.states.resize(4);
+        frame.draws.resize(4);
+        for (int i=0;i<4;++i) {
+            vb->lpVtbl->AddRef(vb);
+            frame.states[i].vb.reset(vb);
+            frame.states[i].stride=16;
+            frame.draws[i].vertex_count=i<2 ? 16 : 16+i;
+        }
+        lu::matchOwners(frame,[](void* ctx,lot::Report emit,lot::Stats*) {
+            auto v=static_cast<lu::Gtao*>(ctx)->states[0].vb.get();
+            for (int id:{1,2,3}) {
+                if (id<3) emit(ctx,{0,id,16,v,nullptr,16,0});
+                emit(ctx,{0,id,18,v,nullptr,16,0});
+                emit(ctx,{0,id,19,v,v,16,0});
+            }
+            return 0;
+        });
+        require(frame.states[0].group==lu::Group::misc && frame.states[1].owners.second==2,"shared owners");
+        require(frame.states[2].owners.conflict && frame.states[2].group==lu::Group::other,"owner disagreement");
+        require(!frame.states[3].owners.first,"wrong index buffer");
+    }
+    void* ptr=nullptr;
+    check(vb->lpVtbl->Lock(vb,0,0,&ptr,0),"upload trace");
+    memcpy(ptr,points,sizeof points);
+    check(vb->lpVtbl->Unlock(vb),"unlock trace");
+    check(a->SetFVF(d,D3DFVF_XYZ|D3DFVF_DIFFUSE),"trace layout");
+    D3DVIEWPORT9 viewport{1,2,32,31,0,1};
+    check(a->SetViewport(d,&viewport),"trace viewport");
+    for (UINT n:{16u,3u,9u}) trace.add(d,vb,1,n,n,16);
+    trace.flush(d);
+    rewind(sink);
+    for (UINT n:{16u,3u,9u}) {
+        char row[100]{},expected[100]{};
+        sprintf_s(expected,"1,%u,%u,16,%016llx\n",n,n,lot::fingerprint(points,n,16));
+        require(fgets(row,sizeof row,sink) && !strcmp(row,expected),"GPU position fingerprint mismatch");
+    }
+    D3DVIEWPORT9 after{};
+    check(a->GetViewport(d,&after),"trace viewport check");
+    require(!memcmp(&after,&viewport,sizeof viewport),"trace changed viewport");
 }
 
 // Run against the real stock material pairs without redistributing shader bytes.
@@ -75,6 +144,9 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
     if(view==16) {
         using lu::rigidRole;
         using lu::Rigid;
+        require(rigidRole(false,2147,1525)==Rigid::vehicle && rigidRole(false,1743,1150)==Rigid::vehicle &&
+                rigidRole(true,2776,5846)==Rigid::misc && rigidRole(false,2397,1426)==Rigid::misc &&
+                rigidRole(false,70,40)==Rigid::other,"rocket LODs and ambiguous launchpad trim");
         require(rigidRole(false,1450,1325)==Rigid::smash && rigidRole(false,1075,948)==Rigid::smash &&
                 rigidRole(false,4,2)==Rigid::other,"smashable LODs");
         require(rigidRole(false,1684,1192)==Rigid::gear && rigidRole(false,889,734)==Rigid::gear &&
@@ -130,7 +202,7 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
 #else
     constexpr int receiverPasses=11;
 #endif
-    const int standardPasses=view==17 ? 8 : view==16 ? receiverPasses : view==7 || view==10 ? 4 : view>=3 ? 2 : 1;
+    const int standardPasses=view>=17 ? 11 : view==16 ? receiverPasses : view==7 || view==10 ? 4 : view>=3 ? 2 : 1;
     const int passes=bench ? 35 : standardPasses+((view==8 || view==10) ? 13 : 0);
     DWORD normalReference=0;
     for(int pass=0;pass<passes;++pass) {
@@ -210,7 +282,7 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
             check(a->SetVertexShaderConstantF(d,4,identity,4),"world");
             check(a->SetVertexShaderConstantF(d,skin?57:13,white,1),"scale");
             check(a->SetVertexShaderConstantF(d,skin?48:0,clip,4),"clip");
-            if (view==17) {
+            if (view>=17) {
                 if (pass<4) {
                     DWORD pieceVS[317],piecePS[362];
                     load(world,176216,pieceVS);
@@ -227,11 +299,11 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
                     check(a->SetVertexShaderConstantF(d,11,white,1),"piece scale");
                     check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,3,0,1),"piece");
                 } else {
-                    // Simulate the captured barricade draw range with one repeated face.
-                    float mesh[1450][12]{};
+                    // Reproduce the captured draw ranges with a repeated face.
+                    static float mesh[21699][12]{};
                     std::memcpy(mesh,points,sizeof points);
-                    WORD faces[1325*3];
-                    for (int j=0;j<1325*3;++j) faces[j]=WORD(j%3);
+                    static WORD faces[17250*3];
+                    for (int j=0;j<17250*3;++j) faces[j]=WORD(j%3);
                     check(a->CreateVertexBuffer(d,sizeof mesh,0,0,D3DPOOL_MANAGED,&vb,nullptr),"model vb");
                     check(a->CreateIndexBuffer(d,sizeof faces,0,D3DFMT_INDEX16,D3DPOOL_MANAGED,&ib,nullptr),"model ib");
                     vertices.reset(vb); order.reset(ib);
@@ -248,9 +320,12 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
                     load(world,180800,cratePS);
                     load(world,113948,swordVS);
                     load(world,95372,swordPS);
+                    DWORD rocketVS[312],rocketPS[275];
+                    load(world,49800,rocketVS);
+                    load(world,355556,rocketPS);
                     const bool sword=pass==7;
-                    check(a->CreateVertexShader(d,sword?swordVS:pass==4?barrierVS:crateVS,&vs),"model vs");
-                    check(a->CreatePixelShader(d,sword?swordPS:pass==4?barrierPS:cratePS,&ps),"model ps");
+                    check(a->CreateVertexShader(d,pass>=8?rocketVS:sword?swordVS:pass==4?barrierVS:crateVS,&vs),"model vs");
+                    check(a->CreatePixelShader(d,pass>=8?rocketPS:sword?swordPS:pass==4?barrierPS:cratePS,&ps),"model ps");
                     v.reset(vs); p.reset(ps);
                     check(a->SetVertexShader(d,vs),"bind model vs");
                     check(a->SetPixelShader(d,ps),"bind model ps");
@@ -261,11 +336,14 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
                         check(a->CreateTexture(d,1,1,1,0,D3DFMT_A8R8G8B8,D3DPOOL_MANAGED,&logo,nullptr),"logo");
                     Com<IDirect3DTexture9> holdLogo(logo);
                     check(a->SetTexture(d,1,reinterpret_cast<IDirect3DBaseTexture9*>(logo)),"color sampler");
-                    if (sword) check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLESTRIP,0,0,533,0,919),"sword");
+                    if (pass==8) check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,2599,0,1939),"nose cone");
+                    else if (pass==9) check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,21699,0,17250),"launchpad");
+                    else if (pass==10) check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLESTRIP,0,0,5092,0,11832),"small launchpad");
+                    else if (sword) check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLESTRIP,0,0,533,0,919),"sword");
                     else if (pass==4) check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,1450,0,1325),"model");
                     else {
                         check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,1416,0,964),"near crate");
-                        require(end()==(logo ? 0x00ff00u : 0x0000ffu),"near crate classification");
+                        require(end()==(logo && view!=19 ? 0x00ff00u : 0x0000ffu),"near crate classification");
                         begin();
                         // Same buffers and logo, different lighting program at distance.
                         DWORD farVS[308],farPS[299];
@@ -279,8 +357,9 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
                         check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,1416,0,964),"far crate");
                     }
                 }
-                const DWORD expected=pass==7 ? 0xffff00u : pass<2 || pass==5 ? 0x0000ffu : 0x00ff00u;
-                require(end()==expected,"piece, barricade, crate or equipment classification");
+                const int category=pass==7 ? 18 : pass==8 ? 20 : pass>=9 ? 21 : 19;
+                const DWORD expected=view==category ? 0x0000ffu : pass==7 || pass==8 ? 0xffff00u : pass<2 || pass==5 ? 0x0000ffu : 0x00ff00u;
+                require(end()==expected,"rigid caster classification");
                 break;
             }
             if(view==15) {
@@ -657,6 +736,8 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
     DWORD flatContact = 0;
     if (!debug) for (int scene : {0,1,2,3,4,5,6,7,8,9,10}) {
         if (bench && scene != 0) break;
+        if (mask>=3) check(api->SetVertexShaderConstantF(d,19,white,1),"neutral pigment");
+        if (mask>=3 && scene!=0 && scene!=2 && scene!=10) continue;
         if (mask==2 && scene!=0 && scene!=6 && scene!=7 && scene!=8) continue;
         const bool ambientOnly = scene != 1;
         const bool open = scene >= 2 && scene <= 4;
@@ -696,7 +777,7 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
         check(api->SetPixelShaderConstantF(d,3,scene == 7 ? white : off,1), "emission");
         check(api->SetPixelShaderConstantF(d,5,white,1), "diffuse strength");
         check(api->SetPixelShaderConstantF(d,8,scene == 6 || scene == 7 ? red : off,1), "rim color");
-        const float ambient[]{.6f,0,0,1};
+        const float ambient[]{.6f,0,0,1}, neutral[]{.6f,.6f,.6f,1};
         check(api->SetVertexShaderConstantF(d,17,ambientOnly && (scene < 6 || scene >= 9) ? ambient : off,1), "ambient");
         if (!ambientOnly) {
             const float light[]{0,0,1,0};
@@ -719,6 +800,7 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
             if (bench == 3) check(api->SetPixelShaderConstantF(d,8,off,1),"reset pigment");
             for (bool nearObject : {false,true}) {
                 if (open && nearObject) break;
+                if (mask>=3) check(api->SetVertexShaderConstantF(d,17,nearObject ? ambient : neutral,1),"bounce donor");
                 float scale = nearObject ? .55f : 3.f;
                 float z = nearObject ? .76f : 1.f;
                 // Tilt an unobstructed plane across both axes, including at a distance.
@@ -730,6 +812,7 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
                 check(api->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,4,0,2), "AO draw");
             }
             if (scene == 10) {
+                if (mask>=3) check(api->SetVertexShaderConstantF(d,17,neutral,1),"neutral foreground");
                 // An excluded draw in front must still block the AO composite.
                 const float front[]{2,0,0,0, 0,2,0,0, 0,0,projection._33,.5f*projection._33-.101f, 0,0,1,.5f};
                 check(api->SetVertexShaderConstantF(d,0,front,4),"foreground WVP");
@@ -790,13 +873,22 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
                 for (UINT x=width/2-width/margin; x<width/2+width/margin; ++x) {
                     DWORD r = (line[x] >> 16) & 255;
                     if (r < darkest) darkest = r;
-                    if (r != (mask ? 255u : 153u)) ++changed;
+                    if (r != (mask==3 ? 0u : mask==4 || !mask ? 153u : 255u)) ++changed;
                 }
             }
             std::printf("open scene=%d changed=%u min=%lu\n",scene,changed,darkest);
             require(!changed, "false occlusion on open slope");
         }
-        if (mask==2) {
+        if (mask>=3) {
+            int peak=0;
+            for (UINT x=width*56/100+1; x<width*59/100; ++x) {
+                int delta=int((row[x]>>16)&255)-int(row[x]&255);
+                if (delta>peak) peak=delta;
+            }
+            std::printf("bounce scene=%d red excess=%d center=%lu\n",scene,peak,flat);
+            require(scene==0 ? peak>0 : peak==0,"bounce contact mismatch");
+            require(mask==3 ? flat==0 : flat>0,"bounce preview isolation");
+        } else if (mask==2) {
             require(scene==6 ? (flat>=20 && flat<=22) : flat==0, "Fresnel isolation mismatch");
             require((row[0]&0xffffff)==0 && (row[width/2]&0xffff)==0,"Fresnel color contamination");
         } else if (mask) {
@@ -1138,6 +1230,7 @@ int wmain(int argc, wchar_t** argv) {
     check(factory->lpVtbl->CreateDevice(factory.get(), D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, window,
         D3DCREATE_HARDWARE_VERTEXPROCESSING, &p, &device), "CreateDevice");
     const Com<IDirect3DDevice9> device_ref(device);
+    if (argc==3 && !wcscmp(argv[2],L"trace")) { traceTest(device); return 0; }
     const auto samples = static_cast<unsigned>(_wtoi(argv[2]));
     const bool debug = argc >= 6 && _wtoi(argv[5]) != 0;
     for (unsigned generation = 0; generation < 3; ++generation) {

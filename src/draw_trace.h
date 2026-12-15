@@ -1,11 +1,16 @@
 #pragma once
 #include "gtao.h"
+#include "trace_vertices.h"
+#include "../tools/lot_probe/bindings.h"
 #include <cstdio>
 #include <unordered_map>
 
 namespace lu {
 class DrawTrace {
+    VertexTrace buffers;
     FILE* file=nullptr;
+    FILE* refs=nullptr;
+    lot::Visit visit=nullptr;
     ULONGLONG start=0, next=0, elapsed=0;
     unsigned frame=0, rows=0;
     std::unordered_map<const void*,unsigned> ids;
@@ -13,10 +18,25 @@ class DrawTrace {
         if (!p) return 0;
         return ids.try_emplace(p,static_cast<unsigned>(ids.size()+1)).first->second;
     }
+    unsigned known(const void* p) const {
+        auto it=ids.find(p);
+        return it==ids.end() ? 0u : it->second;
+    }
+    static void __cdecl report(void* context,const lot::Binding& item) {
+        auto& t=*static_cast<DrawTrace*>(context);
+        const auto vb=t.known(item.vb),ib=t.known(item.ib);
+        if (!vb && !ib) return;
+        fprintf(t.refs,"%u,%llu,%d,%u,%u,%u,%u,%016llx\n",t.frame,item.object,
+                item.lot,item.vertices,vb,ib,item.stride,item.hash);
+    }
 public:
     bool sampling=false;
     ~DrawTrace() { stop(); }
     void stop() {
+        buffers.stop();
+        if (refs) fclose(refs);
+        refs=nullptr;
+        visit=nullptr;
         if (file) fclose(file);
         file=nullptr;
         sampling=false;
@@ -30,14 +50,32 @@ public:
             _wfopen_s(&file,path,L"wbx")) return;
         fputs("frame,ms,draw,scene,kind,type,base,min,vertices,start,primitives,vb,ib,offset,stride,vbUsage,ibUsage,"
               "texture0,texture1,depth,write,zfunc,alphaTest,alphaFunc,alphaRef,blend,src,dst,cull,ps,vs,category,x,y,z\n",file);
+        buffers.begin(dir,start);
+        if (auto mod=GetModuleHandleW(L"LotProbe.dll")) {
+            auto fn=GetProcAddress(mod,"VisitLotBuffers");
+            if (fn && swprintf_s(path,L"%sLU-refs-%lu-%llu.csv",dir,GetCurrentProcessId(),start)>=0 &&
+                !_wfopen_s(&refs,path,L"wbx")) {
+                static_assert(sizeof(fn)==sizeof(visit));
+                std::memcpy(&visit,&fn,sizeof(fn));
+                fputs("frame,object,lot,vertices,vb,ib,stride,xyzHash\n",refs);
+            }
+        }
         frame=rows=0;
         elapsed=0;
         next=start+125;
         sampling=true;
     }
-    void present() {
+    void present(IDirect3DDevice9* d) {
         if (!file) return;
         if (sampling) {
+            if (visit) {
+                lot::Stats stats{};
+                int status=visit(this,report,&stats);
+                fprintf(refs,"# frame=%u status=%d live=%u roots=%u meshes=%u data=%u streams=%u faults=%u\n",
+                        frame,status,stats.objects,stats.roots,stats.meshes,stats.data,stats.streams,stats.faults);
+                if (fflush(refs) || status || stats.faults) visit=nullptr;
+            }
+            buffers.flush(d);
             if (fflush(file) || ++frame>=32) { stop(); return; }
             sampling=false;
         }
@@ -85,6 +123,8 @@ public:
             else fputc(',',file);
         }
         auto m=lookupMaterial(ps,vs);
+        if (m && v && i && !base && !min && !first && !offset && !(vd.Usage&D3DUSAGE_DYNAMIC))
+            buffers.add(d,v,id(v),id(i),vertices,stride);
         auto category=!m ? "unknown" : m->caster==Caster::skinned ? "skinned" :
                       m->caster==Caster::item ? "item" : "other";
         fprintf(file,",%s,%s,%s",ps.empty()?"":ps.data(),vs.empty()?"":vs.data(),category);
