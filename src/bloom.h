@@ -16,6 +16,8 @@ struct ShadowSettings {
     bool everything = false;
     bool pcss = false;
     bool receiverPlane = true;
+    float distance=160.f, frontendDistance=40.f;
+    float coverage(int frontend) const { return frontend==1 ? frontendDistance : distance; }
 };
 struct Bloom;
 Bloom* create_bloom(bool bloom, bool gtao) noexcept;

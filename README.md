@@ -244,6 +244,8 @@ Set these keys in `LU-Graphics.ini` and restart the client.
 ```ini
 [Shadows]
 Mode=Off
+Distance=160
+FrontendDistance=40
 Filter=PCSS
 Debug=0
 ```
@@ -260,8 +262,19 @@ Mode takes precedence over the old Enabled switch. Without Mode, Enabled=1
 selects Categories. An unknown mode disables replacement shadows. A missing or unknown
 filter selects PCSS.
 
-One stabilized 4096 x 4096 map covers 160 world units centered 40 units ahead
-of the camera. Both modes prefer the first available character or item light
+On 2026-12-15 the owner said "Start with 40 for the front end and keep gameplay at 160. I like having both configurable in the ini."
+
+Distance sets the width of the stabilized 4096 x 4096 shadow map in world
+units. FrontendDistance applies during login, character selection and
+character creation with the updated LotProbe. The renderer uses Distance
+when the provider is missing or the scene is unknown. Both keys take positive
+whole numbers and default independently to the values above. Restart after
+editing. The map center sits a quarter of the width ahead of the camera.
+At 40 units the map has four times as many texels per unit as at 160.
+For a diagnostic launch, set LU_TRACE_SHADOW_DISTANCE=1 in the launching
+process to append profile changes to LU-ShadowDistance.txt in the working directory.
+
+Both modes prefer the first available character or item light
 vector. Everything can fall back to a scenery light. The shadow pass reuses LU's
 animation and corrects the receiver plane for each depth comparison.
 On 2026-12-15 the owner requested "Replace the experimental terminator correction with normal-weighted shadow compositing."

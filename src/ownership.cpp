@@ -78,6 +78,11 @@ template<class T> static T provider(const char* name) {
     return visit;
 }
 
+int frontendActive() {
+    auto query=provider<int (__cdecl*)()>("LotFrontendActive");
+    return query ? query() : -1;
+}
+
 // Build the index from the current replay. The probe callback only compares
 // identities and updates existing slots. No COM calls or allocations in it.
 void resolveOwners(Gtao& frame) {

@@ -39,6 +39,12 @@ void traceTest(IDirect3DDevice9* d) {
     check(a->CreateVertexBuffer(d,sizeof points,D3DUSAGE_WRITEONLY,0,D3DPOOL_MANAGED,&vb,nullptr),"trace VB");
     Com<IDirect3DVertexBuffer9> hold(vb);
     {
+        lu::ShadowSettings settings;
+        require(settings.coverage(1)==40 && settings.coverage(0)==160,"default coverage");
+        settings.frontendDistance=32;
+        settings.distance=96;
+        require(settings.coverage(1)==32 && settings.coverage(0)==96 && settings.coverage(-1)==96,
+            "scene coverage fallback");
         lu::Catalog catalog;
         catalog.objects[1].group=catalog.objects[2].group=lu::Group::misc;
         catalog.objects[3].group=lu::Group::vehicles;
@@ -235,10 +241,16 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
 #else
     constexpr int receiverPasses=11;
 #endif
-    const int standardPasses=view>=17 ? 11 : view==16 ? receiverPasses : view==7 || view==10 ? 4 : view>=3 ? 2 : 1;
+    auto mock=GetModuleHandleW(L"LotProbe.dll");
+    auto transition=mock ? GetProcAddress(mock,"SetFrontend") : nullptr;
+    using Switch=void (__cdecl*)(int);
+    Switch setFrontend;
+    memcpy(&setFrontend,&transition,sizeof setFrontend);
+    const int standardPasses=setFrontend ? 4 : view>=17 ? 11 : view==16 ? receiverPasses : view==7 || view==10 ? 4 : view>=3 ? 2 : 1;
     const int passes=bench ? 35 : standardPasses+((view==8 || view==10) ? 13 : 0);
     DWORD normalReference=0;
     for(int pass=0;pass<passes;++pass) {
+        if (setFrontend) setFrontend(pass<3);
         const int extra=bench ? -1 : pass-standardPasses;
         const bool steepCrease=extra==7 || extra==8;
         const bool splitFace=extra==9;
@@ -444,7 +456,7 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
                     transform[8]=projection._33*transform[12];
                     transform[9]=projection._33*transform[13];
                     transform[11]=projection._33*transform[15]+projection._43;
-                } else if (!bench && pass==3 && view!=16) {
+                } else if (!bench && (pass==3 || (setFrontend && pass==2)) && view!=16) {
                     // At z=94 the receiver is 46 light-space units from the
                     // old map center (outside its 40-unit half-width).
                     float shift=blocker ? 89.f : 93.f;
@@ -658,6 +670,7 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
                 if(!pass) lit=pixel;
                 else if(view==3) require(lit==0xffffff && pixel==0,"isolated directional shadow");
                 else if(view==6 || view==9) require(lit && lit==pixel,"unexpected scenery shadow");
+                else if(setFrontend && pass==2) require(pixel==lit,"front end should omit distant shadow");
                 else if(pass==3 && view!=16) require(pixel==0x808080 || pixel==0x7f7f7f,"distant shadow outside old map");
                 else if(pass==2) require(pixel==0x808080 || pixel==0x7f7f7f,"PCSS contact should harden");
                 else if(view==7 || view==10) require(lit==0xffffff && pixel>0x808080 && pixel<lit,"PCSS penumbra");
@@ -1253,6 +1266,11 @@ int wmain(int argc, wchar_t** argv) {
     D3DPRESENT_PARAMETERS p{};
     p.BackBufferWidth = 640; p.BackBufferHeight = 360; p.BackBufferFormat = D3DFMT_X8R8G8B8;
     const int bench = argc == 10 ? (!wcscmp(argv[9], L"--plastic") ? 3 : !wcscmp(argv[9], L"--dense") ? 2 : !wcscmp(argv[9], L"--bench")) : 0;
+    bool frontendTest=argc==14 && !wcscmp(argv[9],L"--shadows") && argv[13][0]!=L'-';
+    if (frontendTest) {
+        auto mock=LoadLibraryW(argv[13]);
+        require(mock && GetProcAddress(mock,"SetFrontend"),"load scene provider");
+    }
     bool denseShadows=argc==14 && !wcscmp(argv[13],L"--dense");
     bool timeShadows=denseShadows || (argc==14 && !wcscmp(argv[13],L"--bench"));
     if (bench || timeShadows) { p.BackBufferWidth = 3840; p.BackBufferHeight = 2160; }
@@ -1279,7 +1297,7 @@ int wmain(int argc, wchar_t** argv) {
             p.BackBufferHeight = generation == 1 ? 512 : 360;
             check(device->lpVtbl->Reset(device, &p), "Reset");
         }
-        if ((argc==13 || timeShadows) && !wcscmp(argv[9],L"--shadows")) {
+        if ((argc==13 || frontendTest || timeShadows) && !wcscmp(argv[9],L"--shadows")) {
             shadow_test(device,argv[3],argv[11],argv[12],_wtoi(argv[10]),timeShadows,_wtoi(argv[2]),denseShadows);
             if(timeShadows) return 0;
             continue;

@@ -4,6 +4,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <cstdio>
 
 namespace lu {
 namespace {
@@ -15,10 +16,21 @@ namespace {
 #include "ReceiverVertex.h"
 #include "ShadowVisibility.h"
 #include "SoftShadowVisibility.h"
-// Scale coverage and resolution together to keep bias and blur in world units.
+// Keep the allocation fixed across scene changes.
 constexpr UINT sizePx = 4096;
-constexpr float extent = 160.f;
-constexpr float range = 2.f * extent;
+// Optional one-launch diagnostic. Only write when the selected profile changes.
+void traceCoverage(int scene,float width) {
+    static const bool trace=GetEnvironmentVariableW(L"LU_TRACE_SHADOW_DISTANCE",nullptr,0)>0;
+    static int last=-2;
+    if (!trace || last==scene) return;
+    last=scene;
+    FILE* file=nullptr;
+    if (!_wfopen_s(&file,L"LU-ShadowDistance.txt",L"a")) {
+        fprintf(file,"%lu %s %.0f\n",GetCurrentProcessId(),
+            scene==1 ? "frontend" : scene==0 ? "gameplay" : "fallback",width);
+        fclose(file);
+    }
+}
 
 HRESULT allocateMap(IDirect3DDevice9* d, TextureTarget& map, TextureTarget& color) {
     if (map.surface) return S_OK;
@@ -119,6 +131,10 @@ HRESULT Gtao::projectShadows(IDirect3DDevice9* d, IDirect3DSurface9* color,
     auto basis=XMMatrixLookToLH(XMVectorZero(),XMVectorNegate(sun),up);
     // Snap the world-space center to the light's texel grid, then work
     // relative to the eye to avoid cancellation at large world coordinates.
+    const int scene=frontendActive();
+    const float extent=shadowSettings.coverage(scene);
+    const float range=2.f*extent;
+    traceCoverage(scene,extent);
     float step=extent/sizePx;
     auto eye=XMVector3TransformCoord(camera.r[3],basis);
     auto center=XMVectorAdd(eye,XMVectorScale(XMVector3TransformNormal(forward,basis),extent*.25f));

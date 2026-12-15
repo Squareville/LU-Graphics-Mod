@@ -31,6 +31,20 @@ D3DMULTISAMPLE_TYPE ReadSettings(bool& bloom, bool& debug, bool& gtao, int& aoDe
     // Older builds used a single Enabled switch. Explicit Mode takes precedence.
     bool legacy = !wcscmp(value,L"1");
     GetPrivateProfileStringW(L"Shadows", L"Mode", legacy ? L"Characters" : L"Off", value, 16, path);
+    auto distance=[&](const wchar_t* key,float fallback) {
+        wchar_t text[32]{};
+        auto count=GetPrivateProfileStringW(L"Shadows",key,L"",text,32,path);
+        if (!count || count>=31) return fallback;
+        unsigned result=0;
+        for (auto c:text) {
+            if (!c) break;
+            if (c<L'0' || c>L'9' || result>(UINT_MAX-unsigned(c-L'0'))/10) return fallback;
+            result=result*10+unsigned(c-L'0');
+        }
+        return result ? float(result) : fallback;
+    };
+    shadows.distance=distance(L"Distance",shadows.distance);
+    shadows.frontendDistance=distance(L"FrontendDistance",shadows.frontendDistance);
     shadows.everything = !_wcsicmp(value,L"Everything");
     shadows.enabled = shadows.everything || !_wcsicmp(value,L"Categories") || !_wcsicmp(value,L"Characters");
     auto enabled=[&](const wchar_t* name) {

@@ -12,6 +12,8 @@
 #include "bindings.h"
 #include <LWOGame/LWOGameObjInterface.h>
 #include <LWOInterface/LWOInterfaceManager.h>
+#include <LWOUi/LWOUIInterface.h>
+#include <LWOUi/NDUIBaseScene.h>
 
 static_assert(offsetof(LWOGameObject, templateId)==0xac);
 static_assert(offsetof(LWOBaseRenderComponent, m_node)==0x48);
@@ -154,6 +156,35 @@ using Map=const stlp::unordered_map<LWOOBJID,LWOGameObject*>& (__thiscall*)(LWOG
 static Manager manager;
 static Map objectMap;
 static const void* renderType;
+
+// Use the SDK's protected accessors on the actual UI and scene objects.
+struct UiAccess : LWOUIInterface {
+    static auto active(LWOUIInterface* ui) { return (ui->*&UiAccess::GetUIManager)(); }
+};
+struct SceneAccess : NDUIBaseScene {
+    static const char* name(NDUIBaseScene* scene) { return scene->*&SceneAccess::m_SceneName; }
+};
+
+extern "C" __declspec(dllexport) int __cdecl LotFrontendActive() {
+    if (!manager || GetCurrentThreadId()!=clientThread) return -1;
+    __try {
+        auto mgr=manager();
+        if (!mgr) return -1;
+        auto ui=static_cast<LWOUIInterface*>(mgr->GetInterface(eInterfaceIdentifier::LWOUIInterface));
+        auto active=ui ? UiAccess::active(ui) : nullptr;
+        if (!active) return -1;
+        unsigned remaining=256; // Bound traversal during UI teardown, as for component lists.
+        for (auto entry:active->m_activeScenes) {
+            if (!remaining--) return -1;
+            if (!entry) continue;
+            auto name=SceneAccess::name(static_cast<NDUIBaseScene*>(entry));
+            if (name && (!_stricmp(name,"LoginScreen") || !_stricmp(name,"CharacterSelection") ||
+                         !_stricmp(name,"CharacterCreation"))) return 1;
+        }
+        return 0;
+    } __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION ?
+               EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) { return -1; }
+}
 
 static int visitLive(Capture& capture) {
     auto mgr=manager();
