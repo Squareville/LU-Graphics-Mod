@@ -1,4 +1,4 @@
-#include "gtao.h"
+#include "lighting.h"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -61,7 +61,7 @@ HRESULT bindTable(IDirect3DDevice9* d,Com<IDirect3DTexture9>& table,DWORD slot,c
         if (FAILED(api->SetSamplerState(d,slot,key,value))) return E_FAIL;
     return S_OK;
 }
-unsigned variant(const AoState& s) {
+unsigned variant(const ReplayState& s) {
     auto& m=*s.material;
     if (m.metal!=Metal::none) return 8+unsigned(m.metal);
     if (m.plastic==PlasticReplay::dualUV) return 8;
@@ -193,7 +193,13 @@ HRESULT guides(IDirect3DDevice9* d,const std::vector<LocalLight>& lights,const D
     return api->DrawPrimitiveUP(d,D3DPT_LINELIST,UINT(lines.size()/2),lines.data(),sizeof(LineVertex));
 }
 }
-HRESULT Gtao::addLocalLights(IDirect3DDevice9* d,IDirect3DSurface9* color,IDirect3DSurface9* depth) {
+HRESULT Lighting::addLocalLights(IDirect3DDevice9* d,IDirect3DSurface9* color,IDirect3DSurface9* depth) {
+    auto& states=geometry.states;
+    const auto& draws=geometry.draws;
+    const auto& view=geometry.view;
+    const auto& projection=geometry.projection;
+    const auto& width=geometry.width;
+    const auto& height=geometry.height;
     auto& cfg=shadowSettings.lights;
     auto api=d->lpVtbl;
     if (!cfg.catalog) return S_OK;
@@ -264,14 +270,14 @@ HRESULT Gtao::addLocalLights(IDirect3DDevice9* d,IDirect3DSurface9* color,IDirec
         }
         if (FAILED(api->SetPixelShaderConstantF(d,10,cone,2))) return E_FAIL;
         auto rect=bounds(light,projection,width,height);
-        const AoState* prev=nullptr;
+        const ReplayState* prev=nullptr;
         for (size_t i=0;i<states.size();++i) {
             auto& s=states[i];
             auto& m=*s.material;
             if (!m.receives(light)) continue;
             RECT clipped=rect;
-            // AoState::keys[4] is the original scissor enable state.
-            static_assert(AoState::keys[4]==D3DRS_SCISSORTESTENABLE);
+            // ReplayState::keys[4] is the original scissor enable state.
+            static_assert(ReplayState::keys[4]==D3DRS_SCISSORTESTENABLE);
             if (s.values[4] && !IntersectRect(&clipped,&rect,&s.scissor)) continue;
             s.rim=s.pointRim;
             auto index=variant(s);
@@ -279,7 +285,7 @@ HRESULT Gtao::addLocalLights(IDirect3DDevice9* d,IDirect3DSurface9* color,IDirec
             auto code=area ? areaPrograms[index] : programs[index];
             if (!shader && FAILED(create_pixel_shader(d,reinterpret_cast<const DWORD*>(code),shader))) return E_FAIL;
             s.shader=shader.get();
-            s.values[std::size(AoState::keys)-1]=D3DCMP_EQUAL;
+            s.values[std::size(ReplayState::keys)-1]=D3DCMP_EQUAL;
             float spec=m.metal==Metal::none ? s.pointGloss : 1.f;
             // Match the default plastic highlight without coupling lights to ambient tuning.
             float material[]{s.fog[0],s.fog[1],spec,SpecularSettings{}.exponent};

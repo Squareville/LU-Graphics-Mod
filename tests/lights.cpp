@@ -1,4 +1,4 @@
-#include "../src/gtao.h"
+#include "../src/geometry.h"
 #include <cmath>
 #include <algorithm>
 #include <cstdio>
@@ -23,8 +23,8 @@ static int visit(void* ctx,lot::TransformReport report,lot::Stats*) {
 }
 static void checkTerrainReceivers() {
     using namespace lu;
-    static constexpr AoMaterial materials[]{
-#include "../src/gtao_materials.inc"
+    static constexpr ReplayMaterial materials[]{
+#include "../src/replay_materials.inc"
     };
     LocalLight probe;
     probe.unlit=true;

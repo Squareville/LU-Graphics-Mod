@@ -34,10 +34,11 @@ struct Owners {
     }
 };
 inline unsigned pickCheck(unsigned id) { return ((id*197u)^(id>>8)^0xadu)&255; }
-struct Gtao;
+struct GeometryReplay;
+struct LightCatalog;
 int frontendActive();
-void resolveOwners(Gtao&);
-void matchOwners(Gtao&,lot::Visit,lot::VisitPaths=nullptr);
+void resolveOwners(GeometryReplay&);
+void matchOwners(GeometryReplay&,lot::Visit,lot::VisitPaths=nullptr);
 unsigned readId(IDirect3DDevice9*,IDirect3DSurface9*,POINT);
-void inspectPixel(Gtao&,IDirect3DDevice9*,IDirect3DSurface9*,POINT);
+void inspectPixel(GeometryReplay&,IDirect3DDevice9*,IDirect3DSurface9*,POINT,const LightCatalog*);
 }

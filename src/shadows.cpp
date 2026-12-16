@@ -1,4 +1,4 @@
-#include "gtao.h"
+#include "lighting.h"
 #include "mod_paths.h"
 #include <DirectXMath.h>
 #include <algorithm>
@@ -54,8 +54,10 @@ HRESULT allocateMap(IDirect3DDevice9* d, TextureTarget& map, TextureTarget& colo
 
 // The camera replay has already captured material state and the fullscreen
 // pass has set the point sampler, RGB write mask and disabled depth writes.
-HRESULT Gtao::blendReceivers(IDirect3DDevice9* d, IDirect3DSurface9* color,
+HRESULT Lighting::blendReceivers(IDirect3DDevice9* d, IDirect3DSurface9* color,
                              IDirect3DSurface9* depth, const float* constants) {
+    auto& states=geometry.states;
+    const auto& draws=geometry.draws;
     auto* api=d->lpVtbl;
     HRESULT hr;
     if (FAILED(hr=api->SetRenderTarget(d,0,color)) ||
@@ -76,7 +78,7 @@ HRESULT Gtao::blendReceivers(IDirect3DDevice9* d, IDirect3DSurface9* color,
              {D3DRS_STENCILPASS,DWORD(D3DSTENCILOP_INVERT)}})
             if (FAILED(hr=api->SetRenderState(d,key,value))) return hr;
     }
-    const AoState* prev=nullptr;
+    const ReplayState* prev=nullptr;
     for (size_t i=0;i<states.size();++i) {
         auto& state=states[i];
         const auto& m=*state.material;
@@ -85,7 +87,7 @@ HRESULT Gtao::blendReceivers(IDirect3DDevice9* d, IDirect3DSurface9* color,
         state.shader=receiverShaders[m.emission==Emission::unlitTexture ? 5 :
                                      m.emission==Emission::unlitColor ? 4 : state.cutout ? 3 :
                                      m.emission==Emission::vertex ? 2 : m.world_normal ? 1 : 0].get();
-        state.values[std::size(AoState::keys)-1]=D3DCMP_EQUAL;
+        state.values[std::size(ReplayState::keys)-1]=D3DCMP_EQUAL;
         if (FAILED(hr=state.apply(d,prev))) break;
         const auto& g=draws[i];
         if (FAILED(hr=api->DrawIndexedPrimitive(d,g.type,g.base,g.min_vertex,g.vertex_count,
@@ -102,13 +104,19 @@ HRESULT Gtao::blendReceivers(IDirect3DDevice9* d, IDirect3DSurface9* color,
 
 // Runs inside the camera replay's state block. Keep LU's skinning and placement,
 // substituting only the final projection constants on the shadow draw.
-HRESULT Gtao::projectShadows(IDirect3DDevice9* d, IDirect3DSurface9* color,
+HRESULT Lighting::projectShadows(IDirect3DDevice9* d, IDirect3DSurface9* color,
                              IDirect3DSurface9* depth, bool isolated, bool multisampled) {
+    auto& states=geometry.states;
+    const auto& draws=geometry.draws;
+    const auto& view=geometry.view;
+    const auto& projection=geometry.projection;
+    const auto& width=geometry.width;
+    const auto& height=geometry.height;
     using namespace DirectX;
     auto* api=d->lpVtbl;
     XMVECTOR sun=XMVectorZero();
     bool found=false;
-    if (std::none_of(states.begin(),states.end(),[](const AoState& s){return s.selected;})) return S_FALSE;
+    if (std::none_of(states.begin(),states.end(),[](const ReplayState& s){return s.selected;})) return S_FALSE;
     // Prefer the character or item sun even when scenery is submitted first.
     for (const auto& state : states) {
         const auto& m=*state.material;

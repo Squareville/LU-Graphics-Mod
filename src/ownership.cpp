@@ -1,4 +1,4 @@
-#include "gtao.h"
+#include "geometry.h"
 #include <cstdio>
 #include <charconv>
 #include <fstream>
@@ -90,15 +90,15 @@ int frontendActive() {
 
 // Build the index from the current replay. The probe callback only compares
 // identities and updates existing slots. No COM calls or allocations in it.
-void resolveOwners(Gtao& frame) {
-    auto catalog=frame.shadowSettings.catalog;
+void resolveOwners(GeometryReplay& frame) {
+    auto catalog=frame.catalog;
     if (!catalog || catalog->objects.empty()) return;
     auto paths=catalog->meshes.empty() ? nullptr : provider<lot::VisitPaths>("VisitLotHierarchy");
     if (paths) matchOwners(frame,nullptr,paths);
     else if (auto visit=provider<lot::Visit>("VisitLotOwners")) matchOwners(frame,visit);
 }
 
-void matchOwners(Gtao& frame,lot::Visit visit,lot::VisitPaths paths) {
+void matchOwners(GeometryReplay& frame,lot::Visit visit,lot::VisitPaths paths) {
     auto& keys=frame.bindings;
     keys.clear();
     for (size_t i=0;i<frame.states.size();++i) {
@@ -110,19 +110,19 @@ void matchOwners(Gtao& frame,lot::Visit visit,lot::VisitPaths paths) {
     std::sort(keys.begin(),keys.end());
     lot::Stats stats{};
     static constexpr auto collect=[](void* context,const lot::Binding& binding,const lot::Node* leaf) {
-        auto& f=*static_cast<Gtao*>(context);
+        auto& f=*static_cast<GeometryReplay*>(context);
         BufferKey key{uintptr_t(binding.vb),uintptr_t(binding.ib),binding.vertices,binding.stride};
         auto& entries=f.bindings;
         auto it=std::lower_bound(entries.begin(),entries.end(),key,
             [](const auto& entry,BufferKey k){return entry.first<k;});
         if (it==entries.end() || it->first!=key) return;
-        const auto& db=f.shadowSettings.catalog->objects;
+        const auto& db=f.catalog->objects;
         auto obj=db.find(binding.lot);
         auto& owners=f.states[it->second].owners;
         if (obj==db.end()) { owners.conflict=true; return; }
         auto group=obj->second.group;
         if (leaf && group!=Group::include && group!=Group::exclude && group!=Group::misc) {
-            const auto& rules=f.shadowSettings.catalog->meshes;
+            const auto& rules=f.catalog->meshes;
             auto rule=rules.find(binding.lot);
             if (rule!=rules.end()) {
                 for (auto node=leaf;node && group!=Group::misc;node=node->parent) {
@@ -220,8 +220,8 @@ static std::string describeMesh(BufferKey key,int id) {
     return pick.path;
 }
 
-void inspectPixel(Gtao& frame,IDirect3DDevice9* d,IDirect3DSurface9* color,POINT pt) {
-    auto catalog=frame.shadowSettings.catalog;
+void inspectPixel(GeometryReplay& frame,IDirect3DDevice9* d,IDirect3DSurface9* color,POINT pt,const LightCatalog* lights) {
+    auto catalog=frame.catalog;
     if (!catalog) return;
     auto id=readId(d,color,pt);
     std::string result="No clear draw. Try the interior of an opaque surface.";
@@ -235,7 +235,7 @@ void inspectPixel(Gtao& frame,IDirect3DDevice9* d,IDirect3DSurface9* color,POINT
         for (int n:{o.first,o.second}) if (n) {
             auto& info=catalog->objects.at(n);
             result+=" | LOT "+std::to_string(n)+" "+info.name+" | "+info.asset;
-            if (auto lights=frame.shadowSettings.lights.catalog) result+=lights->describe(n);
+            if (lights) result+=lights->describe(n);
         }
         if (o.more) result+=" | more owners";
         if (o.first && !o.second && !o.conflict)

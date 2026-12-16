@@ -52,6 +52,15 @@ collecting emitters until the scene closes. Cancelling a scene clears both
 queues without publishing a partial replay. Device reset releases the renderer
 and its cached shader references.
 
+### Shared geometry replay
+
+On 2026-12-16 the owner approved separating geometry capture from GTAO
+with “Go ahead”. The renderer selects capture options when the scene opens.
+GeometryReplay records compatible indexed draws, their material and binding
+state, and the camera used for replay. Shadows, ambient specular, local lights,
+SSR and GTAO share that capture. The caster inspector can replay a scene with
+no receivers. An incomplete capture is discarded for every pass that uses it.
+
 ## World render targets
 
 On 2026-12-15 the requested change was “Extend the scene detection to handle intermediate world targets like this.”

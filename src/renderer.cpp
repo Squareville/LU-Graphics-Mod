@@ -2,7 +2,7 @@
 #include "bloom.h"
 #include "draw_trace.h"
 #include "hotkeys.h"
-#include "ownership.h"
+#include "lighting.h"
 #include "shader_cache.h"
 #include <cstring>
 
@@ -11,7 +11,7 @@ struct Renderer {
     AoView aoView = AoView::normal;
     bool bloomEnabled=false, showEmission=false, lightingDone=false;
     Bloom bloom;
-    std::unique_ptr<Gtao> ao;
+    std::unique_ptr<Lighting> lighting;
     ShaderCache<IDirect3DPixelShader9> pixels;
     ShaderCache<IDirect3DVertexShader9> vertices;
     DrawTrace trace;
@@ -19,15 +19,15 @@ struct Renderer {
     std::string_view pixel;
 
     bool needsLightingDraws() const {
-        if (lightingDone || !ao || showEmission) return false;
-        const auto& effects=ao->shadowSettings;
-        return aoView!=AoView::bypass || ao->shadows || effects.ssr.enabled ||
+        if (lightingDone || !lighting || showEmission) return false;
+        const auto& effects=lighting->shadowSettings;
+        return aoView!=AoView::bypass || lighting->shadows || effects.ssr.enabled ||
                effects.specular.enabled || effects.lights.enabled;
     }
 
     // Lighting can finish before transparency while bloom keeps the scene open.
     bool pending() const {
-        return lightingDone || bloom.pending() || (ao && ao->pending(aoView==AoView::casters));
+        return lightingDone || bloom.pending() || (lighting && lighting->geometry.pending(aoView==AoView::casters));
     }
 };
 
@@ -35,7 +35,7 @@ Renderer* create_renderer(const Settings& defaults) noexcept {
     auto* renderer=new (std::nothrow) Renderer;
     if (renderer) {
         renderer->bloomEnabled=defaults.bloom;
-        if (defaults.needsReplay()) renderer->ao.reset(new (std::nothrow) Gtao);
+        if (defaults.needsReplay()) renderer->lighting.reset(new (std::nothrow) Lighting);
     }
     return renderer;
 }
@@ -47,7 +47,7 @@ void cancel_scene(Renderer* frame) {
     frame->depth.reset();
     frame->lightingDone=false;
     frame->bloom.clear();
-    if (frame->ao) frame->ao->clear();
+    if (frame->lighting) frame->lighting->geometry.clear();
 }
 
 void stop_trace(Renderer* frame) {
@@ -79,8 +79,8 @@ void present_frame(Renderer* frame,IDirect3DDevice9* device) {
     cancel_scene(frame);
     frame->trace.present(device);
     frame->bloom.present();
-    if (frame->ao && frame->ao->t.coverage.surface && ++frame->ao->idle_frames >= 120)
-        frame->ao->t = {};
+    if (frame->lighting && frame->lighting->t.coverage.surface && ++frame->lighting->idle_frames >= 120)
+        frame->lighting->t = {};
 }
 
 void begin_scene(Renderer* frame, IDirect3DDevice9* d, const Msaa& aa,
@@ -103,13 +103,11 @@ void begin_scene(Renderer* frame, IDirect3DDevice9* d, const Msaa& aa,
     IDirect3DSurface9* depth = nullptr;
     if (FAILED(api->GetDepthStencilSurface(d, &depth)) || !depth) return;
     frame->depth.reset(depth);
-    if (frame->ao) {
-        auto& lighting=*frame->ao;
-        lighting.needRim = aoView==AoView::normal || aoView==AoView::fresnel;
+    if (frame->lighting) {
+        auto& lighting=*frame->lighting;
         // The full scene clear above established zero stencil. Only borrow
         // our own multisampled D24S8 while that invariant still holds.
         lighting.stencilAvailable = depth==aa.depth.get() && aoView!=AoView::shadow;
-        lighting.classifyDraws = aoView==AoView::casters;
         lighting.bleed = bleed;
         lighting.aoStrength = defaults.aoStrength;
         lighting.shadowSettings = shadows;
@@ -121,8 +119,18 @@ void begin_scene(Renderer* frame, IDirect3DDevice9* d, const Msaa& aa,
         lighting.shadowSettings.specular.debug=aoView==AoView::specular;
         lighting.shadows = !controls.showEmission &&
             (aoView==AoView::shadow || (shadows.enabled && (!diagnostic(aoView) || aoView==AoView::bounce)));
-        lighting.width = desc.Width;
-        lighting.height = desc.Height;
+        auto& geometry=lighting.geometry;
+        geometry.width=desc.Width;
+        geometry.height=desc.Height;
+        geometry.catalog=shadows.catalog;
+        const auto& effects=lighting.shadowSettings;
+        geometry.options={
+            .rim=aoView==AoView::normal || aoView==AoView::fresnel,
+            .specular=effects.specular.enabled || effects.specular.debug,
+            .reflections=effects.ssr.enabled || effects.ssr.debug,
+            .lights=effects.lights.active(),
+            .casters=lighting.shadows || aoView==AoView::casters
+        };
     }
     frame->aoView = aoView;
     frame->showEmission = controls.showEmission;
@@ -131,7 +139,7 @@ void begin_scene(Renderer* frame, IDirect3DDevice9* d, const Msaa& aa,
 
 // Submit the queued draws while the original depth and color pair is still bound.
 void before_clear(Renderer* frame, IDirect3DDevice9* d, DWORD flags) {
-    if (frame && frame->ao && (flags & D3DCLEAR_STENCIL)) frame->ao->stencilAvailable=false;
+    if (frame && frame->lighting && (flags & D3DCLEAR_STENCIL)) frame->lighting->stencilAvailable=false;
     if (frame && (frame->showEmission || frame->pending()) && (flags & D3DCLEAR_ZBUFFER) && !(flags & D3DCLEAR_TARGET)) {
         finish_scene(frame, d);
     }
@@ -157,14 +165,14 @@ void touch_surface(Renderer* frame, IDirect3DDevice9* d, const Msaa& aa, IDirect
 }
 
 static void finish_lighting(Renderer* frame, IDirect3DDevice9* d) {
-    if (!frame->ao || frame->lightingDone) return;
-    frame->ao->report={};
+    if (!frame->lighting || frame->lightingDone) return;
+    frame->lighting->report={};
     HRESULT replay=E_PENDING;
-    if (frame->ao->pending(frame->aoView==AoView::casters) && !frame->showEmission)
-        replay=frame->ao->render(d,frame->scene.get(),frame->depth.get(),frame->aoView);
-    if (frame->trace.sampling) frame->trace.shadowPass(*frame->ao,frame->aoView,replay);
+    if (frame->lighting->geometry.pending(frame->aoView==AoView::casters) && !frame->showEmission)
+        replay=frame->lighting->render(d,frame->scene.get(),frame->depth.get(),frame->aoView);
+    if (frame->trace.sampling) frame->trace.shadowPass(*frame->lighting,frame->aoView,replay);
     frame->lightingDone=true;
-    frame->ao->clear();
+    frame->lighting->geometry.clear();
 }
 
 void finish_scene(Renderer* frame, IDirect3DDevice9* d) {
@@ -212,10 +220,10 @@ void before_draw(Renderer* frame, IDirect3DDevice9* d) {
     IDirect3DPixelShader9* ps = nullptr;
     auto* api = d->lpVtbl;
     // Query actual state, including changes made via state blocks.
-    if (!frame->lightingDone && frame->ao && frame->ao->shadows && frame->ao->stencilAvailable) {
+    if (!frame->lightingDone && frame->lighting && frame->lighting->shadows && frame->lighting->stencilAvailable) {
         DWORD enabled=0;
         if (FAILED(api->GetRenderState(d,D3DRS_STENCILENABLE,&enabled)) || enabled)
-            frame->ao->stencilAvailable=false;
+            frame->lighting->stencilAvailable=false;
     }
     frame->pixel = {};
     if (SUCCEEDED(api->GetPixelShader(d, &ps))) {
@@ -235,7 +243,7 @@ void before_draw(Renderer* frame, IDirect3DDevice9* d) {
     // diagnostics at scene end so the particles cannot obscure their output.
     constexpr std::string_view sky="5dcc443b46f8b7a58124edc43c27ac437a5cae5021612fba9ada6288b2cdd777";
     DWORD blend=0,write=0;
-    if (z==D3DZB_TRUE && !frame->lightingDone && frame->ao && frame->ao->pending() &&
+    if (z==D3DZB_TRUE && !frame->lightingDone && frame->lighting && frame->lighting->geometry.pending() &&
         !frame->showEmission && !diagnostic(frame->aoView) && frame->pixel!=sky &&
         SUCCEEDED(api->GetRenderState(d,D3DRS_ALPHABLENDENABLE,&blend)) && blend &&
         SUCCEEDED(api->GetRenderState(d,D3DRS_ZWRITEENABLE,&write)) && !write)
@@ -251,7 +259,7 @@ void record_indexed(Renderer* frame, IDirect3DDevice9* d, D3DPRIMITIVETYPE type,
         IDirect3DVertexShader9* vs = nullptr;
         if (SUCCEEDED(d->lpVtbl->GetVertexShader(d,&vs))) {
             vertex = frame->vertices.identify(vs);
-            frame->ao->record(d,frame->pixel,vertex,{{},type,base,min,vertices,start,count});
+            frame->lighting->geometry.record(d,frame->pixel,vertex,{{},type,base,min,vertices,start,count});
         }
     }
     if (frame->bloomEnabled && !diagnostic(frame->aoView) &&

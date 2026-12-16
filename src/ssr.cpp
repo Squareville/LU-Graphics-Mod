@@ -1,4 +1,4 @@
-#include "gtao.h"
+#include "lighting.h"
 #include <bcrypt.h>
 #include <cstring>
 
@@ -74,7 +74,13 @@ bool stockMinifigGloss(IDirect3DBaseTexture9* texture) {
     return match!=0;
 }
 
-HRESULT Gtao::reflectScene(IDirect3DDevice9* d,IDirect3DSurface9* color,IDirect3DSurface9* depth) {
+HRESULT Lighting::reflectScene(IDirect3DDevice9* d,IDirect3DSurface9* color,IDirect3DSurface9* depth) {
+    auto& states=geometry.states;
+    const auto& draws=geometry.draws;
+    const auto& view=geometry.view;
+    const auto& projection=geometry.projection;
+    const auto& width=geometry.width;
+    const auto& height=geometry.height;
     const auto& cfg=shadowSettings.ssr;
     auto* api=d->lpVtbl;
     if (!ensure(d,ReduceDepth,reduceDepth) || !ensure(d,TraceRays,traceRays) ||
@@ -88,7 +94,7 @@ HRESULT Gtao::reflectScene(IDirect3DDevice9* d,IDirect3DSurface9* color,IDirect3
         if (FAILED(api->SetRenderState(d,k,v))) return E_FAIL;
     const float axes[]{view._11,view._21,view._31,0,view._12,view._22,view._32,0,view._13,view._23,view._33,view._43};
     if (FAILED(api->SetPixelShaderConstantF(d,1,axes,3))) return E_FAIL;
-    const AoState* prev=nullptr;
+    const ReplayState* prev=nullptr;
     HRESULT hr=draw_depth_equal_replay(d,t.raw,draws,[&](size_t i)->HRESULT {
         auto& s=states[i];
         if (!s.reflection) return S_FALSE;
@@ -102,7 +108,7 @@ HRESULT Gtao::reflectScene(IDirect3DDevice9* d,IDirect3DSurface9* color,IDirect3
         s.rim=Rim::none;
         s.control[0]=m.metal==Metal::none ? cfg.plastic : m.metal==Metal::brushed4 ? cfg.brushed : cfg.polished;
         s.control[2]=s.reflection;
-        s.values[std::size(AoState::keys)-1]=D3DCMP_EQUAL;
+        s.values[std::size(ReplayState::keys)-1]=D3DCMP_EQUAL;
         if (FAILED(api->SetRenderState(d,D3DRS_COLORWRITEENABLE,15)) ||
             FAILED(api->SetPixelShaderConstantF(d,5,s.fog,1)) || FAILED(s.apply(d,prev)) ||
             FAILED(s.bindGloss(d,prev))) return E_FAIL;

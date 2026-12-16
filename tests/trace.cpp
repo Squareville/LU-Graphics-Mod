@@ -1,6 +1,7 @@
 #include "fixture.h"
 #include "trace_vertices.h"
-#include "gtao.h"
+#include "geometry.h"
+#include "settings.h"
 
 namespace fixture {
 void traceTest(IDirect3DDevice9* d) {
@@ -34,8 +35,8 @@ void traceTest(IDirect3DDevice9* d) {
         lu::Catalog catalog;
         catalog.objects[1].group=catalog.objects[2].group=lu::Group::misc;
         catalog.objects[3].group=lu::Group::vehicles;
-        lu::Gtao frame;
-        frame.shadowSettings.catalog=&catalog;
+        lu::GeometryReplay frame;
+        frame.catalog=&catalog;
         frame.states.resize(4);
         frame.draws.resize(4);
         for (int i=0;i<4;++i) {
@@ -45,7 +46,7 @@ void traceTest(IDirect3DDevice9* d) {
             frame.draws[i].vertex_count=i<2 ? 16 : 16+i;
         }
         lu::matchOwners(frame,[](void* ctx,lot::Report emit,lot::Stats*) {
-            auto v=static_cast<lu::Gtao*>(ctx)->states[0].vb.get();
+            auto v=static_cast<lu::GeometryReplay*>(ctx)->states[0].vb.get();
             for (int id:{1,2,3}) {
                 if (id<3) emit(ctx,{0,id,16,v,nullptr,16,0});
                 emit(ctx,{0,id,18,v,nullptr,16,0});
@@ -63,7 +64,14 @@ void traceTest(IDirect3DDevice9* d) {
         require(catalog.meshes.size()==2 && catalog.meshes.at(6743).size()==1 &&
             catalog.meshes.at(6678).size()==1,"mesh syntax");
         for (int id:{6743,6678}) catalog.objects[id].group=lu::Group::other;
-        frame.states.clear();
+        require(frame.pending(true) && !frame.pending(),"caster-only replay");
+        frame.receivers=true;
+        require(frame.pending(),"receiver replay");
+        frame.failed=true;
+        require(!frame.pending(true) && !frame.pending(),"discard incomplete replay");
+        frame.clear();
+        require(!frame.pending(true) && !frame.pending() && frame.states.empty() &&
+                frame.draws.empty() && !frame.failed,"reset geometry for next scene");
         frame.states.resize(8);
         frame.draws.resize(8);
         for (unsigned i=0;i<8;++i) frame.draws[i].vertex_count=100+i;

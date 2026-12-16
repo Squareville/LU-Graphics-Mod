@@ -1,7 +1,7 @@
 #pragma once
 #include "passes.h"
 #include "ownership.h"
-#include "settings.h"
+#include "lights.h"
 #include <vector>
 #include <string_view>
 
@@ -12,7 +12,7 @@ enum class Rim { none, brick, vertex, texture, tinted, decal, count };
 enum class Caster { other, skinned, item };
 enum class Metal { none, polished2, polished3, brushed4 }; // TEXCOORD carrying world normal
 enum class PlasticReplay { automatic, plain, dualUV };
-struct AoMaterial {
+struct ReplayMaterial {
     std::string_view ps, vs;
     int clip, light;
     Caster caster;
@@ -40,13 +40,16 @@ struct AoMaterial {
     bool reflective() const { return specular>=0 || metal!=Metal::none || plastic!=PlasticReplay::automatic; }
 };
 
-bool glossDigest(IDirect3DTexture9* t,const D3DSURFACE_DESC& desc,BYTE (&digest)[32]);
-bool stockMinifigGloss(IDirect3DBaseTexture9* texture);
-const AoMaterial* lookupMaterial(std::string_view ps, std::string_view vs);
+const ReplayMaterial* lookupMaterial(std::string_view ps, std::string_view vs);
 bool modelOrigin(IDirect3DDevice9*, int clip, float* xyz);
 
+// Fixed for a scene. Capture only the attributes needed by enabled passes.
+struct CaptureOptions {
+    bool rim=false, specular=false, reflections=false, lights=false, casters=false;
+};
+
 // Cutouts and textured unlit receivers share the replay color sampler.
-struct AoState {
+struct ReplayState {
     static constexpr D3DRENDERSTATETYPE keys[]{
         D3DRS_CULLMODE,D3DRS_FILLMODE,D3DRS_SHADEMODE,D3DRS_CLIPPING,
         D3DRS_SCISSORTESTENABLE,D3DRS_DEPTHBIAS,D3DRS_SLOPESCALEDEPTHBIAS,D3DRS_ZFUNC
@@ -75,58 +78,27 @@ struct AoState {
     Rim pointRim=Rim::none;
     float pointGloss=0;
     float reflection=0;
-    void captureLighting(IDirect3DDevice9*,bool,bool,bool,bool);
+    void captureLighting(IDirect3DDevice9*,const CaptureOptions&);
     IDirect3DPixelShader9* shader = nullptr;
-    const AoMaterial* material = nullptr;
-    bool capture(IDirect3DDevice9*,const AoMaterial&,bool,bool,bool,bool);
-    HRESULT bindGloss(IDirect3DDevice9*,const AoState*) const;
-    HRESULT apply(IDirect3DDevice9*,const AoState*) const;
+    const ReplayMaterial* material = nullptr;
+    bool capture(IDirect3DDevice9*,const ReplayMaterial&,const CaptureOptions&);
+    HRESULT bindGloss(IDirect3DDevice9*,const ReplayState*) const;
+    HRESULT apply(IDirect3DDevice9*,const ReplayState*) const;
 };
 
-struct Gtao {
-    struct Targets { TextureTarget depth, coverage, linear, normals, raw, rim, shadowMask, scene;
-        std::array<TextureTarget,7> hierarchy;
-        TextureTarget reflections, reflectionScratch, hitDistance;
-    } t;
-    std::array<Com<IDirect3DPixelShader9>,7> reflectionMasks;
-    Com<IDirect3DPixelShader9> reduceDepth, traceRays, blurReflection, composeReflection;
-    HRESULT reflectScene(IDirect3DDevice9*,IDirect3DSurface9*,IDirect3DSurface9*);
-    std::array<Com<IDirect3DPixelShader9>,12> pointShaders,areaShaders;
-    Com<IDirect3DTexture9> ltc[2];
-    HRESULT addLocalLights(IDirect3DDevice9*,IDirect3DSurface9*,IDirect3DSurface9*);
-    ShadowSettings shadowSettings;
-    bool pickDown=false;
+struct GeometryReplay {
+    CaptureOptions options;
+    const Catalog* catalog=nullptr;
     std::vector<std::pair<BufferKey,size_t>> bindings;
     BrickMotion bricks;
-    bool classifyDraws=false;
-    bool stencilAvailable = false;
-    TextureTarget shadowMap, shadowColor;
-    Com<IDirect3DPixelShader9> shadowShader, softShadowShader, normalDebug;
-    std::array<Com<IDirect3DPixelShader9>,6> receiverShaders;
-    HRESULT blendReceivers(IDirect3DDevice9*, IDirect3DSurface9*, IDirect3DSurface9*, const float*);
-    struct ShadowReport {
-        HRESULT result=E_PENDING;
-        float sun[3]{};
-        bool found=false;
-    } report;
-    bool needRim = false, shadows = false;
-    HRESULT projectShadows(IDirect3DDevice9*, IDirect3DSurface9*, IDirect3DSurface9*, bool, bool);
-    float bleed=0, aoStrength=.5f;
-    Com<IDirect3DPixelShader9> bounce, filterBounce, surfaceBounce;
-    Com<IDirect3DPixelShader9> casterDebug, specularShader, mappedHighlight;
-    HRESULT addSpecular(IDirect3DDevice9*,IDirect3DSurface9*,IDirect3DSurface9*,bool);
-    Com<IDirect3DPixelShader9> linearize, normals, horizons, denoise, compose, covered, coveredCutout, coveredNormal, coveredVertex, coveredUnlit, coveredUnlitTexture;
-    std::array<Com<IDirect3DPixelShader9>,size_t(Rim::count)> rimShaders;
     std::vector<IndexedReplay> draws;
-    std::vector<AoState> states;
+    std::vector<ReplayState> states;
     D3DMATRIX view{}, projection{};
     UINT width = 0, height = 0;
-    unsigned idle_frames = 0;
     bool failed = false, receivers = false;
     void clear() { draws.clear(); states.clear(); failed = receivers = false; }
     bool pending(bool classify=false) const { return !failed && (classify ? !draws.empty() : receivers); }
     void record(IDirect3DDevice9*, std::string_view, std::string_view, IndexedReplay);
-    HRESULT prepare(IDirect3DDevice9*, const D3DSURFACE_DESC&, bool onlyShadow);
-    HRESULT render(IDirect3DDevice9*, IDirect3DSurface9*, IDirect3DSurface9*, AoView mode);
+    void classify(const Categories&);
 };
-}
+} // namespace lu

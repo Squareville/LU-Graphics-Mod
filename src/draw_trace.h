@@ -1,5 +1,5 @@
 #pragma once
-#include "gtao.h"
+#include "lighting.h"
 #include "trace_vertices.h"
 #include "../tools/LUGraphics/bindings.h"
 #include <bit>
@@ -112,17 +112,17 @@ public:
             sampling=true;
         }
     }
-    void shadowPass(const Gtao& ao,AoView mode,HRESULT replay) {
+    void shadowPass(const Lighting& lighting,AoView mode,HRESULT replay) {
         if (!shadows || !sampling) return;
         unsigned selected=0,characters=0,inputs=0;
-        for (const auto& state:ao.states) {
+        for (const auto& state:lighting.geometry.states) {
             selected+=state.selected;
             characters+=state.selected && state.group==Group::characters;
             inputs+=!state.cutout && state.material->light>=0;
         }
-        const auto& r=ao.report;
+        const auto& r=lighting.report;
         fprintf(shadows,"%u,%llu,%u,%u,%d,%zu,%d,%u,%u,%u,%d,%.8g,%.8g,%.8g,%08lx,%08lx,%d\n",
-            frame,elapsed,rows,unsigned(mode),ao.shadows,ao.states.size(),ao.receivers,selected,characters,inputs,
+            frame,elapsed,rows,unsigned(mode),lighting.shadows,lighting.geometry.states.size(),lighting.geometry.receivers,selected,characters,inputs,
             r.found,r.sun[0],r.sun[1],r.sun[2],DWORD(r.result),DWORD(replay),r.result==S_OK && SUCCEEDED(replay));
     }
     // Event indices point to the next draw. Query the native device so a
@@ -231,10 +231,10 @@ public:
                 fprintf(file,",%.9g",std::bit_cast<float>(value));
             else fprintf(file,",%lu",value);
         }
-        AoState probe{};
+        ReplayState probe{};
         if (m && m->reflective()) {
             probe.material=m;
-            probe.captureLighting(d,false,false,true,false);
+            probe.captureLighting(d,{.reflections=true});
         }
         fprintf(file,",%.9g\n",probe.reflection);
     }

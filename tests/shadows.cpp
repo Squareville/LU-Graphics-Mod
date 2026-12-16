@@ -1,5 +1,5 @@
 #include "fixture.h"
-#include "gtao.h"
+#include "geometry.h"
 
 namespace fixture {
 void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,const wchar_t* circle,int view,bool bench,int samples,bool dense) {

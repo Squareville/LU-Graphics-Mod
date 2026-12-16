@@ -80,7 +80,7 @@ endforeach()
 
 bake(trace_vertices TraceVS vs_3_0)
 bake(trace_vertices TracePS ps_3_0)
-add_library(graphics OBJECT ${shader_headers} src/renderer.cpp src/bloom.cpp src/gtao.cpp src/lights.cpp src/points.cpp src/ssr.cpp src/ownership.cpp src/shadows.cpp src/passes.cpp src/proxy.cpp src/settings.cpp src/hotkeys.cpp src/msaa.cpp)
+add_library(graphics OBJECT ${shader_headers} src/renderer.cpp src/geometry.cpp src/bloom.cpp src/gtao.cpp src/lights.cpp src/points.cpp src/ssr.cpp src/ownership.cpp src/shadows.cpp src/passes.cpp src/proxy.cpp src/settings.cpp src/hotkeys.cpp src/msaa.cpp)
 target_include_directories(graphics PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(graphics PUBLIC dxguid uuid bcrypt)
 add_library(d3d9 SHARED src/keyboard.cpp src/d3d9.def)
