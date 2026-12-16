@@ -1,7 +1,9 @@
 # LU Graphics
 
-Keep `d3d9.dll`, `LU-Graphics.ini` and `LU-ShadowCasters.ini` beside `legouniverse.exe`. The client loads the
-32-bit Direct3D 9 proxy automatically. Leave Lucurate and its load order unchanged.
+See [INSTALL.md](INSTALL.md) for the Windows mod package and LotProbe setup.
+The client loads the 32-bit Direct3D 9 proxy beside `legouniverse.exe` automatically.
+On 2026-12-16 the owner requested “Let's have them enabled by default” for
+SSR and local lights. Both are enabled in the supplied LU-Graphics.ini.
 
 Set `Samples` under `[MSAA]` to 0 (native), 2 or 4 and restart. Missing MSAA settings
 default to 4. Unrecognized values disable MSAA. If the adapter cannot support the
@@ -81,8 +83,8 @@ and “Whether a light excludes unlit shaders should be something the light itse
 The owner approved one namespace for nodes and emitters with “yes sounds good, go ahead and do it”.
 
 Install the updated LotProbe and place LU-Lights.ini and LU-Emitters.tsv beside
-LU-Graphics.ini. Set Enabled=1 under [Lights] in LU-Graphics.ini and restart.
-The shipped default is off. Each section of LU-Lights.ini defines one light per
+LU-Graphics.ini. Set Enabled=0 under [Lights] and restart to disable local lights.
+Each section of LU-Lights.ini defines one light per
 matching live render object. Multiple sections can use the same target.
 
 On 2026-12-15 the owner asked to “disable our lights when in the front-end/character select”.
@@ -226,7 +228,7 @@ or malformed transforms are outside this catalog.
 On 2026-12-15 the owner requested “25% for plastic. Polished metal, let's do 10%.”
 On 2026-12-15 the owner requested “Let's try the Fresnel-weighted blend you suggested.”
 
-Set Enabled=1 in [SSR] and restart. The shipped sample defaults to off.
+Set Enabled=0 in [SSR] and restart to disable reflections.
 **Ctrl+R** toggles only SSR. **Ctrl+T** cycles through the six isolated views
 and back to normal. Ctrl+0 still bypasses the entire mod.
 
@@ -954,7 +956,8 @@ readback per 20 timed frames. The final RGB checksum is computed outside the tim
 
 The fixture runs in isolated configuration directories. It checks edge coverage,
 depth occlusion, render state, target changes and recovery after a rejected reset.
-Copy only the two files in `build/package` to the Wonderland client repository. Preserve local INI edits on updates.
+The install step stages the proxy, catalogs, configuration and LTC notices.
+Build LotProbe separately and place it under `mods/LotProbe/` in the package.
 
 ## Scope
 

@@ -88,6 +88,7 @@ target_link_libraries(d3d9 PRIVATE graphics)
 target_link_options(d3d9 PRIVATE /Brepro)
 
 install(TARGETS d3d9 RUNTIME DESTINATION .)
+install(FILES INSTALL.md DESTINATION .)
 install(FILES LU-Graphics.ini LU-ShadowCasters.ini LU-Lights.ini LU-Emitters.tsv DESTINATION .)
 install(FILES third_party/ltc/LICENSE third_party/ltc/SOURCE.txt DESTINATION third_party/ltc)
 
@@ -320,7 +321,12 @@ if(BUILD_TESTING)
         if(mode STREQUAL "default" OR mode STREQUAL "shipped")
             set(enabled 1)
             if(mode STREQUAL "shipped")
+                # Require a reflected hit and clean misses with the shipped effects.
+                # The default fixture still checks open slopes with SSR disabled.
+                set(mask 12)
                 file(GENERATE OUTPUT "${dir}/LU-ShadowCasters.ini" INPUT "${CMAKE_CURRENT_SOURCE_DIR}/LU-ShadowCasters.ini")
+                file(GENERATE OUTPUT "${dir}/LU-Lights.ini" INPUT "${CMAKE_CURRENT_SOURCE_DIR}/LU-Lights.ini")
+                file(GENERATE OUTPUT "${dir}/LU-Emitters.tsv" INPUT "${CMAKE_CURRENT_SOURCE_DIR}/LU-Emitters.tsv")
                 file(GENERATE OUTPUT "${dir}/LU-Graphics.ini" INPUT "${CMAKE_CURRENT_SOURCE_DIR}/LU-Graphics.ini")
             endif()
             set(expected 4)
