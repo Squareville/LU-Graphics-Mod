@@ -71,10 +71,11 @@ struct AoState {
 
 struct Gtao {
     struct Targets { TextureTarget depth, coverage, linear, normals, raw, rim, shadowMask, scene;
+        std::array<TextureTarget,7> hierarchy;
         TextureTarget reflections, reflectionScratch, hitDistance;
     } t;
     std::array<Com<IDirect3DPixelShader9>,7> reflectionMasks;
-    Com<IDirect3DPixelShader9> traceRays, blurReflection, composeReflection;
+    Com<IDirect3DPixelShader9> reduceDepth, traceRays, blurReflection, composeReflection;
     HRESULT reflectScene(IDirect3DDevice9*,IDirect3DSurface9*,IDirect3DSurface9*);
     ShadowSettings shadowSettings;
     bool pickDown=false;

@@ -40,11 +40,48 @@ float4 Camera : register(c0); // reciprocal projection xy, near plane, max lengt
 float4 Pixel : register(c1); // inverse scene size, inverse trace size
 float4 Settings : register(c2); // strength, steps, debug, filter axis or grazing strength
 
+// Empty cells have an inverted range. Ignore sky when reducing mixed tiles.
+float2 RangeAt(float2 uv) {
+    float2 z=tex2D(LinearZ,uv).rg;
+    if (Pixel.x>0) return z.x>0 ? z.xx : float2(1e30,0);
+    return z;
+}
+float4 ReduceDepth(float2 uv:TEXCOORD0):COLOR0 {
+    // Camera.xy is source pitch, Camera.zw is destination size.
+    float2 q=(2*floor(uv*Camera.zw)+.5)*Camera.xy;
+    float2 a=RangeAt(q), b=RangeAt(q+float2(Camera.x,0));
+    float2 c=RangeAt(q+float2(0,Camera.y)), d=RangeAt(q+Camera.xy);
+    return float4(min(min(a.x,b.x),min(c.x,d.x)),max(max(a.y,b.y),max(c.y,d.y)),0,1);
+}
+sampler2D Z2 : register(s3);
+sampler2D Z4 : register(s4);
+sampler2D Z8 : register(s5);
+sampler2D Z16 : register(s6);
+sampler2D Z32 : register(s7);
+sampler2D Z64 : register(s8);
+sampler2D Z128 : register(s9);
+float2 TileRange(float2 cell,float size) {
+    float2 dims=ceil(round(1/Pixel.xy)/size);
+    float4 at=float4((cell+.5)/dims,0,0);
+    [branch] if (size<=2) return tex2Dlod(Z2,at).rg;
+    [branch] if (size<=4) return tex2Dlod(Z4,at).rg;
+    [branch] if (size<=8) return tex2Dlod(Z8,at).rg;
+    [branch] if (size<=16) return tex2Dlod(Z16,at).rg;
+    [branch] if (size<=32) return tex2Dlod(Z32,at).rg;
+    [branch] if (size<=64) return tex2Dlod(Z64,at).rg;
+    return tex2Dlod(Z128,at).rg;
+}
 float3 Decode(float2 rg) {
     float2 f=rg*2-1;
     float3 n=float3(f,1-dot(abs(f),1));
     n.xy-=float2(f.x>=0 ? 1 : -1,f.y>=0 ? 1 : -1)*saturate(-n.z);
     return normalize(n);
+}
+// Use a fixed native pixel per trace cell. Even extents choose the second
+// pixel, odd extents start at the first so the final cell stays in bounds.
+float4 Grid : register(c3); // xy native stride, zw first native pixel index
+float2 Receiver(float2 at) {
+    return (floor(at/Pixel.zw)*Grid.xy+Grid.zw+.5)*Pixel.xy;
 }
 float2 Snap(float2 uv) { return (floor(uv/Pixel.xy)+.5)*Pixel.xy; }
 // Use the same relative depth tolerance for hit validation and color reconstruction.
@@ -82,7 +119,7 @@ float4 HitColor(float2 uv,float target,float diameter) {
 }
 float4 TraceRays(float2 uv:TEXCOORD0,out float4 rayLength:COLOR1):COLOR0 {
     rayLength=0;
-    uv=Snap(uv);
+    uv=Receiver(uv);
     float4 m=tex2D(Mask,uv);
     float z=tex2D(LinearZ,uv).r;
     if (m.b==0 || z<=0) return 0;
@@ -109,63 +146,71 @@ float4 TraceRays(float2 uv:TEXCOORD0,out float4 rayLength:COLOR1):COLOR0 {
     float2 edge=float2(delta.x>0 ? 1-uv.x : uv.x,delta.y>0 ? 1-uv.y : uv.y);
     float2 limit=edge/max(abs(delta),1e-7);
     float stop=min(1,min(limit.x,limit.y));
-    // Walk in major-axis pixels with a few contiguous samples at contact.
-    // Subdivide the remaining visible line uniformly within the quality budget.
     float pixels=stop*lengthPx;
-    float stride=max(1,(pixels-5)/(Settings.y-4));
     float invStart=1/origin.z, slope=(1/end.z-invStart)/lengthPx;
     float2 stepUV=delta/lengthPx;
     float prev=1, prevZ=1/(invStart+slope);
-    float prevSurface=tex2Dlod(LinearZ,float4(uv+stepUV,0,0)).r;
     float direction=dir.z>=0 ? 1 : -1;
-    [loop] for (int i=0;i<64;++i) {
-        if (prev>=pixels || i>=Settings.y) break;
-        float t=min(pixels,prev+(i<4 ? 1 : stride));
-        float surface=tex2Dlod(LinearZ,float4(uv+stepUV*t,0,0)).r;
-        float rayZ=1/(invStart+slope*t);
-        // Require a crossing, not proximity to a thickened depth sample.
-        // A new layer can also enter between samples at a silhouette.
-        bool crossed=(rayZ-surface)*direction>=0 &&
-            ((surface-prevZ)*direction>=0 || (prevSurface>0 && (prevSurface-prevZ)*direction>0));
-        if (surface>0 && crossed && (prevZ-surface)*direction<=surface*.006) {
-            float lo=prev,hi=t;
-            // Retain the depth on the far side of the bracket. Refine to
-            // subpixel accuracy, then intersect that layer in reciprocal Z.
-            float target=surface;
-            [loop] for (int j=0;j<7 && hi-lo>.5;++j) {
-                float mid=(lo+hi)*.5;
-                float sampleZ=tex2Dlod(LinearZ,float4(uv+stepUV*mid,0,0)).r;
-                float midZ=1/(invStart+slope*mid);
-                // On a ray toward the camera, the gap before a foreground
-                // silhouette still samples the receiver behind the ray.
-                // Do not move the bracket onto that background layer.
-                if (sampleZ<=0 || (midZ-sampleZ)*direction<0 ||
-                    (prevZ-sampleZ)*direction>sampleZ*.006) lo=mid;
-                else { hi=mid; target=sampleZ; }
+    float2 stepPx=stepUV/Pixel.xy;
+    float2 invStep=1/max(abs(stepPx),1e-8);
+    float size=1, visits=0;
+    float4 found=0;
+    [loop] for (int i=0;i<128;++i) {
+        if (prev>=pixels || visits>=Settings.y) break;
+        visits+=1;
+        float t=min(pixels,prev+1);
+        if (size>1) {
+            // Only skip samples inside this tile. Stop short of an exact
+            // boundary so the next tile always gets a chance to intersect.
+            float2 at=(uv+stepUV*t)/Pixel.xy;
+            float2 cell=floor(at/size);
+            float2 local=at-cell*size;
+            float2 exitPx=lerp(local,size-local,step(0,stepPx))*invStep;
+            float last=min(pixels,t+max(0,ceil(min(exitPx.x,exitPx.y))-1));
+            float lastZ=1/(invStart+slope*last);
+            float2 bounds=TileRange(cell,size);
+            if (max(prevZ,lastZ)<bounds.x || min(prevZ,lastZ)>bounds.y) {
+                prev=last;
+                prevZ=lastZ;
+                size=min(128,size*2);
+            } else size*=.5;
+        } else {
+            float surface=tex2Dlod(LinearZ,float4(uv+stepUV*t,0,0)).r;
+            float rayZ=1/(invStart+slope*t);
+            // Only a native-resolution crossing can contribute a hit.
+            if (surface>0 && (rayZ-surface)*direction>=0 && (surface-prevZ)*direction>=0) {
+                // The final interval is at most one pixel. Solve for this
+                // layer in reciprocal depth, then validate the actual texel.
+                float hit=t;
+                if (abs(slope)>1e-10) hit=clamp((1/surface-invStart)/slope,prev,t);
+                float2 pos=uv+stepUV*hit;
+                float target=tex2Dlod(LinearZ,float4(pos,0,0)).r;
+                float depth=1/(invStart+slope*hit);
+                float dist=reach*(hit/lengthPx)*depth/end.z;
+                float2 border=min(pos,1-pos);
+                float confidence=saturate(min(border.x,border.y)*16)*saturate(4*(1-dist/Camera.w))*
+                    DepthWeight(target,depth)*saturate((hit-1)*.25);
+                // A crossing at a depth discontinuity can fail validation.
+                // Keep marching instead of losing the rest of this ray.
+                // Compare the actual depth texel center with the originating
+                // plane. Sloped pavement can change Z substantially in two pixels.
+                float3 candidate=float3((Snap(pos)-.5)*proj,1)*target;
+                if (target>0 && dot(candidate-p,n)>bias && confidence>0) {
+                    found=float4(pos,target,confidence);
+                    rayLength=dist;
+                    break;
+                }
             }
-            float hit=hi;
-            if (abs(slope)>1e-10) hit=clamp((1/target-invStart)/slope,lo,hi);
-            float2 pos=uv+stepUV*hit;
-            target=tex2Dlod(LinearZ,float4(pos,0,0)).r;
-            float depth=1/(invStart+slope*hit);
-            float dist=reach*(hit/lengthPx)*depth/end.z;
-            float2 border=min(pos,1-pos);
-            float confidence=saturate(min(border.x,border.y)*16)*saturate(4*(1-dist/Camera.w))*
-                DepthWeight(target,depth)*saturate((hit-1)*.25);
-            // A crossing at a depth discontinuity can fail validation.
-            // Keep marching instead of losing the rest of this ray.
-            // Compare the actual depth texel center with the originating
-            // plane. Sloped pavement can change Z substantially in two pixels.
-            float3 candidate=float3((Snap(pos)-.5)*proj,1)*target;
-            if (target>0 && dot(candidate-p,n)>bias && confidence>0) {
-                rayLength=dist;
-                return HitColor(pos,target,m.a*dist/(depth*Camera.y*Pixel.y))*confidence;
-            }
+            prev=t;
+            prevZ=rayZ;
+            if (prev>=5) size=2;
         }
-        prev=t;
-        prevZ=rayZ;
-        prevSurface=surface;
     }
+    if (found.w>0) {
+        if (Settings.z==6) return float4(visits/Settings.y,1,0,1);
+        return HitColor(found.xy,found.z,m.a*rayLength.x/(found.z*Camera.y*Pixel.y))*found.w;
+    }
+    if (Settings.z==6) return prev<pixels ? float4(1,0,0,1) : float4(0,0,visits/Settings.y,1);
     return 0;
 }
 
@@ -188,13 +233,13 @@ float Sigma(float roughness,float travel,float z) {
 // Filter premultiplied radiance and confidence together. A missed ray on
 // this surface contributes zero, while a different surface contributes no weight.
 float4 BlurReflection(float2 uv:TEXCOORD0):COLOR0 {
-    float4 m=tex2D(Mask,Snap(uv));
-    float z=tex2D(LinearZ,Snap(uv)).r;
+    float4 m=tex2D(Mask,Receiver(uv));
+    float z=tex2D(LinearZ,Receiver(uv)).r;
     float4 total=tex2D(Reflected,uv);
     if (m.b<=0 || z<=0 || m.a==0) return total;
     float3 n=Decode(m.xy);
     float2 proj=Camera.xy*float2(2,-2);
-    float3 p=float3((Snap(uv)-.5)*proj,1)*z;
+    float3 p=float3((Receiver(uv)-.5)*proj,1)*z;
     float2 axis=Settings.w==0 ? float2(Pixel.z,0) : float2(0,Pixel.w);
     float travel=tex2Dlod(Distance,float4(uv,0,0)).r;
     float sigma=Sigma(m.a,travel,z);
@@ -208,7 +253,7 @@ float4 BlurReflection(float2 uv:TEXCOORD0):COLOR0 {
     [loop] for(int i=-limit;i<=limit;++i) {
         if (i==0) continue;
         float2 at=uv+axis*i;
-        float2 q=Snap(at);
+        float2 q=Receiver(clamp(at,.5*Pixel.zw,1-.5*Pixel.zw));
         float4 other=tex2Dlod(Mask,float4(q,0,0));
         float depth=tex2Dlod(LinearZ,float4(q,0,0)).r;
         float neighbor=tex2Dlod(Distance,float4(at,0,0)).r;
@@ -226,15 +271,40 @@ float4 BlurReflection(float2 uv:TEXCOORD0):COLOR0 {
     }
     return total/weights;
 }
-float4 Tap(float2 at,float3 n,float z,float roughness,float travel,float weight,inout float weights) {
-    float4 m=tex2Dlod(Mask,float4(Snap(at),0,0));
-    float sampleZ=tex2Dlod(LinearZ,float4(Snap(at),0,0)).r;
-    float4 value=tex2Dlod(Reflected,float4(at,0,0));
-    float neighbor=tex2Dlod(Distance,float4(at,0,0)).r;
-    float w=weight*saturate(1-abs(sampleZ-z)/(.02*z))*saturate(10*(dot(n,Decode(m.xy))-.9));
-    w*=Agreement(travel,neighbor)*(m.b>0 && m.a==roughness);
-    weights+=w;
-    return value*w;
+// Quadratic B-spline weights are continuous across trace-cell boundaries.
+float2 Kernel(float2 d) {
+    float2 inner=.75-d*d;
+    float2 outer=max(1.5-abs(d),0);
+    return lerp(inner,.5*outer*outer,step(.5,abs(d)));
+}
+float4 Reconstruct(float2 uv,float3 n,float z,float roughness) {
+    float2 grid=(floor(uv/Pixel.xy)-Grid.zw)*.5;
+    float2 closest=floor(grid+.5);
+    float2 proj=Camera.xy*float2(2,-2);
+    float3 p=float3((uv-.5)*proj,1)*z;
+    float4 sum=0;
+    float weights=0, travel=0;
+    // Visit the nearest sample first. A different receiver must not supply
+    // a reference travel distance, even if it has a valid reflection.
+    [loop] for (int i=0;i<9;++i) {
+        int k=i==0 ? 4 : i<=4 ? i-1 : i;
+        float2 cell=closest+float2(k%3,k/3)-1;
+        float2 wxy=Kernel(cell-grid);
+        float2 at=(cell+.5)*Pixel.zw;
+        float2 q=Receiver(clamp(at,.5*Pixel.zw,1-.5*Pixel.zw));
+        float4 other=tex2Dlod(Mask,float4(q,0,0));
+        float depth=tex2Dlod(LinearZ,float4(q,0,0)).r;
+        float3 offset=float3((q-.5)*proj,1)*depth-p;
+        float error=min(abs(depth-z),abs(dot(n,offset)));
+        float w=wxy.x*wxy.y*saturate(1-error/(.02*z))*saturate(10*(dot(n,Decode(other.xy))-.9));
+        w*=(other.b>0 && depth>0 && other.a==roughness);
+        float neighbor=tex2Dlod(Distance,float4(at,0,0)).r;
+        if (i==0 && w>0) travel=neighbor;
+        w*=Agreement(travel,neighbor);
+        weights+=w;
+        sum+=tex2Dlod(Reflected,float4(at,0,0))*w;
+    }
+    return sum/max(weights,.001);
 }
 float4 ComposeReflection(float2 uv:TEXCOORD0,out float zOut:DEPTH):COLOR0 {
     float4 m=tex2D(Mask,uv);
@@ -247,6 +317,7 @@ float4 ComposeReflection(float2 uv:TEXCOORD0,out float zOut:DEPTH):COLOR0 {
     zOut=saturate(center-.5*(sx+sy));
     if (Settings.z==1) return float4(m.a,m.b,0,1);
     if (Settings.z==2) return m.bbbb;
+    if (Settings.z==6) return tex2Dlod(Reflected,float4(uv,0,0));
     if (m.b<=0 || z<=0) return 0;
     float3 n=Decode(m.xy);
     float4 sum;
@@ -255,15 +326,7 @@ float4 ComposeReflection(float2 uv:TEXCOORD0,out float zOut:DEPTH):COLOR0 {
     [branch] if (all(Pixel.xy==Pixel.zw)) {
         sum=tex2Dlod(Reflected,float4(uv,0,0));
     } else {
-        float2 cell=uv/Pixel.zw-.5, f=frac(cell);
-        float2 a=(floor(cell)+.5)*Pixel.zw;
-        float travel=tex2Dlod(Distance,float4(uv,0,0)).r;
-        float weights=0;
-        sum=Tap(a,n,z,m.a,travel,(1-f.x)*(1-f.y),weights);
-        sum+=Tap(a+float2(Pixel.z,0),n,z,m.a,travel,f.x*(1-f.y),weights);
-        sum+=Tap(a+float2(0,Pixel.w),n,z,m.a,travel,(1-f.x)*f.y,weights);
-        sum+=Tap(a+Pixel.zw,n,z,m.a,travel,f.x*f.y,weights);
-        sum/=max(weights,.001);
+        sum=Reconstruct(uv,n,z,m.a);
     }
     if (Settings.z==3) return float4(sum.rgb/max(sum.a,.001),1);
     if (Settings.z==4) return sum.aaaa;

@@ -80,7 +80,7 @@ On 2026-12-15 the owner requested “25% for plastic. Polished metal, let's do 1
 On 2026-12-15 the owner requested “Let's try the Fresnel-weighted blend you suggested.”
 
 Set Enabled=1 in [SSR] and restart. The shipped sample defaults to off.
-**Ctrl+R** toggles only SSR. **Ctrl+T** cycles through the five isolated views
+**Ctrl+R** toggles only SSR. **Ctrl+T** cycles through the six isolated views
 and back to normal. Ctrl+0 still bypasses the entire mod.
 
 | Setting | Default | Meaning |
@@ -92,8 +92,8 @@ and back to normal. Ctrl+0 still bypasses the entire mod.
 | PolishedMetal | 10 | Metallic shaders without a noise sampler, percent |
 | BrushedMetal | 55 | Metallic shaders with a noise sampler, percent |
 | MaxDistance | 40 | Maximum ray length in world units, 1 to 1024 |
-| Quality | 2 | 1, 2 and 3 allow up to 16, 32 and 64 steps respectively |
-| Debug | 0 | 0 normal, 1 roughness in red and weight in green, 2 mask, 3 hit color, 4 confidence, 5 weighted contribution |
+| Quality | 2 | 1, 2 and 3 allow up to 32, 64 and 128 tile or pixel visits respectively |
+| Debug | 0 | 0 normal, 1 roughness in red and weight in green, 2 mask, 3 hit color, 4 confidence, 5 weighted contribution, 6 traversal cost |
 
 On 2026-12-15 the owner reported "I'm not seeing the blur" and
 "characters are barely receiving SSR" and approved all three changes.
@@ -119,9 +119,22 @@ The metallic finish is inferred from the noise sampler. The client supplies
 no explicit finish label. The original cubemap remains visible on a miss.
 
 After opaque lighting, the mod replays reflective materials against the
-single-sample scene depth and resolves the shaded color. Rays take four single-pixel steps near contact and distribute the remaining
-steps across the visible line. They refine crossings in reciprocal depth
-and continue after a rejected candidate.
+single-sample scene depth and resolves the shaded color.
+
+On 2026-12-15 the owner requested “Let's do hierarchal depth tracing”.
+
+SSR builds seven levels of minimum and maximum linear depth, covering
+2×2 through 128×128 native pixels. Empty sky contributes no depth.
+After four single-pixel steps near contact, rays skip tiles whose depth
+ranges cannot intersect the ray. Overlapping tiles are subdivided until
+a native pixel can be tested. Rays solve crossings in reciprocal depth
+and continue after a rejected candidate. Each frame uses only its own
+depth and color.
+
+Ctrl+T view 6 shows hits in green, shading toward yellow as the search
+gets more expensive. Blue shows completed misses, with brighter blue for
+longer searches. Red marks rays that ran out of visits. Black indicates
+pixels that did not start a search.
 
 On 2026-12-15 the owner requested “Let's fix the self-intersection before touching compositing.”
 Rays start a quarter pixel above the receiver along the camera-facing normal,
@@ -148,6 +161,15 @@ On 2026-12-15 the owner requested “Commit cleanly here and then let's proceed 
 Each blur pass samples every texel within its radius, up to 12 trace pixels
 on either side. The outer pair gains weight continuously as the radius grows.
 Each sample passes the receiver and hit checks before its color contributes.
+
+On 2026-12-15 the owner requested “Yeah let's improve its reconstruction quality”.
+At half resolution, each ray starts on a consistent native pixel within its
+2×2 cell. Odd dimensions include both endpoints. The blur and final composite
+use the same sample positions. A 3×3 quadratic B-spline reconstructs color
+and confidence together. Samples on a slope can agree with the receiving
+plane even when their depths differ. Normal and roughness checks limit
+mixing across edges. Only a compatible nearest sample supplies the reference
+ray length.
 
 On 2026-12-15 the owner chose “Full resolution and 35% roughness” for a local trial.
 FullResolution=1 traces and filters one reflection per scene pixel and skips

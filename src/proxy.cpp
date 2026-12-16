@@ -40,7 +40,7 @@ D3DMULTISAMPLE_TYPE ReadSettings(bool& bloom, bool& debug, bool& gtao, int& aoDe
     ssr.brushed=.01f*option(L"BrushedMetal",55,0,100);
     ssr.distance=float(option(L"MaxDistance",40,1,1024));
     ssr.quality=option(L"Quality",2,1,3);
-    ssr.debug=ssr.enabled ? option(L"Debug",0,0,5) : 0;
+    ssr.debug=ssr.enabled ? option(L"Debug",0,0,6) : 0;
     auto& spec=shadows.specular;
     spec.enabled=GetPrivateProfileIntW(L"AmbientSpecular",L"Enabled",0,path)==1;
     spec.debug=spec.enabled && GetPrivateProfileIntW(L"AmbientSpecular",L"Debug",0,path)==1;
@@ -252,7 +252,7 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* iface, const RECT* src, cons
             }
             if (pressed('T',proxy->keyReflectionView)) {
                 proxy->showEmission=false;
-                ssr.debug=proxy->aoView==AoView::reflection ? (ssr.debug+1)%6 : 1;
+                ssr.debug=proxy->aoView==AoView::reflection ? (ssr.debug+1)%7 : 1;
                 proxy->aoView=ssr.debug ? AoView::reflection : AoView::normal;
             }
         }

@@ -12,6 +12,7 @@ namespace {
 #include "Metal2.h"
 #include "Metal3.h"
 #include "Metal4.h"
+#include "ReduceDepth.h"
 #include "TraceRays.h"
 #include "ComposeReflection.h"
 
@@ -76,7 +77,7 @@ bool stockMinifigGloss(IDirect3DBaseTexture9* texture) {
 HRESULT Gtao::reflectScene(IDirect3DDevice9* d,IDirect3DSurface9* color,IDirect3DSurface9* depth) {
     const auto& cfg=shadowSettings.ssr;
     auto* api=d->lpVtbl;
-    if (!ensure(d,TraceRays,traceRays) ||
+    if (!ensure(d,ReduceDepth,reduceDepth) || !ensure(d,TraceRays,traceRays) ||
         !ensure(d,BlurReflection,blurReflection) || !ensure(d,ComposeReflection,composeReflection)) return E_FAIL;
     // The AO composite has consumed raw visibility. Reuse that RGBA8 target.
     for (DWORD slot=0;slot<4;++slot) api->SetTexture(d,slot,nullptr);
@@ -122,16 +123,33 @@ HRESULT Gtao::reflectScene(IDirect3DDevice9* d,IDirect3DSurface9* color,IDirect3
     auto& distance=t.hitDistance;
     if (!distance.surface && FAILED(create_texture_target(d,hit.width,hit.height,distance,D3DFMT_R32F)))
         return E_FAIL;
+    const float stride=cfg.fullResolution ? 1.f : 2.f;
+    auto first=[&](UINT extent) { return cfg.fullResolution || extent%2 ? 0.f : 1.f; };
     float params[]{1/projection._11,1/projection._22,-projection._43/projection._33,cfg.distance,
-        1.f/width,1.f/height,1.f/hit.width,1.f/hit.height,cfg.strength,float(8<<cfg.quality),float(cfg.debug),0};
-    IDirect3DTexture9* scene[]{t.scene.texture.get()};
+        1.f/width,1.f/height,1.f/hit.width,1.f/hit.height,cfg.strength,float(16<<cfg.quality),float(cfg.debug),0,
+        stride,stride,first(width),first(height)};
+    // 2x2 through 128x128 cells in native pixels, even at half trace resolution.
+    // Separate targets keep the last row and column at odd dimensions.
+    IDirect3DTexture9* scene[1+std::tuple_size_v<decltype(t.hierarchy)>]{t.scene.texture.get()};
+    TextureTarget* src=&t.linear;
+    for (size_t i=0;i<t.hierarchy.size();++i) {
+        auto& level=t.hierarchy[i];
+        if (!level.surface && FAILED(create_texture_target(d,(src->width+1)/2,(src->height+1)/2,
+            level,D3DFMT_G32R32F))) return E_FAIL;
+        float reduce[]{1.f/src->width,1.f/src->height,float(level.width),float(level.height),
+                       i==0 ? 1.f : 0.f,0,0,0};
+        if (FAILED(hr=draw_pixel_pass(d,level.surface.get(),level.width,level.height,reduceDepth.get(),
+            src->texture.get(),D3DTEXF_POINT,reduce))) return hr;
+        scene[i+1]=level.texture.get();
+        src=&level;
+    }
     if (FAILED(hr=draw_pixel_pass(d,hit.surface.get(),hit.width,hit.height,traceRays.get(),
         t.linear.texture.get(),D3DTEXF_POINT,params,t.raw.texture.get(),false,scene,true,nullptr,nullptr,false,false,16,distance.surface.get())))
         return hr;
     auto& scratch=t.reflectionScratch;
     if (!scratch.surface && FAILED(create_texture_target(d,hit.width,hit.height,scratch,D3DFMT_A8R8G8B8)))
         return E_FAIL;
-    for (int axis=0;axis<2;++axis) {
+    for (int axis=0;axis<2 && cfg.debug!=6;++axis) {
         params[11]=float(axis);
         IDirect3DTexture9* source[]{(axis ? scratch : hit).texture.get(),distance.texture.get()};
         if (FAILED(hr=draw_pixel_pass(d,(axis ? hit : scratch).surface.get(),hit.width,hit.height,

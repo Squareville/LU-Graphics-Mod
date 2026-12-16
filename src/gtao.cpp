@@ -576,7 +576,7 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
     };
     try { hr = run(); } catch (const std::bad_alloc&) { hr = E_OUTOFMEMORY; }
     api->SetRenderTarget(d,1,nullptr);
-    for (DWORD i=0;i<(reflect ? 8u : 4u);++i) api->SetTexture(d,i,nullptr);
+    for (DWORD i=0;i<(reflect ? 3u+t.hierarchy.size() : 4u);++i) api->SetTexture(d,i,nullptr);
     api->SetDepthStencilSurface(d,nullptr);
     for (auto restored : {api->SetRenderTarget(d,0,color),api->SetDepthStencilSurface(d,depth),
                           block->lpVtbl->Apply(block),api->SetViewport(d,&vp)})

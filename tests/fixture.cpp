@@ -18,6 +18,69 @@ void require(bool value, const char* operation) {
 }
 
 #include "BlurReflection.h"
+#include "ComposeReflection.h"
+
+void reconstructionTest(IDirect3DDevice9* d) {
+    auto api=d->lpVtbl;
+    Com<IDirect3DPixelShader9> shader;
+    check(lu::create_pixel_shader(d,reinterpret_cast<const DWORD*>(ComposeReflection),shader),"compose shader");
+    for (int size:{16,17}) {
+        int half=(size+1)/2, first=size%2 ? 0 : 1, center=8+first;
+        lu::TextureTarget mask,color,distance,result;
+        for (auto* t:{&mask,&result})
+            check(lu::create_texture_target(d,size,size,*t,D3DFMT_A8R8G8B8),"native target");
+        for (auto* t:{&color,&distance})
+            check(lu::create_texture_target(d,half,half,*t,D3DFMT_A8R8G8B8),"trace target");
+        auto fill=[&](lu::TextureTarget& t,DWORD value,RECT* r=nullptr) {
+            check(api->ColorFill(d,t.surface.get(),r,value),"reconstruction input");
+        };
+        // x + z = constant in view space. Adjacent pixels differ by more
+        // than the raw depth tolerance, despite lying on the same plane.
+        fill(mask,0x59bf80ff);
+        IDirect3DTexture9* linear=nullptr;
+        check(api->CreateTexture(d,size,size,1,0,D3DFMT_R32F,D3DPOOL_MANAGED,&linear,nullptr),"linear depth");
+        Com<IDirect3DTexture9> depth(linear);
+        D3DLOCKED_RECT plane{};
+        check(linear->lpVtbl->LockRect(linear,0,&plane,nullptr,0),"plane lock");
+        for (int y=0;y<size;++y) {
+            auto row=reinterpret_cast<float*>(static_cast<BYTE*>(plane.pBits)+y*plane.Pitch);
+            for (int x=0;x<size;++x) row[x]=.35f*size/(2*x+1);
+            if (y==2) row[center+1]=.125f;
+        }
+        check(linear->lpVtbl->UnlockRect(linear,0),"plane unlock");
+        RECT differentMaterial{center+1,3,center+2,4};
+        fill(mask,0x19bf80ff,&differentMaterial);
+        fill(color,0);
+        RECT highlight{4,0,5,half};
+        fill(color,0xffffffff,&highlight);
+        fill(distance,0xffffffff);
+        float params[]{1,1,0,0,1.f/size,1.f/size,1.f/half,1.f/half,0,0,4,0,2,2,float(first),float(first)};
+        IDirect3DTexture9* inputs[]{color.texture.get(),distance.texture.get(),depth.get()};
+        check(api->BeginScene(d),"compose begin");
+        check(lu::draw_pixel_pass(d,result.surface.get(),size,size,shader.get(),depth.get(),
+            D3DTEXF_POINT,params,mask.texture.get(),false,inputs,true),"compose pass");
+        check(api->EndScene(d),"compose end");
+        IDirect3DSurface9* surface=nullptr;
+        check(api->CreateOffscreenPlainSurface(d,size,size,D3DFMT_A8R8G8B8,D3DPOOL_SYSTEMMEM,&surface,nullptr),"compose surface");
+        Com<IDirect3DSurface9> read(surface);
+        check(api->GetRenderTargetData(d,result.surface.get(),surface),"compose copy");
+        D3DLOCKED_RECT data{};
+        check(surface->lpVtbl->LockRect(surface,&data,nullptr,D3DLOCK_READONLY),"compose lock");
+        auto sample=[&](int x,int y) {
+            auto row=static_cast<BYTE*>(data.pBits)+y*data.Pitch;
+            return int(reinterpret_cast<DWORD*>(row)[center+x]&255);
+        };
+        std::printf("width %d confidence %d %d %d %d %d\n",size,sample(-2,8),sample(-1,8),sample(0,8),sample(1,8),sample(2,8));
+        for (int i:{-1,1}) {
+            require(std::abs(sample(i,8)-128)<=4,"slope lost midpoint");
+            require(std::abs(sample(i*2,8)-32)<=4,"asymmetric reconstruction");
+        }
+        require(std::abs(sample(0,8)-191)<=4,"highlight peak");
+        require(!sample(1,2) && !sample(1,3),"reflection crossed receiver boundary");
+        check(surface->lpVtbl->UnlockRect(surface),"compose unlock");
+        for (DWORD i=0;i<5;++i) check(api->SetTexture(d,i,nullptr),"unbind compose input");
+    }
+}
 
 // Move a one-pixel highlight across the old two-to-three pixel stride threshold.
 // Adjacent scanlines also exercise a half-pixel shift and a depth discontinuity.
@@ -47,7 +110,7 @@ void spatialTest(IDirect3DDevice9* d) {
         fill(color,0x80808080,mid,mid+2,2,1);
         fill(depth,0xff800000,mid,mid+3,1,1);
         constexpr float pitch=1.f/size;
-        float params[]{1,4,0,0,pitch,pitch,pitch,pitch,0,0,0,float(axis)};
+        float params[]{1,4,0,0,pitch,pitch,pitch,pitch,0,0,0,float(axis),1,1,0,0};
         IDirect3DTexture9* inputs[]{color.texture.get(),distance.texture.get()};
         check(api->BeginScene(d),"blur begin");
         check(lu::draw_pixel_pass(d,result.surface.get(),size,size,shader.get(),depth.texture.get(),
@@ -1140,7 +1203,7 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
                         check(api->SetPixelShaderConstantF(d,5,white,1),"mapped specular");
                         check(api->SetPixelShaderConstantF(d,6,off,1),"mapped rim");
                     }
-                } else if (mask==15) {
+                } else if (mask==15 || mask==16) {
                     const float blueRail[]{0,0,.6f,1}, orangeBackdrop[]{.6f,.3f,0,1};
                     check(api->SetVertexShaderConstantF(d,17,nearObject ? blueRail : orangeBackdrop,1),"rail colors");
                 } else if (mask>=3) check(api->SetVertexShaderConstantF(d,17,(pavement || nearObject!=(grazing && !darkReflection)) ? ambient : ssr ? off : neutral,1),"bounce donor");
@@ -1154,9 +1217,10 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
                 else if (scene == 3) { scale *= 18; z = 26.5f; }
                 const float sx = pavement ? scale*.8f : scene == 4 ? 0.f : scale*slope;
                 const float sy = pavement ? 0.f : scene == 4 ? scale*3.2f : sx*.4f;
-                // Sixteen pixels wide, aligned to pixel boundaries to avoid partial MSAA coverage.
-                const float span=mask==15 && nearObject ? 64.f*(z+.5f)/width : scale;
-                const float shift=mask==15 && nearObject ? (span-z-.5f)/width : 0;
+                // Pixel-aligned rails. Test a narrower target at the default traversal budget.
+                const bool rail=(mask==15 || mask==16) && nearObject;
+                const float span=rail ? (mask==16 ? 32.f : 64.f)*(z+.5f)/width : scale;
+                const float shift=rail ? (span-z-.5f)/width : 0;
                 const float wvp[]{span,0,0,shift, 0,scale,0,0, sx*projection._33,sy*projection._33,projection._33,z*projection._33-.101f, sx,sy,1,z};
                 check(api->SetVertexShaderConstantF(d,0,wvp,4), "AO WVP");
                 check(api->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,4,0,2), "AO draw");
@@ -1226,7 +1290,15 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
             auto redAt=[&](UINT percent){return (row[width*percent/100]>>16)&255;};
             std::printf("SSR %d left=%lu middle=%lu reflected=%lu edge=%lu tail=%lu far=%lu\n",
                 mask,redAt(42),flat,redAt(58),redAt(60),redAt(61),redAt(70));
-            if (mask==15) {
+            if (mask==16) {
+                unsigned hits=0,misses=0;
+                for (UINT x=width*52/100;x<width*70/100;++x) {
+                    if ((row[x]&0xff00)==0xff00) ++hits;
+                    if (row[x]&255) ++misses;
+                }
+                std::printf("Hi-Z thin rail hits=%u misses=%u\n",hits,misses);
+                require(hits && misses,"traversal must resolve thin rail and empty space");
+            } else if (mask==15) {
                 // Inspect the reflected color before Fresnel weighting on the right-hand plane.
                 DWORD peakBlue=0, peakRed=0;
                 for (UINT x=width*52/100;x<width*70/100;++x) {
@@ -1673,6 +1745,7 @@ int wmain(int argc, wchar_t** argv) {
     check(factory->lpVtbl->CreateDevice(factory.get(), D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, window,
         D3DCREATE_HARDWARE_VERTEXPROCESSING, &p, &device), "CreateDevice");
     const Com<IDirect3DDevice9> device_ref(device);
+    if (argc==3 && !wcscmp(argv[2],L"reconstruct")) { reconstructionTest(device); return 0; }
     if (argc==3 && !wcscmp(argv[2],L"spatial")) { spatialTest(device); return 0; }
     if (argc==3 && !wcscmp(argv[2],L"trace")) { traceTest(device); return 0; }
     const auto samples = static_cast<unsigned>(_wtoi(argv[2]));
