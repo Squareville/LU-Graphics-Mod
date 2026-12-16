@@ -25,6 +25,18 @@ struct AoMaterial {
     bool ambient=true, darkSampler=false;
     Metal metal=Metal::none;
     PlasticReplay plastic=PlasticReplay::automatic;
+    // Stock terraindiffuse.fxo vertex programs. The terrain scale register
+    // above is also present on ordinary brick and skinned materials.
+    bool terrainSurface =
+        vs=="cfcc2defb514ef53b923a0e5a128f655836f48ede3b7319e034fab1fcc3d6bd6" ||
+        vs=="ccc8c30b701a03f1b7482d257d4b46036ba2a828765ea6390669f9329b2bc2df" ||
+        vs=="91fb2b251a8fdba9e0f5b3ef033e3ee878f44bc77256d5831395bc12141deb3a" ||
+        vs=="a260feb4846e2b1a26d900a525e1a26f85f1aa00a230b45b15f876786bb0675d";
+    bool receives(const LocalLight& source) const {
+        // Some Basic pairs have no light register and no emission annotation.
+        bool unlit=light<0 || emission==Emission::unlitColor || emission==Emission::unlitTexture;
+        return (!terrainSurface || source.affectTerrain) && (!unlit || source.unlit);
+    }
     bool reflective() const { return specular>=0 || metal!=Metal::none || plastic!=PlasticReplay::automatic; }
 };
 

@@ -15,7 +15,7 @@ struct LocalLight {
     float intensity=1, range=12, radius=.5f, drawDistance=0;
     float cameraFade(const XYZ& viewPosition) const;
     LightType type=LightType::point;
-    bool unlit=false,twoSided=false;
+    bool unlit=false,twoSided=false,affectTerrain=true;
     XYZ up{0,1,0};
     float width=0,height=0;
     XYZ direction{0,0,1};

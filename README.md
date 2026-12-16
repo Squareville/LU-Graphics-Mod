@@ -172,6 +172,12 @@ world distances. Light fades smoothly to zero at Range. Radius limits inverse
 square intensity close to the origin. AffectUnlit defaults to 0. Set it to 1
 for a light that also illuminates unlit-style opaque world surfaces.
 
+On 2026-12-16 the owner requested “an Affect Terrain flag on our lights”.
+AffectTerrain defaults to 1 for point, spot and area lights. Set AffectTerrain=0
+to skip stock terrain surfaces while keeping nearby characters, props and
+brick paths eligible. AffectUnlit applies independently. The Brick Annex
+ground lights use both exclusions.
+
 On 2026-12-15 the owner requested “The fade in/fade out should be the last 20% of its render distance”.
 DrawDistance measures camera-to-emitter distance in world units. The example
 uses 160 to match the gameplay shadow distance. It stays at full power

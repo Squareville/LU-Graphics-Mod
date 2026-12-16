@@ -242,6 +242,7 @@ bool LightCatalog::reload() {
             else if (key=="drawdistance") light.drawDistance=number(value);
             else if (key=="radius") light.radius=number(value);
             else if (key=="affectunlit" && (value=="0" || value=="1")) light.unlit=value=="1";
+            else if (key=="affectterrain" && (value=="0" || value=="1")) light.affectTerrain=value=="1";
             else throw std::invalid_argument("unknown key or bad switch");
         }
         finish();

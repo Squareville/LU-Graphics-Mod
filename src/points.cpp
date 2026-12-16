@@ -268,9 +268,7 @@ HRESULT Gtao::addLocalLights(IDirect3DDevice9* d,IDirect3DSurface9* color,IDirec
         for (size_t i=0;i<states.size();++i) {
             auto& s=states[i];
             auto& m=*s.material;
-            // Some Basic pairs have no light register and no emission annotation.
-            bool unlit=m.light<0 || m.emission==Emission::unlitColor || m.emission==Emission::unlitTexture;
-            if (unlit && !light.unlit) continue;
+            if (!m.receives(light)) continue;
             RECT clipped=rect;
             // AoState::keys[4] is the original scissor enable state.
             static_assert(AoState::keys[4]==D3DRS_SCISSORTESTENABLE);
