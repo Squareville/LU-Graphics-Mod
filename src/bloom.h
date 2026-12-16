@@ -1,37 +1,7 @@
 #pragma once
-#include "msaa.h"
-#include "casters.h"
-#include "lights.h"
+#include "settings.h"
 
 namespace lu {
-// Optional, device-local state. All entry points run on the client render thread.
-enum class AoView { normal, isolated, bypass, applied, coverage, fresnel, shadow, normals, casters, bounce, specular, reflection, lights };
-inline bool diagnostic(AoView mode) {
-    return mode == AoView::lights || mode == AoView::reflection || mode == AoView::specular || mode == AoView::bounce || mode == AoView::isolated || mode == AoView::applied || mode == AoView::coverage || mode == AoView::fresnel || mode == AoView::shadow || mode == AoView::normals || mode == AoView::casters;
-}
-struct Catalog;
-struct SpecularSettings {
-    bool enabled=false, debug=false;
-    float strength=.25f, exponent=96;
-};
-struct ReflectionSettings {
-    bool enabled=false, fullResolution=false;
-    int debug=0, quality=2;
-    float strength=.50f, grazing=.50f, plastic=.40f, polished=.10f, brushed=.55f, distance=40;
-};
-struct ShadowSettings {
-    LightSettings lights;
-    ReflectionSettings ssr;
-    SpecularSettings specular;
-    Categories groups;
-    const Catalog* catalog=nullptr;
-    bool enabled = false;
-    bool pcss = false;
-    bool receiverPlane = true;
-    bool inspectorHotkey = true;
-    float distance=160.f, frontendDistance=40.f;
-    float coverage(int frontend) const { return frontend==1 ? frontendDistance : distance; }
-};
 struct Bloom;
 Bloom* create_bloom(bool bloom, bool gtao) noexcept;
 void destroy_bloom(Bloom*);

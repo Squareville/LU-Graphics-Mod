@@ -1,6 +1,11 @@
 # LU Graphics technical reference
 
 See [INSTALL.txt](INSTALL.txt) for the Windows mod package and LUGraphics setup.
+On 2026-12-16 the owner requested “commit then proceed with the next thing”
+after light presets. The settings module reads startup defaults once. Each device
+keeps its own hotkey state and view overrides. The proxy applies trace requests
+at the frame boundary, while the inspector checks Ctrl+P during picking.
+
 The client loads the 32-bit Direct3D 9 proxy beside `legouniverse.exe` automatically.
 On 2026-12-16 the owner requested “Let's have them enabled by default” for
 SSR and local lights. Both are enabled in the supplied Graphics.ini.

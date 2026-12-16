@@ -1,4 +1,5 @@
 #include "gtao.h"
+#include "hotkeys.h"
 #include "IntegrateBounce.h"
 #include "DenoiseBounce.h"
 #include "SurfaceBounce.h"
@@ -484,9 +485,7 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
                     return state.apply(d,i ? &states[i-1] : nullptr);
                 });
             };
-            const bool down=shadowSettings.inspectorHotkey && (GetAsyncKeyState('P')&0x8000)!=0;
-            const bool pick=down && !pickDown && (GetAsyncKeyState(VK_CONTROL)&0x8000);
-            pickDown=down;
+            const bool pick=inspectorPressed(shadowSettings.inspectorHotkey,pickDown);
             D3DDEVICE_CREATION_PARAMETERS cp{};
             RECT area{};
             POINT pt{};
