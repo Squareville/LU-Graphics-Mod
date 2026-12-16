@@ -27,7 +27,7 @@ inline Rigid rigidRole(bool strip,unsigned vertices,unsigned primitives) {
     if (vertices>65535 || primitives>65535) return Rigid::other;
     struct Entry { uint64_t key; Rigid kind; };
     static constexpr Entry shapes[]{
-#include "smashables.inc"
+#include "generated/caster_signatures.inc"
     };
     const auto key=(uint64_t(strip)<<32)|(vertices<<16)|primitives;
     auto it=std::lower_bound(std::begin(shapes),std::end(shapes),key,

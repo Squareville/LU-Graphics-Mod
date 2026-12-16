@@ -1,5 +1,5 @@
 #include "lighting_passes.h"
-#include "mod_paths.h"
+#include "../shared/mod_paths.h"
 #include <DirectXMath.h>
 #include <algorithm>
 #include <bit>

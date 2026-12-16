@@ -1,6 +1,6 @@
-// Optional Lucurate ownership provider for Wonderland 1.10.64. No dependency in d3d9.
+// Lucurate companion for client 1.10.64.
 #include <windows.h>
-#include "../../src/mod_paths.h"
+#include "../shared/mod_paths.h"
 #include <cstdio>
 #include <cstdint>
 #include <LUCurate/Main.h>
@@ -9,8 +9,8 @@
 #include <LWOGame/LWOBaseRenderComponent.h>
 #include <Gamebryo/NiNode.h>
 #include <Gamebryo/NiGeometry.h>
-#include "fingerprint.h"
-#include "bindings.h"
+#include "../shared/fingerprint.h"
+#include "../shared/bindings.h"
 #include <LWOGame/LWOGameObjInterface.h>
 #include <LWOInterface/LWOInterfaceManager.h>
 #include <LWOUi/LWOUIInterface.h>

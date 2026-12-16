@@ -15,3 +15,5 @@ Press **Ctrl+0** to compare with the original graphics. Press it again to switch
 Edit `mods/LUGraphics/Graphics.ini` and restart the game to change settings.
 
 [Technical reference](docs/README.md) · [Build and test](docs/development.md)
+
+[MIT license](LICENSE) · Third-party components retain their own licenses.

@@ -13,7 +13,6 @@ supporting 2x and 4x. Close the client before copying a release.
 cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -DLU_SDK="C:/path/to/lucurate-sdk"
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
-cpack --config build/CPackConfig.cmake -C Release -B build
 ```
 
 The fixture shares device setup across feature files in `tests/`. Use
@@ -21,9 +20,10 @@ The fixture shares device setup across feature files in `tests/`. Use
 Run one group with `ctest --test-dir build -C Release -L ssr --output-on-failure`.
 The original test names still work with `-R`.
 
-For positive bloom coverage, pass `-DLU_WORLD_FXO="C:/path/to/res/shaders/precompile/legopplighting.fxo"`
-to the configure command before building. The optional tests read the verified stock
-effect locally. They check emitted color, occlusion, zero emission, unchanged UI
+For client integration tests, pass `-DLU_WORLD_FXO="C:/path/to/res/shaders/precompile/legopplighting.fxo"`
+to the configure command before building. CMake registers additional lighting and shadow tests
+when it finds matching client assets. Check the available groups before comparing test counts.
+The bloom tests check emitted color, occlusion, zero emission, unchanged UI
 and target rebinds at each sample setting with bloom off and on. With the
 stock basicshaders.fxo alongside the world effect they also check dim, bright
 and intermediate unlit red surfaces in debug and normal rendering.
@@ -36,10 +36,22 @@ readback per 20 timed frames. The final RGB checksum is computed outside the tim
 
 The fixture runs in isolated configuration directories. It checks edge coverage,
 depth occlusion, render state, target changes and recovery after a rejected reset.
-CPack checks the staged file list and creates build/LU-Graphics-dev-win32.zip.
-It includes the companion, runtime settings, data and third-party notices.
-Generate build/Objects.tsv first to include the optional ownership catalog.
-For a renderer-only build, leave LU_SDK empty and skip CPack.
+
+## Package the mod
+
+A full ZIP requires the Lucurate SDK and both data catalogs. From the repository root,
+use Python 3 to generate `build/Objects.tsv` from the unpacked client. The same command
+refreshes the [caster signatures](../src/generated/caster_signatures.inc) compiled into the renderer,
+so rebuild before packaging. [Emitter data](lights.md#emitter-catalog) is already checked in.
+
+```powershell
+python tools/build_casters.py "C:/path/to/client/res"
+cmake --build build --config Release
+cpack --config build/CPackConfig.cmake -C Release -B build
+```
+
+CPack checks the file list and rejects empty catalogs before writing `build/LU-Graphics-dev-win32.zip`.
+For a renderer-only build, leave `LU_SDK` empty and skip packaging.
 
 ## MSAA probes
 

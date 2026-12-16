@@ -24,7 +24,7 @@ static int visit(void* ctx,lot::TransformReport report,lot::Stats*) {
 static void checkTerrainReceivers() {
     using namespace lu;
     static constexpr ReplayMaterial materials[]{
-#include "../src/replay_materials.inc"
+#include "../src/generated/replay_materials.inc"
     };
     LocalLight probe;
     probe.unlit=true;

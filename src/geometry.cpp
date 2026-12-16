@@ -8,7 +8,7 @@
 namespace lu {
 namespace {
 constexpr ReplayMaterial catalog[]{
-#include "replay_materials.inc"
+#include "generated/replay_materials.inc"
 };
 
 // Verify that factoring out the fixed camera leaves an affine model transform.

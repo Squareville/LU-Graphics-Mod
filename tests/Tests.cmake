@@ -1,6 +1,13 @@
 # Fixtures enable only the passes they exercise. The shipped fixture below
 # reads the real Graphics.ini and starts without a developer file.
+function(fixture_proxy dir)
+    add_custom_command(TARGET d3d9 POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${dir}"
+        COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:d3d9>" "${dir}/d3d9.dll" VERBATIM)
+endfunction()
+
 function(fixture_settings dir settings views)
+    fixture_proxy("${dir}")
     foreach(effect IN ITEMS Bloom GTAO AmbientSpecular SSR Shadows Lights)
         string(FIND "${settings}" "[${effect}]" pos)
         if(pos EQUAL -1)

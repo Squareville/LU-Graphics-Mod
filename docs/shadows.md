@@ -171,9 +171,8 @@ Distinct assets with conflicting roles remain excluded, including a 70-vertex,
 Ctrl+F7 shows the rocket modules in yellow and the launchpads in green.
 
 Other scenery, terrain and alpha cutouts receive only. Transparent effects do neither.
-Run `python tools/build_casters.py <unpacked-client-res-directory>` from the
-mod root to regenerate src/smashables.inc before a build. The installed DLL
-needs no database lookup. The table groups rigid meshes by topology, vertex
+The [generated fallback table](../src/generated/caster_signatures.inc) lets the DLL
+classify meshes without a database lookup. It groups rigid meshes by topology, vertex
 count and primitive count. Variants can share a signature when they agree on
 the role. Equipment uses ItemComponent.equipLocation. Smashables use the
 Smashables category or isSmashable flag, excluding ordinary Environmental

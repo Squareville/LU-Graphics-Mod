@@ -1,6 +1,6 @@
 #include "renderer.h"
 #include "hotkeys.h"
-#include "mod_paths.h"
+#include "../shared/mod_paths.h"
 #include <atomic>
 #include <string>
 

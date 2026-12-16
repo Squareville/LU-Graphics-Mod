@@ -1,5 +1,5 @@
 #include "settings.h"
-#include "mod_paths.h"
+#include "../shared/mod_paths.h"
 #include "ownership.h"
 
 namespace lu {

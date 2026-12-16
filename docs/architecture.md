@@ -3,6 +3,8 @@
 [Documentation](README.md)
 
 The client loads the 32-bit Direct3D 9 proxy beside `legouniverse.exe` automatically.
+The [Lucurate companion](../companion/probe.cpp) supplies scene data through
+[shared callbacks](../shared/bindings.h). Only the companion builds against the Lucurate SDK.
 
 The proxy owns configuration and device lifetime. MSAA substitutes paired targets for a full primary scene clear and resolves before UI rendering.
 
@@ -60,7 +62,7 @@ releases screen-sized textures together.
 [LightCatalog](../src/light_catalog.cpp) loads [light definitions and presets](lights.md)
 and resolves their attachments into world space. [LocalLightPass](../src/local_lights.cpp)
 transforms the lights into view space, applies distance fading and culls lights outside the view.
-The [local light shaders](../src/local_lights.hlsl) share material inputs across all three types.
+The [local light shaders](../shaders/local_lights.hlsl) share material inputs across all three types.
 Point and spot lights use the same shader with an optional cone. Area lights use a separate variant.
 
 ## World render targets

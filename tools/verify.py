@@ -2,17 +2,9 @@
 from collections import Counter, defaultdict
 from pathlib import Path
 import argparse
-import csv
 import struct
-import sys
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from inspect_draws import database, geometry
-
-
-def records(path):
-    with path.open(newline="") as stream:
-        yield from csv.DictReader(stream)
+from match import records
 
 
 def main():

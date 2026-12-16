@@ -160,7 +160,7 @@ The [Lucurate companion](architecture.md#object-ownership) supplies object IDs. 
 Set `LogObjects=1` under `[Logging]` in Debug.ini and restart to enable startup diagnostics.
 The default of zero keeps both CSVs closed and preserves live ownership.
 With logging enabled each launch writes `Client/mods/LUGraphics/Logs/LU-lots-<pid>-<tick>.csv`. Run
-`python tools/LUGraphics/verify.py <lot-csv> [draw-csv ...]` with the CSVs
+`python tools/verify.py <lot-csv> [draw-csv ...]` with the CSVs
 under the client directory. The verifier checks LOT and render ID pairs
 against the client database. Optional Ctrl+F12 traces show candidate meshes
 only. A component may start before its node exists or has moved from the
@@ -179,7 +179,7 @@ target and reads them back in batches. This can stall the GPU during capture.
 index buffer IDs from the corresponding draw CSV. The index buffer ID
 records the binding only. No index contents are compared.
 
-Run `python tools/LUGraphics/match.py <draw-csv> ...` with the original
+Run `python tools/match.py <draw-csv> ...` with the original
 filenames in one directory. The report matches vertex count and ordered
 position fingerprint against graph records through each draw's time.
 A unique candidate is evidence of matching geometry, not proof of ownership.
@@ -190,7 +190,7 @@ confuse the match. These results never change shadow selection.
 
 With the probe loaded, Ctrl+F12 also writes `LU-refs-<pid>-<tick>.csv`.
 Keep the draws, buffers and refs CSVs together and run
-`python tools/LUGraphics/refs.py <draw-csv>`. For client 1.10.64
+`python tools/refs.py <draw-csv>`. For client 1.10.64
 Win32, the probe walks live base render component trees during capture.
 On rigid geometry, `NiGeometryData::ext0` points to a descriptor holding
 the index buffer and a stream-zero chip pointing to the vertex buffer.

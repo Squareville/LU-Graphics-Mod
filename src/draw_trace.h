@@ -1,7 +1,7 @@
 #pragma once
 #include "lighting.h"
 #include "trace_vertices.h"
-#include "../tools/LUGraphics/bindings.h"
+#include "../shared/bindings.h"
 #include <bit>
 #include <cstdio>
 #include <unordered_map>

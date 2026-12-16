@@ -1,6 +1,6 @@
 #pragma once
 #include "casters.h"
-#include "../tools/LUGraphics/bindings.h"
+#include "../shared/bindings.h"
 #include <string>
 #include <compare>
 #include <unordered_map>
