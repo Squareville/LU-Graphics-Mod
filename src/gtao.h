@@ -1,7 +1,7 @@
 #pragma once
 #include "passes.h"
 #include "ownership.h"
-#include "bloom.h"
+#include "settings.h"
 #include <vector>
 #include <string_view>
 

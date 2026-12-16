@@ -1,15 +1,8 @@
 #include "bloom.h"
-#include "gtao.h"
-#include "draw_trace.h"
-#include "passes.h"
+#include "shader_cache.h"
 #include <algorithm>
-#include <bcrypt.h>
 #include <cmath>
 #include <cstring>
-#include <string>
-#include <string_view>
-#include <unordered_map>
-#include <vector>
 
 namespace lu {
 namespace {
@@ -24,24 +17,6 @@ namespace {
 #include "Downsample.h"
 #include "Blur.h"
 #include "MsaaPublish.h"
-
-enum class EmissivePigment { brick, vertex, texture, vertex_texture, unlit };
-struct EmissiveMaterial {
-    EmissivePigment pigment;
-    bool super;
-};
-
-struct Workspace {
-    struct Targets {
-        TextureTarget scene, output, sampled_extract;
-        std::array<TextureTarget, 4> levels, horizontal;
-        D3DMULTISAMPLE_TYPE samples = D3DMULTISAMPLE_NONE;
-        DWORD quality = 0;
-    } targets;
-    std::array<Com<IDirect3DPixelShader9>, 4> extract;
-    Com<IDirect3DPixelShader9> decimate, blur, compose, publish, debug, unlit, combine;
-    unsigned idle_frames = 0;
-};
 
 constexpr auto float_format = D3DFMT_A16B16G16R16F;
 
@@ -79,12 +54,12 @@ HRESULT check_formats(IDirect3DDevice9* device, const D3DSURFACE_DESC& depth) {
     return SUCCEEDED(hr) && levels <= depth.MultiSampleQuality ? D3DERR_NOTAVAILABLE : hr;
 }
 
-HRESULT prepare_targets(IDirect3DDevice9* device, const D3DSURFACE_DESC& desc, Workspace& workspace) {
+HRESULT prepare_targets(IDirect3DDevice9* device, const D3DSURFACE_DESC& desc, BloomWorkspace& workspace) {
     const auto& previous = workspace.targets;
     if (previous.scene.texture && previous.scene.width == desc.Width && previous.scene.height == desc.Height &&
         previous.samples == desc.MultiSampleType && previous.quality == desc.MultiSampleQuality) return S_OK;
     workspace.targets = {};
-    Workspace::Targets next;
+    BloomWorkspace::Targets next;
     next.samples = desc.MultiSampleType;
     next.quality = desc.MultiSampleQuality;
     auto hr = create_texture_target(device,desc.Width,desc.Height,next.scene);
@@ -150,7 +125,7 @@ HRESULT qualify_emissive_material(IDirect3DDevice9* device, EmissiveMaterial mat
 }
 
 HRESULT render(IDirect3DDevice9* device, IDirect3DSurface9* color, std::span<const IndexedReplay> draws,
-               std::span<const EmissiveMaterial> materials, Workspace& work, bool debug) {
+               std::span<const EmissiveMaterial> materials, BloomWorkspace& work, bool debug) {
     if (!color || (!debug && draws.empty()) || draws.size() != materials.size()) return E_INVALIDARG;
     auto* api = device->lpVtbl;
     D3DSURFACE_DESC desc{}, ds{};
@@ -393,296 +368,47 @@ constexpr Pair unlit_catalog[]{
      {EmissivePigment::unlit, false}},
 };
 
-// Retain the shader while its pointer acts as a cache key. Reset frees the cache.
-template<class T> struct Programs {
-    struct Entry { Com<T> shader; std::string hash; };
-    std::unordered_map<T*, Entry> known;
-
-    std::string_view identify(T* shader) {
-        Com<T> ref(shader);
-        if (!shader) return {};
-        if (auto i = known.find(shader); i != known.end()) return i->second.hash;
-        UINT size = 0;
-        auto* api = shader->lpVtbl;
-        if (FAILED(api->GetFunction(shader, nullptr, &size)) || !size) return {};
-        std::vector<BYTE> code(size);
-        BYTE digest[32]{};
-        if (FAILED(api->GetFunction(shader, code.data(), &size)) ||
-            BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, code.data(), size, digest, sizeof digest) < 0)
-            return {};
-        std::string hash;
-        constexpr char hex[] = "0123456789abcdef";
-        for (auto byte : digest) {
-            hash += hex[byte >> 4];
-            hash += hex[byte & 15];
-        }
-        return known.emplace(shader, Entry{std::move(ref), std::move(hash)}).first->second.hash;
-    }
-};
 } // namespace
 
-// Lighting can finish before transparency while bloom keeps the scene open.
-struct Bloom {
-    AoView aoView = AoView::normal;
-    bool bloom_enabled = false;
-    std::unique_ptr<Gtao> ao;
-    bool lightingDone=false;
-    bool pending() const { return lightingDone || !draws.empty() || (ao && ao->pending(aoView==AoView::casters)); }
-    Programs<IDirect3DPixelShader9> pixels;
-    Programs<IDirect3DVertexShader9> vertices;
-    DrawTrace trace;
-    Workspace work;
-    Com<IDirect3DSurface9> scene, depth;
-    std::vector<IndexedReplay> draws;
-    std::vector<EmissiveMaterial> materials;
-    std::string_view pixel;
-    bool used = false, debug = false;
-};
-
-Bloom* create_bloom(bool bloom, bool gtao) noexcept {
-    auto* b = new (std::nothrow) Bloom;
-    if (b) {
-        b->bloom_enabled = bloom;
-        if (gtao) b->ao.reset(new (std::nothrow) Gtao);
-    }
-    return b;
-}
-void destroy_bloom(Bloom* b) { delete b; }
-
-void cancel_bloom(Bloom* b) {
-    if (!b) return;
-    b->scene.reset();
-    b->depth.reset();
-    b->lightingDone=false;
-    b->draws.clear();
-    b->materials.clear();
-    if (b->ao) b->ao->clear();
+void Bloom::present() {
+    if (used) work.idle_frames=0;
+    else if (work.targets.scene.surface && ++work.idle_frames >= 120) work.targets={};
+    used=false;
 }
 
-void stop_trace(Bloom* b) {
-    if (b) b->trace.stop();
+void Bloom::finish(IDirect3DDevice9* d, IDirect3DSurface9* scene, bool debug) {
+    if (!debug && !pending()) return;
+    used=true;
+    try {
+        render(d,scene,draws,materials,work,debug);
+    } catch (const std::bad_alloc&) {}
 }
 
-void start_trace(Bloom* b,const wchar_t* dir) {
-    if (b) b->trace.begin(dir);
-}
-
-void trace_target(Bloom* b,IDirect3DDevice9* d,const char* event,DWORD slot,IDirect3DSurface9* surface,
-                  DWORD flags,DWORD rects,float z,DWORD stencil) try {
-    if (b && b->trace.sampling) b->trace.target(d,event,slot,surface,flags,rects,z,stencil);
-} catch (const std::bad_alloc&) { b->trace.stop(); }
-
-void trace_draw(Bloom* b,IDirect3DDevice9* d,const char* kind,D3DPRIMITIVETYPE type,INT base,
-                UINT min,UINT vertices,UINT first,UINT count,UINT stride) try {
-    if (!b->trace.sampling) return;
-    IDirect3DPixelShader9* ps=nullptr;
-    IDirect3DVertexShader9* vs=nullptr;
-    std::string_view pixel,vertex;
-    if (SUCCEEDED(d->lpVtbl->GetPixelShader(d,&ps))) pixel=b->pixels.identify(ps);
-    if (SUCCEEDED(d->lpVtbl->GetVertexShader(d,&vs))) vertex=b->vertices.identify(vs);
-    b->trace.record(d,bool(b->scene),kind,type,base,min,vertices,first,count,stride,pixel,vertex);
-} catch (const std::bad_alloc&) { b->trace.stop(); }
-
-void present_bloom(Bloom* b,IDirect3DDevice9* device) {
-    if (!b) return;
-    cancel_bloom(b);
-    b->trace.present(device);
-    // Same idle policy as the preview. Retain buffers across brief scene gaps.
-    if (b->used) b->work.idle_frames = 0;
-    else if (b->work.targets.scene.surface && ++b->work.idle_frames >= 120) b->work.targets = {};
-    if (b->ao && b->ao->t.coverage.surface && ++b->ao->idle_frames >= 120)
-        b->ao->t = {};
-    b->used = false;
-}
-
-void begin_bloom(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, bool debug, AoView aoView,
-                 ShadowSettings shadows, float bleed, float aoStrength) {
-    auto* api=d->lpVtbl;
-    IDirect3DSurface9* rt=nullptr;
-    if (FAILED(api->GetRenderTarget(d,0,&rt)) || !rt) return;
-    Com<IDirect3DSurface9> target(rt);
-    D3DSURFACE_DESC desc{};
-    if (FAILED(rt->lpVtbl->GetDesc(rt,&desc))) return;
-    IDirect3DSurface9* depth = nullptr;
-    if (FAILED(api->GetDepthStencilSurface(d, &depth)) || !depth) return;
-    b->depth.reset(depth);
-    if (b->ao) {
-        b->ao->needRim = aoView==AoView::normal || aoView==AoView::fresnel;
-        // The full scene clear above established zero stencil. Only borrow
-        // our own multisampled D24S8 while that invariant still holds.
-        b->ao->stencilAvailable = depth==aa.depth.get() && aoView!=AoView::shadow;
-        b->ao->classifyDraws = aoView==AoView::casters;
-        b->ao->bleed = bleed;
-        b->ao->aoStrength = aoStrength;
-        b->ao->shadowSettings = shadows;
-        auto& lights=b->ao->shadowSettings.lights;
-        if (aoView!=AoView::lights) lights.debug=0;
-        if (diagnostic(aoView)) lights.enabled=false;
-        if (aoView!=AoView::reflection) b->ao->shadowSettings.ssr.debug=0;
-        if (diagnostic(aoView)) b->ao->shadowSettings.ssr.enabled=false;
-        b->ao->shadowSettings.specular.debug=aoView==AoView::specular;
-        b->ao->shadows = !debug && (aoView==AoView::shadow || (shadows.enabled && (!diagnostic(aoView) || aoView==AoView::bounce)));
-        b->ao->width = desc.Width;
-        b->ao->height = desc.Height;
-    }
-    b->aoView = aoView;
-    b->debug = debug;
-    b->scene = std::move(target);
-}
-
-// Submit the queued draws while the original depth and color pair is still bound.
-void before_clear(Bloom* b, IDirect3DDevice9* d, DWORD flags) {
-    if (b && b->ao && (flags & D3DCLEAR_STENCIL)) b->ao->stencilAvailable=false;
-    if (b && (b->debug || b->pending()) && (flags & D3DCLEAR_ZBUFFER) && !(flags & D3DCLEAR_TARGET)) {
-        finish_bloom(b, d);
-    }
-}
-
-void change_target(Bloom* b, IDirect3DDevice9* d, DWORD slot, IDirect3DSurface9* surface) {
-    if (b && b->scene && (slot ? surface != nullptr : surface != b->scene.get())) {
-        finish_bloom(b, d);
-    }
-}
-
-void change_depth(Bloom* b, IDirect3DDevice9* d, IDirect3DSurface9* surface) {
-    if (b && b->scene && surface != b->depth.get()) {
-        finish_bloom(b, d);
-    }
-}
-
-void touch_surface(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, IDirect3DSurface9* surface) {
-    if (b && b->scene && surface && (surface == aa.stock_color.get() ||
-        surface == b->scene.get() || surface == b->depth.get())) {
-        finish_bloom(b, d);
-    }
-}
-
-static void finish_lighting(Bloom* b, IDirect3DDevice9* d) {
-    if (!b->ao || b->lightingDone) return;
-    b->ao->report={};
-    HRESULT replay=E_PENDING;
-    if (b->ao->pending(b->aoView==AoView::casters) && !b->debug)
-        replay=b->ao->render(d,b->scene.get(),b->depth.get(),b->aoView);
-    if (b->trace.sampling) b->trace.shadowPass(*b->ao,b->aoView,replay);
-    b->lightingDone=true;
-    b->ao->clear();
-}
-
-void finish_bloom(Bloom* b, IDirect3DDevice9* d) {
-    if (!b || !b->scene) return;
-    finish_lighting(b,d);
-    if (b->debug || !b->draws.empty()) {
-        b->used = true;
-        try {
-            render(d, b->scene.get(), b->draws, b->materials, b->work, b->debug);
-        } catch (const std::bad_alloc&) {}
-    }
-    cancel_bloom(b);
-}
-
-// Match the original minifig/dropshadow.dds base mip exactly, excluding
-// the two UI variants. Unreadable or changed data stays visible.
-bool circle_shadow(Bloom* b, IDirect3DDevice9* d) {
-    if (!b || !b->scene || b->debug || diagnostic(b->aoView)) return false;
-    auto* api=d->lpVtbl;
-    for (auto [key,expected] : {std::pair{D3DRS_ALPHABLENDENABLE,1u},{D3DRS_ZENABLE,1u},
-                               {D3DRS_ZWRITEENABLE,0u},{D3DRS_STENCILENABLE,0u}}) {
-        DWORD value=0;
-        if (FAILED(api->GetRenderState(d,key,&value)) || value!=expected) return false;
-    }
-    IDirect3DBaseTexture9* bound=nullptr;
-    if (FAILED(api->GetTexture(d,0,&bound)) || !bound) return false;
-    Com<IDirect3DBaseTexture9> ref(bound);
-    if (bound->lpVtbl->GetType(bound)!=D3DRTYPE_TEXTURE) return false;
-    auto* texture=reinterpret_cast<IDirect3DTexture9*>(bound);
-    D3DSURFACE_DESC desc{};
-    if (FAILED(texture->lpVtbl->GetLevelDesc(texture,0,&desc)) || desc.Width!=128 || desc.Height!=128 ||
-        desc.Format!=D3DFMT_DXT3 || desc.Usage & (D3DUSAGE_DYNAMIC|D3DUSAGE_RENDERTARGET)) return false;
-    D3DLOCKED_RECT lock{};
-    if (FAILED(texture->lpVtbl->LockRect(texture,0,&lock,nullptr,D3DLOCK_READONLY))) return false;
-    constexpr int pitch=32*16;
-    BYTE blocks[32*pitch];
-    if (lock.Pitch>=pitch)
-        for (int y=0;y<32;++y)
-            std::memcpy(blocks+y*pitch,static_cast<const BYTE*>(lock.pBits)+y*lock.Pitch,pitch);
-    if (FAILED(texture->lpVtbl->UnlockRect(texture,0)) || lock.Pitch<pitch) return false;
-    constexpr BYTE stock[]{0xf4,0x69,0xf7,0x85,0x8d,0xde,0x68,0x21,0xce,0x9b,0xcb,0x8d,0x89,0x38,0xed,0xad,
-                           0x17,0x53,0xb3,0xee,0x8e,0x2f,0xbc,0x64,0x5d,0x49,0x97,0x9e,0x1c,0x61,0xd1,0x0f};
-    BYTE digest[32]{};
-    return BCryptHash(BCRYPT_SHA256_ALG_HANDLE,nullptr,0,blocks,sizeof blocks,digest,sizeof digest)>=0 &&
-           std::memcmp(stock,digest,sizeof digest)==0;
-}
-
-void before_draw(Bloom* b, IDirect3DDevice9* d) {
-    if (!b || !b->scene) return;
-    IDirect3DPixelShader9* ps = nullptr;
-    auto* api = d->lpVtbl;
-    // Query actual state, including changes made via state blocks.
-    if (!b->lightingDone && b->ao && b->ao->shadows && b->ao->stencilAvailable) {
-        DWORD enabled=0;
-        if (FAILED(api->GetRenderState(d,D3DRS_STENCILENABLE,&enabled)) || enabled)
-            b->ao->stencilAvailable=false;
-    }
-    b->pixel = {};
-    if (SUCCEEDED(api->GetPixelShader(d, &ps))) {
-        try { b->pixel = b->pixels.identify(ps); }
-        catch (const std::bad_alloc&) { cancel_bloom(b); return; }
-    }
-    // Publish before projected/UI passes or a transition to a depth-free overlay.
-    DWORD z = 0;
-    if (b->pixel == "c94b7f6336c3c9e78592bd277d8d9e7504d3567525121c2fb4be40adacfa76d8" ||
-        b->pixel == "4bf679d59a2643f7cef972ab6aa856008edf3dfcb2ae10420d265d2436004d48" ||
-        (b->pending() && SUCCEEDED(api->GetRenderState(d, D3DRS_ZENABLE, &z)) && !z)) {
-        finish_bloom(b, d);
-        return;
-    }
-    // The blended sky can precede more opaque geometry. Other depth-tested
-    // blends without depth writes start LU's transparent pass. Leave isolated
-    // diagnostics at scene end so the particles cannot obscure their output.
-    constexpr std::string_view sky="5dcc443b46f8b7a58124edc43c27ac437a5cae5021612fba9ada6288b2cdd777";
-    DWORD blend=0,write=0;
-    if (z==D3DZB_TRUE && !b->lightingDone && b->ao && b->ao->pending() &&
-        !b->debug && !diagnostic(b->aoView) && b->pixel!=sky &&
-        SUCCEEDED(api->GetRenderState(d,D3DRS_ALPHABLENDENABLE,&blend)) && blend &&
-        SUCCEEDED(api->GetRenderState(d,D3DRS_ZWRITEENABLE,&write)) && !write)
-        finish_lighting(b,d);
-}
-
-void record_emitter(Bloom* b, IDirect3DDevice9* d, D3DPRIMITIVETYPE type, INT base, UINT min,
-                    UINT vertices, UINT start, UINT count) try {
-    if (!b || !b->scene || b->pixel.empty() || !count ||
-        (type != D3DPT_TRIANGLELIST && type != D3DPT_TRIANGLESTRIP)) return;
-    std::string_view vertex;
-    if (!b->lightingDone && b->ao && !b->debug && (b->aoView != AoView::bypass || b->ao->shadows || b->ao->shadowSettings.ssr.enabled || b->ao->shadowSettings.specular.enabled || b->ao->shadowSettings.lights.enabled)) {
-        IDirect3DVertexShader9* vs = nullptr;
-        if (SUCCEEDED(d->lpVtbl->GetVertexShader(d,&vs))) {
-            vertex = b->vertices.identify(vs);
-            b->ao->record(d,b->pixel,vertex,{{},type,base,min,vertices,start,count});
-        }
-    }
-    if (!b->bloom_enabled || diagnostic(b->aoView)) return;
+bool Bloom::record(IDirect3DDevice9* d, std::string_view pixel, std::string_view vertex,
+                   ShaderCache<IDirect3DVertexShader9>& vertices, IndexedReplay draw) {
     auto candidates = std::span<const Pair>(catalog);
     if (std::any_of(std::begin(unlit_catalog), std::end(unlit_catalog),
-            [&](const Pair& pair) { return b->pixel == pair.ps; }))
+            [&](const Pair& pair) { return pixel == pair.ps; }))
         candidates = unlit_catalog;
     for (const auto& pair : candidates) {
-        if (b->pixel != pair.ps) continue;
+        if (pixel != pair.ps) continue;
         if (vertex.empty()) {
             IDirect3DVertexShader9* vs = nullptr;
-            if (FAILED(d->lpVtbl->GetVertexShader(d, &vs))) return;
-            vertex = b->vertices.identify(vs);
-            if (vertex.empty()) return;
+            if (FAILED(d->lpVtbl->GetVertexShader(d, &vs))) return true;
+            vertex = vertices.identify(vs);
+            if (vertex.empty()) return true;
         }
         if (vertex != pair.vs) continue;
-        if (FAILED(qualify_emissive_material(d, pair.material))) return;
+        if (FAILED(qualify_emissive_material(d, pair.material))) return true;
         // The original adapter's replay budget. Never publish a partial list on overflow.
-        if (b->draws.size() >= 256) { cancel_bloom(b); return; }
+        if (draws.size() >= 256) return false;
         IDirect3DStateBlock9* state = nullptr;
-        if (FAILED(d->lpVtbl->CreateStateBlock(d, D3DSBT_ALL, &state))) { cancel_bloom(b); return; }
-        b->draws.push_back({Com<IDirect3DStateBlock9>(state), type, base, min, vertices, start, count});
-        b->materials.push_back(pair.material);
-        return;
+        if (FAILED(d->lpVtbl->CreateStateBlock(d, D3DSBT_ALL, &state))) return false;
+        draw.state.reset(state);
+        draws.push_back(std::move(draw));
+        materials.push_back(pair.material);
+        return true;
     }
-} catch (const std::bad_alloc&) { cancel_bloom(b); }
-
+    return true;
+}
 } // namespace lu

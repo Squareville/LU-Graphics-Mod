@@ -40,6 +40,18 @@ GTAO, color bleed, ambient specular, directional shadows and circle suppression.
 It ends any graphics trace in progress. The proxy stays loaded, leaves the INI
 unchanged and starts enabled again at launch.
 
+## Frame coordination
+
+On 2026-12-16 the owner approved separating frame coordination from Bloom
+with “Go ahead”. Each device owns a renderer. It tracks scene color and depth,
+shares shader identities across lighting, emission and tracing, and handles
+scene boundaries. A frame can contain multiple scenes.
+
+Lighting can finish before the first transparent draw. Bloom continues
+collecting emitters until the scene closes. Cancelling a scene clears both
+queues without publishing a partial replay. Device reset releases the renderer
+and its cached shader references.
+
 ## World render targets
 
 On 2026-12-15 the requested change was “Extend the scene detection to handle intermediate world targets like this.”

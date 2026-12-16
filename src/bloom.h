@@ -1,24 +1,42 @@
 #pragma once
-#include "settings.h"
+#include "passes.h"
+#include <string_view>
+#include <vector>
 
 namespace lu {
-struct Bloom;
-Bloom* create_bloom(bool bloom, bool gtao) noexcept;
-void destroy_bloom(Bloom*);
-void begin_bloom(Bloom*, IDirect3DDevice9*, const Msaa&, bool, AoView, ShadowSettings, float bleed, float aoStrength);
-void before_clear(Bloom*, IDirect3DDevice9*, DWORD);
-void change_target(Bloom*, IDirect3DDevice9*, DWORD, IDirect3DSurface9*);
-void change_depth(Bloom*, IDirect3DDevice9*, IDirect3DSurface9*);
-void touch_surface(Bloom*, IDirect3DDevice9*, const Msaa&, IDirect3DSurface9*);
-bool circle_shadow(Bloom*, IDirect3DDevice9*);
-void before_draw(Bloom*, IDirect3DDevice9*);
-void record_emitter(Bloom*, IDirect3DDevice9*, D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT);
-void finish_bloom(Bloom*, IDirect3DDevice9*);
-void cancel_bloom(Bloom*);
-void start_trace(Bloom*,const wchar_t*);
-void stop_trace(Bloom*);
-void trace_target(Bloom*,IDirect3DDevice9*,const char*,DWORD slot=0,IDirect3DSurface9* surface=nullptr,
-                  DWORD flags=0,DWORD rects=0,float z=0,DWORD stencil=0);
-void trace_draw(Bloom*,IDirect3DDevice9*,const char*,D3DPRIMITIVETYPE,INT,UINT,UINT,UINT,UINT,UINT);
-void present_bloom(Bloom*,IDirect3DDevice9*);
+template<class T> struct ShaderCache;
+
+enum class EmissivePigment { brick, vertex, texture, vertex_texture, unlit };
+struct EmissiveMaterial {
+    EmissivePigment pigment;
+    bool super;
+};
+
+struct BloomWorkspace {
+    struct Targets {
+        TextureTarget scene, output, sampled_extract;
+        std::array<TextureTarget, 4> levels, horizontal;
+        D3DMULTISAMPLE_TYPE samples = D3DMULTISAMPLE_NONE;
+        DWORD quality = 0;
+    } targets;
+    std::array<Com<IDirect3DPixelShader9>, 4> extract;
+    Com<IDirect3DPixelShader9> decimate, blur, compose, publish, debug, unlit, combine;
+    unsigned idle_frames = 0;
+};
+
+class Bloom {
+    BloomWorkspace work;
+    std::vector<IndexedReplay> draws;
+    std::vector<EmissiveMaterial> materials;
+    bool used=false;
+
+public:
+    bool pending() const { return !draws.empty(); }
+    void clear() { draws.clear(); materials.clear(); }
+    // False means the replay is incomplete and the scene must be discarded.
+    bool record(IDirect3DDevice9*, std::string_view pixel, std::string_view vertex,
+                ShaderCache<IDirect3DVertexShader9>&, IndexedReplay);
+    void finish(IDirect3DDevice9*, IDirect3DSurface9*, bool debug);
+    void present();
+};
 } // namespace lu
