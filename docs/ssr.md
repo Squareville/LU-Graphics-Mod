@@ -2,7 +2,7 @@
 
 [Documentation](README.md)
 
-[Debug views](diagnostics.md#screen-space-reflections) · [Graphics.ini](../Graphics.ini)
+[Debug views](diagnostics.md#screen-space-reflections) · [graphics.ini](../graphics.ini)
 
 Set Enabled=0 in [SSR] and restart to disable reflections.
 
@@ -16,7 +16,7 @@ Set Enabled=0 in [SSR] and restart to disable reflections.
 | BrushedMetal | 55 | Metallic shaders with a noise sampler, percent |
 | MaxDistance | 40 | Maximum ray length in world units, 1 to 1024 |
 | Quality | 2 | 1, 2 and 3 allow up to 32, 64 and 128 tile or pixel visits respectively |
-| SSR (Debug.ini) | 0 | 0 normal, 1 roughness in red and weight in green, 2 mask, 3 hit color, 4 confidence, 5 weighted contribution, 6 traversal cost |
+| SSR (debug.ini) | 0 | 0 normal, 1 roughness in red and weight in green, 2 mask, 3 hit color, 4 confidence, 5 weighted contribution, 6 traversal cost |
 
 A fifth-power Fresnel curve blends the two endpoints before material, fog and
 confidence weighting. Set GrazingStrength equal to Strength to restore the

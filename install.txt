@@ -6,13 +6,13 @@ Start with a 32-bit LEGO Universe client that already has Lucurate installed.
    Back up any existing d3d9.dll before replacing it.
 2. Copy d3d9.dll and the mods folder from the ZIP into that folder.
    Merge the mods folders so you keep your other mods.
-3. Open LucurateLoadOrder.luc in Notepad. Add this line at the end
+3. Open lucurateloadorder.luc in Notepad. Add this line at the end
    and save the file.
 
 LUGraphics
 
 Launch the game. Press Ctrl+0 to compare with the original graphics.
-Settings are in mods/LUGraphics/Graphics.ini.
+Settings are in mods/lugraphics/graphics.ini.
 
 To uninstall, close the game, remove the LUGraphics line, delete
-mods/LUGraphics and the mod's d3d9.dll, then restore any backup.
+mods/lugraphics and the mod's d3d9.dll, then restore any backup.

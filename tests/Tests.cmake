@@ -1,5 +1,5 @@
 # Fixtures enable only the passes they exercise. The shipped fixture below
-# reads the real Graphics.ini and starts without a developer file.
+# reads the real graphics.ini and starts without a developer file.
 function(fixture_proxy dir)
     add_custom_command(TARGET d3d9 POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "${dir}"
@@ -14,8 +14,8 @@ function(fixture_settings dir settings views)
             string(APPEND settings "[${effect}]\nEnabled=0\n")
         endif()
     endforeach()
-    file(GENERATE OUTPUT "${dir}/mods/LUGraphics/Graphics.ini" CONTENT "${settings}")
-    file(GENERATE OUTPUT "${dir}/mods/LUGraphics/Debug.ini" CONTENT "[Debug]\n${views}")
+    file(GENERATE OUTPUT "${dir}/mods/lugraphics/graphics.ini" CONTENT "${settings}")
+    file(GENERATE OUTPUT "${dir}/mods/lugraphics/debug.ini" CONTENT "[Debug]\n${views}")
 endfunction()
 
 add_executable(mrt_probe EXCLUDE_FROM_ALL tests/mrt_probe.cpp)
@@ -25,7 +25,7 @@ target_include_directories(test_hotkeys PRIVATE src)
 add_test(NAME hotkeys COMMAND test_hotkeys)
 add_executable(test_lights tests/lights.cpp src/light_catalog.cpp)
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/light-config")
-add_test(NAME points-attachments COMMAND test_lights "${CMAKE_CURRENT_SOURCE_DIR}/Graphics.ini")
+add_test(NAME points-attachments COMMAND test_lights "${CMAKE_CURRENT_SOURCE_DIR}/graphics.ini")
 set_tests_properties(points-attachments PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/light-config")
 add_executable(fixture
     tests/fixture.cpp tests/msaa.cpp tests/reflections.cpp tests/trace.cpp

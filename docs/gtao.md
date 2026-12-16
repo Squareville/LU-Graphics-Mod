@@ -2,9 +2,9 @@
 
 [Documentation](README.md)
 
-[Debug views](diagnostics.md#inspect-gtao) · [Graphics.ini](../Graphics.ini)
+[Debug views](diagnostics.md#inspect-gtao) · [graphics.ini](../graphics.ini)
 
-The shipped Graphics.ini enables GTAO. Set `Enabled=0` under `[GTAO]`
+The shipped graphics.ini enables GTAO. Set `Enabled=0` under `[GTAO]`
 and restart to disable it. Omitting the switch leaves it enabled.
 GTAO runs before bloom, independently of MSAA and bloom. The bloom
 diagnostic view bypasses GTAO.
@@ -84,7 +84,7 @@ This keeps the original occlusion strength and radius.
 The integer is a strength percentage from 0 to 100. Zero disables the effect.
 With nonzero strength, Ctrl+B toggles the bounce while retaining GTAO.
 Ctrl+I toggles a full-strength view of incoming color before surface tint.
-Set GTAO=3 in Debug.ini to start in that view.
+Set GTAO=3 in debug.ini to start in that view.
 
 Each side of each GTAO slice samples the shaded scene at its winning horizon.
 The blocked arc weights the contribution. The bloom brightness curve suppresses

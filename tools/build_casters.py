@@ -82,7 +82,7 @@ def generate(root):
 
 def write_catalog(root):
     # Local metadata for live ownership and the inspector. Never embed client names in the DLL.
-    out = Path("build/Objects.tsv")
+    out = Path("build/objects.tsv")
     out.parent.mkdir(exist_ok=True)
     with out.open("w", encoding="utf-8") as f:
         for row in sorted(objects(root)):

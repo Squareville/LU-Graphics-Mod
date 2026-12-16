@@ -71,7 +71,7 @@ public:
             !_wfopen_s(&shadows,path,L"wbx"))
             fputs("frame,ms,draw,mode,enabled,draws,receivers,selected,characters,lightInputs,found,sunX,sunY,sunZ,shadowHR,replayHR,ready\n",shadows);
         buffers.begin(dir,start);
-        if (auto mod=GetModuleHandleW(L"LUGraphics.dll")) {
+        if (auto mod=GetModuleHandleW(L"lugraphics.dll")) {
             auto fn=GetProcAddress(mod,"VisitLotBuffers");
             if (fn && swprintf_s(path,L"%sLU-refs-%lu-%llu.csv",dir,GetCurrentProcessId(),start)>=0 &&
                 !_wfopen_s(&refs,path,L"wbx")) {

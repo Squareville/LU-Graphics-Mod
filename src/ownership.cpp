@@ -36,7 +36,7 @@ Keys readKeys(const wchar_t* ini,const wchar_t* section) {
 void Catalog::load(const wchar_t* ini) {
     std::wstring dir(ini);
     dir.resize(dir.find_last_of(L"\\/")+1);
-    report=dir+L"Logs\\LU-Inspect.txt";
+    report=dir+L"logs\\LU-Inspect.txt";
     for (const auto& key:readKeys(ini,L"MiscMesh")) {
         auto sep=key.find('\\');
         if (sep==key.npos || sep+1==key.size() || key.find('\\',sep+1)!=key.npos) continue;
@@ -49,7 +49,7 @@ void Catalog::load(const wchar_t* ini) {
     auto misc=readKeys(ini,L"MiscLOT");
     auto include=readKeys(ini,L"IncludeLOT"),exclude=readKeys(ini,L"ExcludeLOT");
     auto add=readKeys(ini,L"IncludeAsset"),remove=readKeys(ini,L"ExcludeAsset");
-    std::ifstream input((dir+L"Data\\Objects.tsv").c_str());
+    std::ifstream input((dir+L"data\\objects.tsv").c_str());
     std::string row;
     while (std::getline(input,row)) {
         auto a=row.find('\t'),b=row.find('\t',a+1),c=row.find('\t',b+1);
@@ -71,7 +71,7 @@ void Catalog::load(const wchar_t* ini) {
 }
 
 template<class T> static T provider(const char* name) {
-    auto mod=GetModuleHandleW(L"LUGraphics.dll");
+    auto mod=GetModuleHandleW(L"lugraphics.dll");
     auto fn=mod ? GetProcAddress(mod,name) : nullptr;
     T visit;
     static_assert(sizeof visit==sizeof fn);

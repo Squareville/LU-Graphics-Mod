@@ -35,7 +35,7 @@ if(LU_WORLD_FXO)
         if(item_hash STREQUAL "c8de1858d01c237aafed2e20958135c5243a71babf80bfacc171b09c19eb1960" AND
            circle_hash STREQUAL "de360bfbcae74ca49f76e3bd39910becdaef4ebc69ad1ddb416ef28169d72502")
             add_library(frontend_mock SHARED tests/frontend.cpp)
-            set_target_properties(frontend_mock PROPERTIES OUTPUT_NAME LUGraphics
+            set_target_properties(frontend_mock PROPERTIES OUTPUT_NAME lugraphics
                 RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/mock")
             add_dependencies(fixture frontend_mock)
             set(views 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 17 18 19 20 21)

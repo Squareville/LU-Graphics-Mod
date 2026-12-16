@@ -53,7 +53,7 @@ static D3DMULTISAMPLE_TYPE readSettings(Settings& config) {
         auto v=GetPrivateProfileIntW(L"Debug",key,0,dev);
         return v<=limit ? v : 0u;
     };
-    config.debug.hotkeys=GetPrivateProfileIntW(L"Debug",L"Hotkeys",1,dev)==1;
+    config.debug.hotkeys=GetPrivateProfileIntW(L"Debug",L"Hotkeys",0,dev)==1;
     shadows.inspectorHotkey=config.debug.hotkeys;
     config.debug.capture=GetPrivateProfileIntW(L"Logging",L"Capture",0,dev)==1;
     config.debug.hideCircles=!shadows.enabled && preview(L"HideCircles",1);
@@ -86,9 +86,9 @@ static D3DMULTISAMPLE_TYPE readSettings(Settings& config) {
     };
     shadows.distance=distance(L"Distance",shadows.distance);
     shadows.frontendDistance=distance(L"FrontendDistance",shadows.frontendDistance);
-    wchar_t casterPath[MAX_PATH+std::size(L"ShadowCasters.ini")]{};
+    wchar_t casterPath[MAX_PATH+std::size(L"shadowcasters.ini")]{};
     wcsncpy_s(casterPath,path,file-path);
-    if (wcscat_s(casterPath,L"ShadowCasters.ini")) return D3DMULTISAMPLE_NONE;
+    if (wcscat_s(casterPath,L"shadowcasters.ini")) return D3DMULTISAMPLE_NONE;
     auto caster=[&](const wchar_t* name) {
         return GetPrivateProfileIntW(L"ShadowCasters",name,1,casterPath)==1;
     };

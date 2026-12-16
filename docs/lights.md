@@ -2,25 +2,25 @@
 
 [Documentation](README.md)
 
-[Debug views](diagnostics.md#local-lights) · [Graphics.ini](../Graphics.ini)
+[Debug views](diagnostics.md#local-lights) · [graphics.ini](../graphics.ini)
 
-Keep Lights.ini and Data/Emitters.tsv under mods/LUGraphics with Graphics.ini. Set Enabled=0 under [Lights] and restart to disable local lights.
-Each section of Lights.ini defines one light per
+Keep lights.ini and data/emitters.tsv under mods/lugraphics with graphics.ini. Set Enabled=0 under [Lights] and restart to disable local lights.
+Each section of lights.ini defines one light per
 matching live render object. Multiple sections can use the same target.
 
 ## Reusable light presets
 
-Each shared light has one INI under `mods/LUGraphics/Presets/`. Use a single
+Each shared light has one INI under `mods/lugraphics/presets/`. Use a single
 `[Preset]` section and the same settings as an inline light, including Color.
-Keep Target in Lights.ini. Presets cannot reference other presets.
+Keep Target in lights.ini. Presets cannot reference other presets.
 
-For example, [NimbusPathLight.ini](../Presets/NimbusPathLight.ini) defines the
-shared path bulb. This placement in Lights.ini changes the intensity for just
+For example, [nimbuspathlight.ini](../presets/nimbuspathlight.ini) defines the
+shared path bulb. This placement in lights.ini changes the intensity for just
 one bulb.
 
 ```ini
 [BrickAnnexGround01]
-Preset=NimbusPathLight
+Preset=nimbuspathlight
 Target=7309/S72__Glow
 Offset=-47.031,17.214,17.502
 Intensity=1.1
@@ -29,9 +29,9 @@ Intensity=1.1
 Use the filename without its extension. Names are case-insensitive and accept
 letters A-Z, digits, underscores and hyphens. Local fields override shared values
 regardless of key order. Omit Preset for a standalone light. Edit
-[NimbusLamppost.ini](../Presets/NimbusLamppost.ini) to adjust all matching posts.
-Ctrl+Shift+L reloads placements and referenced files together. If one fails,
-the previous lights stay active. Check `Logs/LU-Lights.log` for the error.
+[nimbuslamppost.ini](../presets/nimbuslamppost.ini) to adjust all matching posts.
+With [developer shortcuts](diagnostics.md) enabled, Ctrl+Shift+L reloads placements and referenced files together. If one fails,
+the previous lights stay active. Check `logs/LU-Lights.log` for the error.
 
 ## Placement and targeting
 
@@ -146,7 +146,7 @@ cosines (LTC) with a spherical-cap approximation for horizon clipping. They use
 the same gloss masks and read Roughness, PolishedMetal and BrushedMetal from
 [SSR] even when reflections are off. The two 64×64 lookup tables are embedded
 in the DLL and uploaded only on demand. Ship third_party/ltc/LICENSE and
-third_party/ltc/SOURCE.txt with the DLL. See [Heitz, Dupuy, Hill and Neubelt,
+third_party/ltc/source.txt with the DLL. See [Heitz, Dupuy, Hill and Neubelt,
 Real-Time Polygonal-Light Shading with Linearly Transformed Cosines (2016)](https://eheitzresearch.wordpress.com/415-2/)
 and the [reference data](https://github.com/selfshadow/ltc_code/tree/31e5e96b54f98f33098f8503003119ba2231a1c6/fit/results).
 Local lights have no shadow maps. There is one geometry replay

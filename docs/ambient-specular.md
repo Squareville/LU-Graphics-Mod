@@ -2,11 +2,11 @@
 
 [Documentation](README.md)
 
-[Debug views](diagnostics.md#ambient-specular) · [Graphics.ini](../Graphics.ini)
+[Debug views](diagnostics.md#ambient-specular) · [graphics.ini](../graphics.ini)
 
-Under [AmbientSpecular] in Graphics.ini, set Enabled=0 and restart to disable the highlight. Strength is a percentage from 0 to 100 (default
+Under [AmbientSpecular] in graphics.ini, set Enabled=0 and restart to disable the highlight. Strength is a percentage from 0 to 100 (default
 25). Exponent is a positive integer up to 1024 (default 96). Larger exponents
-tighten the highlight. Set AmbientSpecular=1 in Debug.ini to start in isolation.
+tighten the highlight. Set AmbientSpecular=1 in debug.ini to start in isolation.
 
 The light mirrors the horizontal components of LU's sun and retains its
 elevation. Its strength fades with the sun's horizontal length to avoid

@@ -11,11 +11,11 @@ The proxy owns configuration and device lifetime. MSAA substitutes paired target
 The settings module reads startup defaults once. Each device keeps its own hotkey state and view overrides. The proxy applies trace requests
 at the frame boundary, while the inspector checks Ctrl+P during picking.
 
-The supplied [Graphics.ini](../Graphics.ini) enables all effects, including category-based directional shadows.
+The supplied [graphics.ini](../graphics.ini) enables all effects, including category-based directional shadows.
 
 Set `Samples` under `[MSAA]` to 0 (native), 2 or 4 and restart. Missing MSAA settings
 default to 4. Unrecognized values disable MSAA. If the adapter cannot support the
-requested color and depth samples, rendering stays native. See [INSTALL.txt](../INSTALL.txt) for removal. Installing another d3d9.dll in the same folder would replace it.
+requested color and depth samples, rendering stays native. See [install.txt](../install.txt) for removal. Installing another d3d9.dll in the same folder would replace it.
 
 ## Settings
 
@@ -25,7 +25,7 @@ SSR or light preview. The renderer derives a copy for each scene so debug
 views and character select leave gameplay toggles intact. Numeric render
 view IDs in draw traces retain their existing values.
 
-Use [Graphics.ini](../Graphics.ini) for effects and [ShadowCasters.ini](../ShadowCasters.ini)
+Use [graphics.ini](../graphics.ini) for effects and [shadowcasters.ini](../shadowcasters.ini)
 for exclusions and caster groups. All switches use 0 or 1. The built-in effect
 defaults match the shipped settings.
 

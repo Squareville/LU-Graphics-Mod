@@ -1,4 +1,5 @@
 add_library(LUGraphics SHARED probe.cpp "${LU_SDK}/Core/lucurate/lib/Game/LWOInterfaceManager.cpp")
+set_target_properties(LUGraphics PROPERTIES OUTPUT_NAME lugraphics)
 target_compile_options(LUGraphics PRIVATE /W3 /permissive)
 set_property(TARGET LUGraphics PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
 target_include_directories(LUGraphics PRIVATE "${LU_SDK}/Core/lucurate/include" "${LU_SDK}/Core/lucurate/include/Game")
@@ -10,5 +11,5 @@ add_custom_target(lucurate_imports DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/lucurate
 add_dependencies(LUGraphics lucurate_imports)
 target_link_libraries(LUGraphics PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/lucurate.lib")
 
-install(TARGETS LUGraphics RUNTIME DESTINATION mods/LUGraphics)
-install(FILES "${LU_SDK}/LICENSE" DESTINATION mods/LUGraphics/third_party/lucurate-sdk)
+install(TARGETS LUGraphics RUNTIME DESTINATION mods/lugraphics)
+install(FILES "${LU_SDK}/LICENSE" DESTINATION mods/lugraphics/third_party/lucurate-sdk)

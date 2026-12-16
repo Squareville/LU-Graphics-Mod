@@ -27,6 +27,22 @@ int main() {
     auto frame=[&](int k) { key=k; return controls.update(defaults); };
     auto tap=[&](int k) { frame(0); return frame(k); };
 
+    CHECK(!defaults.debug.hotkeys && !defaults.debug.tracingAllowed());
+    CHECK(!defaults.lighting.shadows.inspectorHotkey);
+    tap('T');
+    tap('Y');
+    tap(VK_F9);
+    tap('R');
+    tap('L');
+    CHECK(controls.view.mode==RenderView::normal && !controls.showEmission);
+    CHECK(controls.lighting.ssr.enabled && controls.lighting.lights.enabled);
+    CHECK(tap(VK_F12)==TraceAction::none);
+    CHECK(tap('0')==TraceAction::stop && controls.vanilla);
+    tap('0');
+    CHECK(!controls.vanilla);
+
+    defaults.debug.hotkeys=true;
+    CHECK(defaults.debug.tracingAllowed());
     focused=false;
     tap('R');
     CHECK(controls.lighting.ssr.enabled);

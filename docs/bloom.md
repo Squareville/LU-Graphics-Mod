@@ -2,7 +2,7 @@
 
 [Documentation](README.md)
 
-[Debug views](diagnostics.md#inspect-bloom-sources) · [Graphics.ini](../Graphics.ini)
+[Debug views](diagnostics.md#inspect-bloom-sources) · [graphics.ini](../graphics.ini)
 
 Bloom defaults to on, including when the INI or its bloom section is missing.
 Set `Enabled=0` under `[Bloom]` and restart to disable it independently of MSAA.

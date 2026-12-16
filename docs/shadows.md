@@ -2,9 +2,9 @@
 
 [Documentation](README.md)
 
-[Debug views](diagnostics.md#inspect-shadows) · [Graphics.ini](../Graphics.ini)
+[Debug views](diagnostics.md#inspect-shadows) · [graphics.ini](../graphics.ini)
 
-Set these keys in `Graphics.ini` and restart the client.
+Set these keys in `graphics.ini` and restart the client.
 
 ```ini
 [Shadows]
@@ -29,7 +29,7 @@ whole numbers and default independently to the values above. Restart after
 editing. The map center sits a quarter of the width ahead of the camera.
 At 40 units the map has four times as many texels per unit as at 160.
 For a diagnostic launch, set LU_TRACE_SHADOW_DISTANCE=1 in the launching
-process to append profile changes to Logs/LU-ShadowDistance.txt.
+process to append profile changes to logs/LU-ShadowDistance.txt.
 
 ## Light direction and filtering
 
@@ -91,9 +91,9 @@ See [receiver tests](development.md#multisampled-shadow-receivers) for MSAA cove
 
 ## Caster categories
 
-Keep `ShadowCasters.ini` beside `Graphics.ini`. When upgrading, move
+Keep `shadowcasters.ini` beside `graphics.ini`. When upgrading, move
 [ShadowCasters], [MiscLOT], [MiscMesh], [IncludeLOT], [ExcludeLOT], [IncludeAsset]
-and [ExcludeAsset] together to that file. Keep [Shadows] in Graphics.ini.
+and [ExcludeAsset] together to that file. Keep [Shadows] in graphics.ini.
 The four switches under `[ShadowCasters]` control these groups.
 
 - `Characters` covers players, NPCs, enemies, pets, summons, equipped items and hair.
@@ -123,8 +123,8 @@ Misc=1
 ```
 
 Run `python tools/build_casters.py <unpacked-client-res-directory>` from the
-mod root to generate the fallback table and local `build/Objects.tsv`.
-The package step stages it as mods/LUGraphics/Data/Objects.tsv. Its fields are LOT, category, object
+mod root to generate the fallback table and local `build/objects.tsv`.
+The package step stages it as mods/lugraphics/data/objects.tsv. Its fields are LOT, category, object
 name and render asset. It is loaded once at startup. Live overrides require
 this catalog and the updated LUGraphics. Each section takes one key per line
 with `=1`. Use a numeric LOT or a full render path from the TSV.

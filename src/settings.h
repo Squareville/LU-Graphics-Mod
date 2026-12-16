@@ -45,7 +45,7 @@ struct ShadowSettings {
     bool enabled = false;
     bool pcss = false;
     bool receiverPlane = true;
-    bool inspectorHotkey = true;
+    bool inspectorHotkey = false;
     float distance=160.f, frontendDistance=40.f;
     float coverage(int frontend) const { return frontend==1 ? frontendDistance : distance; }
 };
@@ -63,7 +63,7 @@ struct LightingSettings {
 };
 
 struct Diagnostics {
-    bool hotkeys=true, capture=false, emission=false, hideCircles=false;
+    bool hotkeys=false, capture=false, emission=false, hideCircles=false;
     ViewSelection view;
     bool tracingAllowed() const { return capture || hotkeys; }
     bool needsReplay() const { return capture || hideCircles || view.mode!=RenderView::normal; }

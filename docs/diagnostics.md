@@ -2,11 +2,13 @@
 
 [Documentation](README.md)
 
-Copy the optional [Debug.ini](../Debug.ini) beside Graphics.ini for development.
-The ZIP omits this file. With no file, shortcuts work, normal color is shown,
-and logging is off. Under [Debug], Hotkeys=0 disables shortcuts except Ctrl+0.
-Startup views work independently of shortcuts. Choose one nonzero view and
-restart. Under [Logging], Capture and LogObjects control trace files.
+**Ctrl+0** is the only shortcut enabled by default. To enable the other shortcuts,
+copy [debug.ini](../debug.ini) to `mods/lugraphics/` beside `graphics.ini` and restart.
+The release ZIP omits this file.
+
+In `[Debug]`, set `Hotkeys=1` to enable developer shortcuts. Removing that key or
+setting it to `0` leaves only Ctrl+0. Startup views and logging are independent.
+Choose one nonzero startup view at a time. `[Logging]` controls `Capture` and `LogObjects`.
 
 [Bloom](#inspect-bloom-sources) · [Local lights](#local-lights) · [SSR](#screen-space-reflections) · [Ambient specular](#ambient-specular) · [GTAO](#inspect-gtao) · [Shadows](#inspect-shadows)
 
@@ -23,7 +25,7 @@ unchanged and starts enabled again at launch.
 
 ## Inspect bloom sources
 
-With bloom enabled, set Bloom=1 in Debug.ini to start in the source view.
+With bloom enabled, set Bloom=1 in debug.ini to start in the source view.
 Press **Ctrl+F9** to toggle between that view and normal bloom.
 
 The view shows coverage after depth testing and MSAA resolve, before blur.
@@ -44,7 +46,7 @@ effects can affect the resolved brightness. Debug and normal rendering share the
 
 ## Local lights
 
-Ctrl+L toggles lighting. Ctrl+Y cycles the views below. Lights in Debug.ini selects the startup view.
+Ctrl+L toggles lighting. Ctrl+Y cycles the views below. Lights in debug.ini selects the startup view.
 
 | Lights | View |
 | --- | --- |
@@ -74,7 +76,7 @@ pixels that did not start a search.
 
 ## Inspect GTAO
 
-With GTAO enabled, set GTAO=1 in Debug.ini for isolated visibility or
+With GTAO enabled, set GTAO=1 in debug.ini for isolated visibility or
 GTAO=2 for the Fresnel-only view. Restart to apply the selection.
 In the isolated GTAO view, white is unoccluded
 and darker gray indicates stronger occlusion. This shows filtered visibility
@@ -91,7 +93,7 @@ visible. Unsupported scenes can remain in color.
 
 ## Inspect shadows
 
-In Debug.ini, set Shadows=1 for caster classification, Shadows=2 for
+In debug.ini, set Shadows=1 for caster classification, Shadows=2 for
 isolated visibility or Shadows=3 for receiver normals. Zero starts in color.
 
 These diagnostics work with GTAO off.
@@ -112,16 +114,16 @@ These diagnostics work with GTAO off.
   object. An extra depth-equal replay encodes draw IDs, resolves MSAA if
   necessary and reads one pixel. This can pause the frame. An edge shared
   between draws can give a mixed or incorrect result. The title bar shows
-  the result until leaving the view. `Logs/LU-Inspect.txt` in the mod directory keeps
+  the result until leaving the view. `logs/LU-Inspect.txt` in the mod directory keeps
   a local history. Selection describes eligibility, not whether the draw is
   inside the current shadow map. A mesh match alone cannot establish a LOT.
 
 Controls last until restart. With shadows disabled, Ctrl+F6 only toggles stock
-circle suppression. Set HideCircles=1 in Debug.ini to start with circles hidden.
+circle suppression. Set HideCircles=1 in debug.ini to start with circles hidden.
 
 ## Draw traces
 
-**Ctrl+F12** records a short draw trace under mods/LUGraphics/Logs.
+**Ctrl+F12** records a short draw trace under mods/lugraphics/logs.
 Start with the camera still, then smash one object within four seconds. Use a
 separate take for an enemy. Each CSV samples up to 32 frames, roughly 125 ms
 apart, with a limit of 4096 draws per snapshot. Capture adds CPU and disk work.
@@ -141,7 +143,7 @@ Resource numbers are temporary identities within one capture and may be reused
 after destruction. Positions are model origins for recognized transforms.
 The scene column marks whether the replay window is open at draw submission.
 Neither resource numbers nor positions establish gameplay ownership.
-For automated fixture checks only, Capture=1 under [Logging] in Debug.ini starts a
+For automated fixture checks only, Capture=1 under [Logging] in debug.ini starts a
 trace on the first clear. Run tests/check_trace.ps1
 from the mod root after the Release build with stock shaders configured.
 
@@ -157,9 +159,9 @@ The candidate list is for investigation only.
 
 The [Lucurate companion](architecture.md#object-ownership) supplies object IDs. Run the tools below from the repository root.
 
-Set `LogObjects=1` under `[Logging]` in Debug.ini and restart to enable startup diagnostics.
+Set `LogObjects=1` under `[Logging]` in debug.ini and restart to enable startup diagnostics.
 The default of zero keeps both CSVs closed and preserves live ownership.
-With logging enabled each launch writes `Client/mods/LUGraphics/Logs/LU-lots-<pid>-<tick>.csv`. Run
+With logging enabled each launch writes `Client/mods/lugraphics/logs/LU-lots-<pid>-<tick>.csv`. Run
 `python tools/verify.py <lot-csv> [draw-csv ...]` with the CSVs
 under the client directory. The verifier checks LOT and render ID pairs
 against the client database. Optional Ctrl+F12 traces show candidate meshes

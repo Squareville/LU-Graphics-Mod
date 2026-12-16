@@ -31,7 +31,7 @@ public:
     }
     void begin(const wchar_t* dir,ULONGLONG start) {
         stop();
-        if (!GetModuleHandleW(L"LUGraphics.dll")) return;
+        if (!GetModuleHandleW(L"lugraphics.dll")) return;
         wchar_t path[MAX_PATH];
         if (swprintf_s(path,L"%sLU-buffers-%lu-%llu.csv",dir,GetCurrentProcessId(),start)>=0)
             _wfopen_s(&file,path,L"wbx");

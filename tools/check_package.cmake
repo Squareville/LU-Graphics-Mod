@@ -1,13 +1,13 @@
 # CPack runs this on the staged tree before writing the ZIP.
-set(expected INSTALL.txt d3d9.dll)
-foreach(file IN ITEMS LICENSE LUGraphics.dll Graphics.ini Lights.ini ShadowCasters.ini
-        ${CPACK_LIGHT_PRESETS} Data/Objects.tsv Data/Emitters.tsv third_party/ltc/LICENSE third_party/ltc/SOURCE.txt
+set(expected install.txt d3d9.dll)
+foreach(file IN ITEMS LICENSE lugraphics.dll graphics.ini lights.ini shadowcasters.ini
+        ${CPACK_LIGHT_PRESETS} data/objects.tsv data/emitters.tsv third_party/ltc/LICENSE third_party/ltc/source.txt
         third_party/lucurate-sdk/LICENSE third_party/stlport/LICENSE)
-    list(APPEND expected "mods/LUGraphics/${file}")
+    list(APPEND expected "mods/lugraphics/${file}")
 endforeach()
 set(root "${CPACK_TEMPORARY_DIRECTORY}")
-foreach(catalog IN ITEMS Objects Emitters)
-    file(SIZE "${root}/mods/LUGraphics/Data/${catalog}.tsv" bytes)
+foreach(catalog IN ITEMS objects emitters)
+    file(SIZE "${root}/mods/lugraphics/data/${catalog}.tsv" bytes)
     if(NOT bytes)
         message(FATAL_ERROR "Empty ${catalog}.tsv in mod package")
     endif()

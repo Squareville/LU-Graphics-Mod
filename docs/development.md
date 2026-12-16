@@ -40,7 +40,7 @@ depth occlusion, render state, target changes and recovery after a rejected rese
 ## Package the mod
 
 A full ZIP requires the Lucurate SDK and both data catalogs. From the repository root,
-use Python 3 to generate `build/Objects.tsv` from the unpacked client. The same command
+use Python 3 to generate `build/objects.tsv` from the unpacked client. The same command
 refreshes the [caster signatures](../src/generated/caster_signatures.inc) compiled into the renderer,
 so rebuild before packaging. [Emitter data](lights.md#emitter-catalog) is already checked in.
 
@@ -88,9 +88,9 @@ coplanar draws or game performance. The camera depth capture remains single-samp
 ## Distribution
 
 Distribute the mod alone. The client creates its D3D9 device before Lucurate starts. Keep d3d9.dll beside the executable and place
-the Lucurate companion, settings, data and logs in mods/LUGraphics.
+the Lucurate companion, settings, data and logs in mods/lugraphics.
 
 The package starts in normal color with shadow controls
 active and diagnostic logging off.
 
-See [INSTALL.txt](../INSTALL.txt) for installation.
+See [install.txt](../install.txt) for installation.

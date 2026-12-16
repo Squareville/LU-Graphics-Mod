@@ -83,7 +83,7 @@ int wmain(int argc,wchar_t** argv) {
     duplicate=true;
     check(c.resolve(visit).empty() && c.warnings.size()==1,"ambiguous node and emitter");
     duplicate=false;
-    std::ofstream("Lights.ini")
+    std::ofstream("lights.ini")
         <<"[a]\nTarget=7393\nColor=1,2,3\nAffectTerrain=0\n"
         "[b]\nTarget=7393/sword_export\nColor=4,5,6\nAffectTerrain=1\n"
         "[c]\nTarget=7393/KNIGHT_LVL3_SWORD\nColor=0,0,255\nOffset=1,0,0\n";
@@ -99,17 +99,17 @@ int wmain(int argc,wchar_t** argv) {
     check(std::count_if(lights.begin(),lights.end(),[](const auto& light) {
         return light.color[2]==1 && std::abs(light.position[0]-3.5f)<.001f;
     })==2,"emitter local offset on both instances");
-    std::ofstream("Lights.ini")<<"[bad]\nTarget=7393\nColor=0,1,2\nRadius=0\n";
+    std::ofstream("lights.ini")<<"[bad]\nTarget=7393\nColor=0,1,2\nRadius=0\n";
     check(!c.reload() && c.resolve(visit).size()==6,"reject invalid reload atomically");
-    std::ofstream("Lights.ini")<<"[spot]\nTarget=7393/knight_lvl3_sword\nColor=255,255,255\nType=Spot\nDirection=0,0,2\n";
+    std::ofstream("lights.ini")<<"[spot]\nTarget=7393/knight_lvl3_sword\nColor=255,255,255\nType=Spot\nDirection=0,0,2\n";
     check(c.reload(),"emitter spot");
     beams=c.resolve(visit);
     check(beams.size()==2 && beams[0].direction==lu::XYZ{0,-1,0},"rotate emitter then root");
     for (auto invalid:{"Direction=0,0,0","InnerAngle=50","InnerAngle=-5","OuterAngle=190","Type=bad","AffectTerrain=2"}) {
-        std::ofstream("Lights.ini")<<"[bad]\nTarget=1\nColor=1,1,1\nType=Spot\n"<<invalid<<"\n";
+        std::ofstream("lights.ini")<<"[bad]\nTarget=1\nColor=1,1,1\nType=Spot\n"<<invalid<<"\n";
         check(!c.reload() && c.resolve(visit).size()==2,"invalid setting preserves last good lights");
     }
-    std::ofstream("Lights.ini")<<"[panel]\nTarget=7393/knight_lvl3_sword\nColor=255,255,255\n"
+    std::ofstream("lights.ini")<<"[panel]\nTarget=7393/knight_lvl3_sword\nColor=255,255,255\n"
         "Type=Area\nWidth=4\nHeight=3\nUp=0,2,1\nTwoSided=1\n";
     check(c.reload(),"area load");
     auto panels=c.resolve(visit);
@@ -118,16 +118,16 @@ int wmain(int argc,wchar_t** argv) {
           panels[0].extent(0)==14.5f,"area orientation, bounds and instancing");
     for (auto invalid:{"Width=0","Width=1\nUp=0,0,1","Width=1\nTwoSided=2","Width=1\nInnerAngle=1",
                        "Width=1\nRadius=1","Width=-1","Width=1\nDirection=0,0,0",""}) {
-        std::ofstream("Lights.ini")<<"[bad]\nTarget=1\nColor=1,1,1\nType=Area\nHeight=1\n"<<invalid<<"\n";
+        std::ofstream("lights.ini")<<"[bad]\nTarget=1\nColor=1,1,1\nType=Area\nHeight=1\n"<<invalid<<"\n";
         check(!c.reload() && c.resolve(visit).size()==2,"invalid panel preserves last good lights");
     }
     check(c.resolve(nullptr).empty(),"missing provider");
 
-    std::filesystem::create_directories("Presets");
-    const auto preset="Presets/Shared.ini";
+    std::filesystem::create_directories("presets");
+    const auto preset="presets/shared.ini";
     std::ofstream(preset)<<"[Preset]\nType=Spot\nColor=255,0,0\nIntensity=2\nRange=8\n"
                              "Direction=0,0,2\nAffectTerrain=0\n";
-    std::ofstream("Lights.ini")<<"[a]\nTarget=7393\nIntensity=3\nPreset=Shared\nAffectTerrain=1\n"
+    std::ofstream("lights.ini")<<"[a]\nTarget=7393\nIntensity=3\nPreset=Shared\nAffectTerrain=1\n"
                                    "[b]\nPreset=shared\nTarget=7393\nOffset=1,0,0\nColor=0,0,255\n";
     check(c.reload(),"load shared spot preset");
     auto placed=c.rules.at(7393);
@@ -144,12 +144,12 @@ int wmain(int argc,wchar_t** argv) {
                       "[Preset]\nColor=1,1,1\n[Preset]\nColor=0,0,0\n","[Preset]\nColor=1,1,1\nCOLOR=2,2,2\n"}) {
         std::ofstream(preset)<<invalid;
         check(!c.reload() && c.rules.at(7393)[1].light.range==16 &&
-              c.warnings.begin()->find("Shared.ini")!=std::string::npos,"bad preset preserves last good lights");
+              c.warnings.begin()->find("shared.ini")!=std::string::npos,"bad preset preserves last good lights");
     }
     std::ofstream(preset)<<"[Preset]\nType=Point\nColor=1,2,3\n";
     for (auto invalid:{"Preset=Missing","Preset=../Shared","Preset=","Preset=Shared\nInnerAngle=25",
                        "Preset=Shared\nPreset=Shared"}) {
-        std::ofstream("Lights.ini")<<"[a]\nTarget=1\nColor=1,2,3\n[b]\nTarget=2\n"<<invalid<<"\n";
+        std::ofstream("lights.ini")<<"[a]\nTarget=1\nColor=1,2,3\n[b]\nTarget=2\n"<<invalid<<"\n";
         check(!c.reload() && c.rules.size()==1 && c.rules.at(7393).size()==2,
               "bad placement preserves last good lights");
     }

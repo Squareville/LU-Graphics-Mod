@@ -139,15 +139,15 @@ float LocalLight::cameraFade(const XYZ& viewPosition) const {
 void LightCatalog::warn(const std::string& line) {
     if (warnings.insert(line).second && !directory.empty()) {
         std::error_code error;
-        std::filesystem::create_directory(directory/"Logs",error);
-        std::ofstream(directory/"Logs"/"LU-Lights.log",std::ios::app)<<line<<'\n';
+        std::filesystem::create_directory(directory/"logs",error);
+        std::ofstream(directory/"logs"/"LU-Lights.log",std::ios::app)<<line<<'\n';
     }
 }
 bool LightCatalog::load(const wchar_t* ini) {
     directory=std::filesystem::path(ini).parent_path();
     emitters.clear();
-    std::ifstream input(directory/"Data/Emitters.tsv");
-    if (!input) warn("Missing Data/Emitters.tsv");
+    std::ifstream input(directory/"data/emitters.tsv");
+    if (!input) warn("Missing data/emitters.tsv");
     std::string line;
     while (std::getline(input,line)) {
         std::istringstream in(line);
@@ -281,18 +281,18 @@ struct PresetCache {
         if (auto it=loaded.find(id);it!=loaded.end()) return it->second;
         if (id.empty() || id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")!=id.npos)
             throw std::invalid_argument("expected a preset name without a path or extension");
-        auto path=directory/(name+".ini");
+        auto path=directory/(id+".ini");
         try {
             auto sections=readSections(path);
             if (sections.size()!=1 || !same(sections.front().name,"Preset"))
                 throw std::invalid_argument("expected one [Preset] section");
             auto& fields=sections.front().fields;
             if (fields.contains("preset") || fields.contains("target"))
-                throw std::invalid_argument("Preset and Target belong in Lights.ini");
+                throw std::invalid_argument("Preset and Target belong in lights.ini");
             parseLight(fields,true);
             return loaded.emplace(id,std::move(fields)).first->second;
         } catch (const std::exception& e) {
-            throw std::invalid_argument("Presets/"+name+".ini: "+e.what());
+            throw std::invalid_argument("presets/"+id+".ini: "+e.what());
         }
     }
 };
@@ -301,11 +301,11 @@ struct PresetCache {
 bool LightCatalog::reload() {
     warnings.clear();
     decltype(rules) next;
-    PresetCache presets{directory/"Presets",{}};
-    std::string context="Lights.ini";
+    PresetCache presets{directory/"presets",{}};
+    std::string context="lights.ini";
     try {
-        for (auto& section:readSections(directory/"Lights.ini")) {
-            context="Lights.ini line "+std::to_string(section.row)+" ["+section.name+"]";
+        for (auto& section:readSections(directory/"lights.ini")) {
+            context="lights.ini line "+std::to_string(section.row)+" ["+section.name+"]";
             auto& fields=section.fields;
             if (auto ref=fields.extract("preset");ref) {
                 const auto& inherited=presets.get(ref.mapped().value);

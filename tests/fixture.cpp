@@ -82,6 +82,9 @@ int wmain(int argc, wchar_t** argv) {
             frame(device,vanilla ? 0 : samples,0,0);
             shadow_test(device,argv[3],argv[11],argv[12],vanilla ? 24 : 23,false,samples,false);
         };
+        // With no Hotkeys setting, Ctrl+F6 must leave shadows enabled.
+        step(true,true,VK_F6);
+        verify(false);
         step(false,true,'0');
         verify(false);
         step(true,false,'0');
