@@ -74,7 +74,7 @@ static bool captureTexture(IDirect3DDevice9* d,DWORD slot,Com<IDirect3DBaseTextu
 }
 
 // Missing material data leaves the regular 50% composite intact.
-void AoState::captureLighting(IDirect3DDevice9* d,bool needRim,bool specular,bool ssr) {
+void AoState::captureLighting(IDirect3DDevice9* d,bool needRim,bool specular,bool ssr,bool points) {
     const auto& m = *material;
     auto* api = d->lpVtbl;
     DWORD enabled = 0;
@@ -93,13 +93,16 @@ void AoState::captureLighting(IDirect3DDevice9* d,bool needRim,bool specular,boo
     if (m.terrain>=0 && FAILED(api->GetPixelShaderConstantF(d,m.terrain,scale,1))) return;
     if (!std::isfinite(scale[0]) || scale[0]<=0) return;
     if (ssr && m.reflective()) reflection=std::min(scale[0],1.f);
+    float spec[4]{};
+    if ((points || specular) && m.specular>=0 && SUCCEEDED(api->GetPixelShaderConstantF(d,m.specular,spec,1))) {
+        pointGloss=std::clamp(std::max({spec[0],spec[1],spec[2]})*scale[0],0.f,1.f);
+    }
     if (specular && m.specular>=0) {
         const auto* sun=vertex+4*m.light;
         const auto* sky=sun-8;
         const auto* ambient=m.ambient ? sun+4 : sky;
-        float spec[4];
         float len=sun[0]*sun[0]+sun[1]*sun[1]+sun[2]*sun[2];
-        if (len>0 && std::isfinite(len) && SUCCEEDED(api->GetPixelShaderConstantF(d,m.specular,spec,1))) {
+        if (len>0 && std::isfinite(len) && pointGloss>0) {
             // Use specular intensity as the material response. Hue comes from the environment.
             float gain=std::clamp(std::max({spec[0],spec[1],spec[2]}),0.f,1.f)*scale[0];
             for (int k=0;k<3;++k) {
@@ -109,8 +112,8 @@ void AoState::captureLighting(IDirect3DDevice9* d,bool needRim,bool specular,boo
             fill[3]=std::max({fill[0],fill[1],fill[2]});
         }
     }
-    if ((fill[3] || reflection) && m.darkSampler && !captureTexture(d,1,specularMap,specularSampler))
-        fill[3]=reflection=0;
+    if ((fill[3] || reflection || pointGloss) && m.darkSampler && !captureTexture(d,1,specularMap,specularSampler))
+        fill[3]=reflection=pointGloss=0;
     if (!needRim || m.rim==Rim::none) return;
     if (m.pigment>=0 && FAILED(api->GetPixelShaderConstantF(d,m.pigment,pigment,1))) return;
     if (m.sampler && !captureTexture(d,m.sampler,color,sampler)) return;
@@ -119,7 +122,7 @@ void AoState::captureLighting(IDirect3DDevice9* d,bool needRim,bool specular,boo
     rim=m.rim;
 }
 
-bool AoState::capture(IDirect3DDevice9* d, const AoMaterial& m, bool needRim,bool specular,bool ssr) {
+bool AoState::capture(IDirect3DDevice9* d, const AoMaterial& m, bool needRim,bool specular,bool ssr,bool points) {
     auto* api = d->lpVtbl;
     material = &m;
     control[0] = m.receiver ? 1.f : 0.f;
@@ -153,8 +156,8 @@ bool AoState::capture(IDirect3DDevice9* d, const AoMaterial& m, bool needRim,boo
     for (size_t i=0;i<std::size(keys);++i)
         if (FAILED(api->GetRenderState(d,keys[i],&values[i]))) return false;
     if (usesColor() && !captureTexture(d,0,color,sampler)) return false;
-    if ((needRim && m.rim!=Rim::none) || (specular && m.specular>=0) || (ssr && m.reflective()))
-        captureLighting(d,needRim,specular,ssr);
+    if (points || (needRim && m.rim!=Rim::none) || (specular && m.specular>=0) || (ssr && m.reflective()))
+        captureLighting(d,needRim || points,specular,ssr,points);
     return values[std::size(keys)-1]==D3DCMP_LESS || values[std::size(keys)-1]==D3DCMP_LESSEQUAL;
 }
 
@@ -243,7 +246,7 @@ void Gtao::record(IDirect3DDevice9* d, std::string_view ps, std::string_view vs,
             (vs=="b8347a87037a69d9436408175a54eea8fa9fa1d4615f0ca1a730ca9521e2ed11" ||
              vs=="ec6dc279294504ca389a209809034cacae12f14a03b47a20d202890df3d8e8ef");
         DWORD func=0,ref=0;
-        if ((!shadows && !classifyDraws) || (!flair && !basic) ||
+        if ((!shadows && !classifyDraws && !shadowSettings.points.active()) || (!flair && !basic) ||
             FAILED(api->GetRenderState(d,D3DRS_ALPHAFUNC,&func)) || func!=D3DCMP_GREATEREQUAL ||
             FAILED(api->GetRenderState(d,D3DRS_ALPHAREF,&ref)) || ref!=127) return;
     } else if (flair) return;
@@ -267,7 +270,8 @@ void Gtao::record(IDirect3DDevice9* d, std::string_view ps, std::string_view vs,
     auto& state = states.emplace_back();
     state.cutout=alpha!=0;
     if (!state.capture(d,*m,needRim,shadowSettings.specular.enabled || shadowSettings.specular.debug,
-                       shadowSettings.ssr.enabled || shadowSettings.ssr.debug)) { states.pop_back(); return; }
+                       shadowSettings.ssr.enabled || shadowSettings.ssr.debug,shadowSettings.points.active())) { states.pop_back(); return; }
+    state.pointRim=state.rim;
     if (state.cutout) state.control[0]=1;
     state.equipment=m->caster==Caster::item;
     if (m->caster!=Caster::other) state.group=Group::characters;
@@ -290,7 +294,7 @@ void Gtao::record(IDirect3DDevice9* d, std::string_view ps, std::string_view vs,
         }
     }
     draws.push_back(std::move(draw));
-    receivers |= m->receiver || state.cutout;
+    receivers |= m->receiver || state.cutout || shadowSettings.points.active();
 } catch (const std::bad_alloc&) { failed = true; }
 
 HRESULT Gtao::prepare(IDirect3DDevice9* d, const D3DSURFACE_DESC& desc, bool onlyShadow) {
@@ -414,7 +418,7 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
     const bool reflect=shadowSettings.ssr.debug || (shadowSettings.ssr.enabled &&
         (shadowSettings.ssr.strength>0 || shadowSettings.ssr.grazing>0) &&
         std::any_of(states.begin(),states.end(),[](auto& s){return s.reflection>0;}));
-    bool highlightOnly=mode==AoView::specular || (mode==AoView::bypass && !shadows && !reflect);
+    bool highlightOnly=mode==AoView::specular || (mode==AoView::bypass && !shadows && !reflect && !shadowSettings.points.active());
     auto hr = highlightOnly ? S_OK : classify ? (casterDebug ? S_OK :
         create_pixel_shader(d,reinterpret_cast<const DWORD*>(CasterDebug),casterDebug)) : prepare(d,desc,onlyShadow && !reflect);
     if (FAILED(hr)) return hr;
@@ -525,6 +529,10 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
         if ((mode==AoView::normal || mode==AoView::bypass) && shadowSettings.specular.enabled) {
             status=addSpecular(d,color,depth,false);
             if (FAILED(status)) return status;
+        }
+        if (shadowSettings.points.active()) {
+            status=addPoints(d,color,depth);
+            if (FAILED(status) || mode==AoView::points) return status;
         }
         if (onlyShadow && !reflect) return S_OK;
         const float params[]{projection._33,projection._43,1/projection._11,1/projection._22,

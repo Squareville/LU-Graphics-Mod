@@ -60,11 +60,13 @@ struct AoState {
     Com<IDirect3DBaseTexture9> specularMap;
     DWORD specularSampler[D3DSAMP_SRGBTEXTURE]{};
     float fill[4]{}; // weighted environment RGB and fog validity
+    Rim pointRim=Rim::none;
+    float pointGloss=0;
     float reflection=0;
-    void captureLighting(IDirect3DDevice9*,bool,bool,bool);
+    void captureLighting(IDirect3DDevice9*,bool,bool,bool,bool);
     IDirect3DPixelShader9* shader = nullptr;
     const AoMaterial* material = nullptr;
-    bool capture(IDirect3DDevice9*,const AoMaterial&,bool,bool,bool);
+    bool capture(IDirect3DDevice9*,const AoMaterial&,bool,bool,bool,bool);
     HRESULT bindGloss(IDirect3DDevice9*,const AoState*) const;
     HRESULT apply(IDirect3DDevice9*,const AoState*) const;
 };
@@ -77,6 +79,8 @@ struct Gtao {
     std::array<Com<IDirect3DPixelShader9>,7> reflectionMasks;
     Com<IDirect3DPixelShader9> reduceDepth, traceRays, blurReflection, composeReflection;
     HRESULT reflectScene(IDirect3DDevice9*,IDirect3DSurface9*,IDirect3DSurface9*);
+    std::array<Com<IDirect3DPixelShader9>,12> pointShaders;
+    HRESULT addPoints(IDirect3DDevice9*,IDirect3DSurface9*,IDirect3DSurface9*);
     ShadowSettings shadowSettings;
     bool pickDown=false;
     std::vector<std::pair<BufferKey,size_t>> bindings;

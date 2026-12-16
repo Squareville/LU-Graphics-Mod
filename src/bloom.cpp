@@ -515,6 +515,9 @@ void begin_bloom(Bloom* b, IDirect3DDevice9* d, const Msaa& aa, bool debug, AoVi
         b->ao->bleed = bleed;
         b->ao->aoStrength = aoStrength;
         b->ao->shadowSettings = shadows;
+        auto& lights=b->ao->shadowSettings.points;
+        if (aoView!=AoView::points) lights.debug=0;
+        if (diagnostic(aoView)) lights.enabled=false;
         if (aoView!=AoView::reflection) b->ao->shadowSettings.ssr.debug=0;
         if (diagnostic(aoView)) b->ao->shadowSettings.ssr.enabled=false;
         b->ao->shadowSettings.specular.debug=aoView==AoView::specular;
@@ -650,7 +653,7 @@ void record_emitter(Bloom* b, IDirect3DDevice9* d, D3DPRIMITIVETYPE type, INT ba
     if (!b || !b->scene || b->pixel.empty() || !count ||
         (type != D3DPT_TRIANGLELIST && type != D3DPT_TRIANGLESTRIP)) return;
     std::string_view vertex;
-    if (!b->lightingDone && b->ao && !b->debug && (b->aoView != AoView::bypass || b->ao->shadows || b->ao->shadowSettings.ssr.enabled || b->ao->shadowSettings.specular.enabled)) {
+    if (!b->lightingDone && b->ao && !b->debug && (b->aoView != AoView::bypass || b->ao->shadows || b->ao->shadowSettings.ssr.enabled || b->ao->shadowSettings.specular.enabled || b->ao->shadowSettings.points.enabled)) {
         IDirect3DVertexShader9* vs = nullptr;
         if (SUCCEEDED(d->lpVtbl->GetVertexShader(d,&vs))) {
             vertex = b->vertices.identify(vs);

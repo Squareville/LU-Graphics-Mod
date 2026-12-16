@@ -74,6 +74,73 @@ apply. Particles, blended and alpha-tested draws are excluded.
 Basic_NoLighting_VertColor also matches GrayBubble_Ghost. Color from overlapping
 effects can affect the resolved brightness. Debug and normal rendering share the brightness gate.
 
+## Point lights
+
+On 2026-12-15 the owner requested “Attach a blue point light to the Knight rank 3 greatsword”
+and “Whether a light excludes unlit shaders should be something the light itself decides”.
+The owner approved one namespace for nodes and emitters with “yes sounds good, go ahead and do it”.
+
+Install the updated LotProbe and place LU-Lights.ini and LU-Emitters.tsv beside
+LU-Graphics.ini. Set Enabled=1 under [PointLights] in LU-Graphics.ini and restart.
+The shipped default is off. Each section of LU-Lights.ini defines one light per
+matching live render object. Multiple sections can use the same target.
+
+```ini
+[KnightGreatsword3]
+Target=7393/knight_lvl3_sword
+Color=48,128,255
+Intensity=2.0
+Range=12
+DrawDistance=160
+Radius=0.5
+AffectUnlit=1
+```
+
+Use a bare LOT for the root or LOT/name for a case-insensitive NIF node
+or attached VFX emitter. An ambiguous name skips that light on that object.
+Ctrl+P in the Ctrl+F7 inspector lists candidate targets for known LOTs.
+Offset defaults to 0,0,0 in local XYZ units and follows the selected transform,
+including emitter rotation and the live node's scale. Color uses 0–255 RGB.
+Intensity defaults to 1. Range (default 12) and Radius (default 0.5) are positive
+world distances. Light fades smoothly to zero at Range. Radius limits inverse
+square intensity close to the origin. AffectUnlit defaults to 0. Set it to 1
+for a light that also illuminates unlit-style opaque world surfaces.
+
+On 2026-12-15 the owner requested “The fade in/fade out should be the last 20% of its render distance”.
+DrawDistance measures camera-to-emitter distance in world units. The example
+uses 160 to match the gameplay shadow distance. It stays at full power
+through 128, smoothly reaches half power at 144, and skips the light's
+geometry replay at 160 and beyond. Range stays fixed throughout the fade.
+Omit DrawDistance or set it to 0 for unlimited draw distance.
+
+Ctrl+L toggles lighting. Ctrl+Shift+L rereads LU-Lights.ini. A malformed file
+leaves the previous rules active. Check LU-Lights.log for configuration and
+attachment errors. Ctrl+Y cycles the views below. Debug selects the startup view.
+
+| Debug | View |
+| --- | --- |
+| 0 | Normal scene |
+| 1 | Origin cross and range circles |
+| 2 | Diffuse only |
+| 3 | Specular only |
+| 4 | Combined light contribution |
+| 5 | Coverage, 25% gray per light up to white |
+
+The depth-equal replay adds light before GTAO and SSR. It uses authored
+plastic colors and normals where available, with the shaded scene color
+as a diffuse approximation for other materials. Plain surfaces reconstruct
+normals from scene depth. Specular uses Blinn-Phong, the plastic highlight
+default exponent, and the material's specular response including mapped RGB
+where supported. The light has no shadow map. There is one geometry replay
+per visible light, so start with a few nearby lights.
+
+To rebuild the emitter catalog, run
+`python tools/build_emitters.py <cdclient.sqlite> <client-res-directory>`
+from the repo root. The generator follows the six RenderComponent effect slots
+to attached create effects, reads their named transforms under forkp/effects
+and records the optional parent bone. Runtime-only scripted effects and missing
+or malformed transforms are outside this catalog.
+
 ## Screen-space reflections
 
 On 2026-12-15 the owner requested “25% for plastic. Polished metal, let's do 10%.”

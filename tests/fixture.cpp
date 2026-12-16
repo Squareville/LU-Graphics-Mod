@@ -1018,8 +1018,14 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
     if (!debug) for (int scene : {0,1,2,3,4,5,6,7,8,9,10}) {
         if (bench && scene != 0) break;
         if (mask>=3) check(api->SetVertexShaderConstantF(d,19,white,1),"neutral pigment");
-        const bool ssr=mask>=8;
-        const bool highlight=mask>=5 && !ssr;
+        const bool points=mask>=17;
+        if (points) {
+            if (scene) break;
+            for (auto& point:quad) point[5]=-1;
+            upload(vb,quad);
+        }
+        const bool ssr=mask>=8 && !points;
+        const bool highlight=mask>=5 && !ssr && !points;
         const bool dual=mask==10 && scene==3;
         const bool minifigMap=mask==10 && scene<2;
         const bool mapped=minifigMap || dual || ((highlight || mask==10) && scene==2);
@@ -1161,6 +1167,10 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
         check(api->SetPixelShaderConstantF(d,3,scene == 7 ? white : off,1), "emission");
         check(api->SetPixelShaderConstantF(d,5,white,1), "diffuse strength");
         check(api->SetPixelShaderConstantF(d,8,scene == 6 || scene == 7 ? red : off,1), "rim color");
+        if (points) {
+            check(api->SetPixelShaderConstantF(d,8,white,1),"light pigment");
+            check(api->SetPixelShaderConstantF(d,7,white,1),"light gloss");
+        }
         const float ambient[]{.6f,0,0,1}, neutral[]{.6f,.6f,.6f,1};
         check(api->SetVertexShaderConstantF(d,17,ambientOnly && (scene < 6 || scene >= 9) ? ambient : off,1), "ambient");
         if (!ambientOnly) {
@@ -1222,6 +1232,12 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
                 const float span=rail ? (mask==16 ? 32.f : 64.f)*(z+.5f)/width : scale;
                 const float shift=rail ? (span-z-.5f)/width : 0;
                 const float wvp[]{span,0,0,shift, 0,scale,0,0, sx*projection._33,sy*projection._33,projection._33,z*projection._33-.101f, sx,sy,1,z};
+                if (mask==23 || mask==24) {
+                    check(api->SetVertexShader(d,unlitVS.get()),"point unlit vertex");
+                    check(api->SetPixelShader(d,unlitPS.get()),"point unlit pixel");
+                    check(api->SetVertexShaderConstantF(d,4,white,1),"point unlit tint");
+                    check(api->SetVertexShaderConstantF(d,5,white,1),"point unlit alpha");
+                }
                 check(api->SetVertexShaderConstantF(d,0,wvp,4), "AO WVP");
                 check(api->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,4,0,2), "AO draw");
             }
@@ -1286,6 +1302,23 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
             if (!scene && ao && !mask) require((row[x]&255)==128,"AO darkened additive particle");
         }
         DWORD flat = (row[width/2] >> 16) & 255;
+        if (points) {
+            DWORD rgb=row[width/2]&0xffffff;
+            std::printf("point view %d rgb %06lx\n",mask-17,rgb);
+            if (mask==27) require(!rgb,"culled light still contributes coverage");
+            else if (mask==26) require(std::abs(int(rgb&255)-110)<=2,"light fade midpoint");
+            else if (mask==25) require((rgb&255)>153,"point lighting stack");
+            else if (mask==17) require((rgb&255)>((rgb>>8)&255) && (rgb&255)>153,"blue light missing on red floor");
+            else if (mask==18) require(rgb==0x3080ff,"influence guide");
+            else if (mask==23) require((rgb&255)>0,"unlit receiver missing");
+            else if (mask==24) require(!rgb,"unlit exclusion");
+            else if (mask==22) require(rgb==0x404040,"one light coverage");
+            else require((rgb&255)>0 && (rgb&255)>flat,"missing blue light");
+            check(read->lpVtbl->UnlockRect(read),"light unlock");
+            check(api->Present(d,nullptr,nullptr,nullptr,nullptr),"light present");
+            check(restore->lpVtbl->Apply(restore.get()),"restore light");
+            continue;
+        }
         if (ssr) {
             auto redAt=[&](UINT percent){return (row[width*percent/100]>>16)&255;};
             std::printf("SSR %d left=%lu middle=%lu reflected=%lu edge=%lu tail=%lu far=%lu\n",
@@ -1718,6 +1751,7 @@ void negative_controls(IDirect3DDevice9* device) {
 
 int wmain(int argc, wchar_t** argv) {
     require(argc == 3 || argc >= 6, "usage: fixture adapter.dll samples");
+    if (argc==10 && _wtoi(argv[8])>=17) require(LoadLibraryW(argv[9])!=nullptr,"light mock");
     const auto module = LoadLibraryW(argv[1]);
     require(module != nullptr, "adapter load failed");
     const auto create = reinterpret_cast<IDirect3D9* (WINAPI*)(UINT)>(GetProcAddress(module, "Direct3DCreate9"));

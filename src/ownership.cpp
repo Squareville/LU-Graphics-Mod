@@ -78,6 +78,10 @@ template<class T> static T provider(const char* name) {
     return visit;
 }
 
+lot::VisitTransforms transformProvider() {
+    return provider<lot::VisitTransforms>("VisitLotTransforms");
+}
+
 int frontendActive() {
     auto query=provider<int (__cdecl*)()>("LotFrontendActive");
     return query ? query() : -1;
@@ -203,7 +207,7 @@ static std::string describeMesh(BufferKey key,int id) {
         }
         if (!target) {p.ambiguous=true; return;}
         if (!strpbrk(target,"=/\\\n\r")) {
-            int count=snprintf(path+used,sizeof path-used," | %d/%s=true",p.id,target);
+            int count=snprintf(path+used,sizeof path-used," | %d/%s=true | Target=%d/%s",p.id,target,p.id,target);
             if (count<0 || size_t(count)>=sizeof path-used) {p.ambiguous=true; return;}
         }
         if (*p.path && strcmp(path,p.path)) p.ambiguous=true;
@@ -230,6 +234,7 @@ void inspectPixel(Gtao& frame,IDirect3DDevice9* d,IDirect3DSurface9* color,POINT
         for (int n:{o.first,o.second}) if (n) {
             auto& info=catalog->objects.at(n);
             result+=" | LOT "+std::to_string(n)+" "+info.name+" | "+info.asset;
+            if (auto lights=frame.shadowSettings.points.catalog) result+=lights->describe(n);
         }
         if (o.more) result+=" | more owners";
         if (o.first && !o.second && !o.conflict)
