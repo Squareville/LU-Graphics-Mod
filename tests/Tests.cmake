@@ -18,6 +18,11 @@ function(fixture_settings dir settings views)
     file(GENERATE OUTPUT "${dir}/mods/lugraphics/debug.ini" CONTENT "[Debug]\n${views}")
 endfunction()
 
+if(TARGET LUGraphics)
+    add_executable(test_knight_emitter tests/knight_emitter.cpp)
+    add_test(NAME knight-emitter COMMAND test_knight_emitter)
+endif()
+
 add_executable(mrt_probe EXCLUDE_FROM_ALL tests/mrt_probe.cpp)
 target_link_libraries(mrt_probe PRIVATE d3dcompiler)
 add_executable(test_hotkeys tests/hotkeys.cpp src/hotkeys.cpp src/light_catalog.cpp)

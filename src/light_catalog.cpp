@@ -64,10 +64,17 @@ struct Match {
     uint64_t object;
     unsigned count=0;
     XYZ position{},direction{},up{};
+    float weight=-1; // No live sample. A playing emitter may report zero.
 };
 struct Collector {
     LightCatalog& catalog;
     std::vector<Match> matches;
+    static void emitter(void* ctx,uint64_t object,const char* name,float weight) {
+        auto& c=*static_cast<Collector*>(ctx);
+        if (!std::isfinite(weight) || weight<0 || weight>1) return;
+        for (auto& m:c.matches)
+            if (m.object==object && m.rule->followEmitter && same(m.rule->name,name)) m.weight=weight;
+    }
     static bool report(void* ctx,uint64_t object,int id,const char* node,bool root,const lot::Transform& t) {
         auto& c=*static_cast<Collector*>(ctx);
         auto rules=c.catalog.rules.find(id);
@@ -241,6 +248,11 @@ Attachment parseLight(const Fields& fields,bool preset) {
             else if (key=="drawdistance") light.drawDistance=number(value);
             else if (key=="radius") light.radius=number(value);
             else if (key=="affectunlit" && (value=="0" || value=="1")) light.unlit=value=="1";
+            else if (key=="followsmoothing") {
+                item.followSmoothing=number(value);
+                if (item.followSmoothing<0) throw std::invalid_argument("negative smoothing time");
+            }
+            else if (key=="followemitter" && (value=="0" || value=="1")) item.followEmitter=value=="1";
             else if (key=="affectterrain" && (value=="0" || value=="1")) light.affectTerrain=value=="1";
             else throw std::invalid_argument("unknown key or bad switch");
         } catch (const std::exception& e) {
@@ -312,21 +324,35 @@ bool LightCatalog::reload() {
                 fields.insert(inherited.begin(),inherited.end());
             }
             auto item=parseLight(fields,false);
+            if (item.followEmitter && (item.lot!=7393 || !same(item.name,"knight_lvl3_sword")))
+                throw std::invalid_argument("FollowEmitter requires Target=7393/knight_lvl3_sword");
             next[item.lot].push_back(std::move(item));
         }
     } catch (const std::exception& e) {
         warn(context+": "+e.what());
         return false;
     }
+    current.clear();
+    previous.clear();
     rules.swap(next);
     return true;
 }
-std::vector<LocalLight> LightCatalog::resolve(lot::VisitTransforms visit) {
+std::vector<LocalLight> LightCatalog::resolve(lot::VisitTransforms visit,lot::VisitLights live,Clock::time_point now) {
+    // Keep history only for uninterrupted playback of the same light on the same object.
+    previous.swap(current);
+    current.clear();
+    float dt=std::chrono::duration<float>(now-lastSample).count();
+    lastSample=now;
     std::vector<LocalLight> lights;
     if (rules.empty()) return lights;
     Collector collector{*this,{}};
     lot::Stats stats{};
-    if (!visit || visit(&collector,Collector::report,&stats) || stats.faults) {
+    auto knight=rules.find(7393);
+    bool follow=live && knight!=rules.end() && std::any_of(knight->second.begin(),knight->second.end(),
+        [](const Attachment& rule){return rule.followEmitter;});
+    int result=follow ? live(&collector,Collector::report,&stats,Collector::emitter)
+                      : visit ? visit(&collector,Collector::report,&stats) : 1;
+    if (result || stats.faults) {
         warn("Cannot resolve light anchors. Check LUGraphics in lucurateloadorder.luc and scene traversal.");
         return lights;
     }
@@ -338,6 +364,20 @@ std::vector<LocalLight> LightCatalog::resolve(lot::VisitTransforms visit) {
         }
         if (!std::all_of(match.position.begin(),match.position.end(),[](float f){return std::isfinite(f);})) continue;
         auto light=match.rule->light;
+        if (follow && match.rule->followEmitter) {
+            if (match.weight<0) continue;
+            float seconds=match.rule->followSmoothing;
+            if (seconds>0) {
+                auto old=std::find_if(previous.begin(),previous.end(),[&](const Sample& s) {
+                    return s.rule==match.rule && s.object==match.object;
+                });
+                if (old!=previous.end())
+                    match.weight=std::lerp(old->weight,match.weight,-std::expm1(-dt/seconds));
+                current.push_back({match.rule,match.object,match.weight});
+            }
+            if (match.weight<=0) continue;
+            light.intensity*=match.weight;
+        }
         light.position=match.position;
         if (light.type!=LightType::point) {
             light.direction=match.direction;

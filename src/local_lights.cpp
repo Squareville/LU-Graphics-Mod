@@ -204,7 +204,7 @@ HRESULT LocalLightPass::render(const LightingFrame& frame) {
     auto& cfg=effects.lights;
     auto api=d->lpVtbl;
     if (!cfg.catalog) return S_OK;
-    auto lights=cfg.catalog->resolve(transformProvider());
+    auto lights=cfg.catalog->resolve(transformProvider(),lightProvider());
     for (auto& light:lights) {
         auto [x,y,z]=light.position;
         light.position={x*view._11+y*view._21+z*view._31+view._41,

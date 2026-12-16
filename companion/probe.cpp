@@ -2,6 +2,7 @@
 #include <windows.h>
 #include "../shared/mod_paths.h"
 #include <cstdio>
+#include <vector>
 #include <cstdint>
 #include <LUCurate/Main.h>
 #include <LUCurate/Linker.h>
@@ -15,6 +16,66 @@
 #include <LWOInterface/LWOInterfaceManager.h>
 #include <LWOUi/LWOUIInterface.h>
 #include <LWOUi/NDUIBaseScene.h>
+
+#include <LWORender/LWORenderInterface.h>
+#include "knight_emitter.h"
+
+static_assert(offsetof(LWORenderInterface,m_renderManager)==0x64);
+static_assert(offsetof(RenderManager,m_particleSystem)==0x168);
+
+namespace knight {
+static bool supported;
+static std::vector<Playback> previous,next;
+struct Sword { uint64_t id; const NiNode* node; uint64_t effect; float frame,rate; unsigned matches; };
+
+static bool supportedClient() {
+    auto base=reinterpret_cast<const BYTE*>(GetModuleHandleW(nullptr));
+    auto dos=reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    auto nt=reinterpret_cast<const IMAGE_NT_HEADERS*>(base+dos->e_lfanew);
+    return nt->FileHeader.TimeDateStamp==0x4e9f065d && nt->OptionalHeader.SizeOfImage==0x1718000;
+}
+
+static bool sample(LWOInterfaceManager* mgr,std::vector<Sword>& swords) {
+    auto render=static_cast<LWORenderInterface*>(mgr->GetInterface(eInterfaceIdentifier::LWORenderInterface));
+    if (!render || !render->m_renderManager) return false;
+    auto system=static_cast<const System*>(render->m_renderManager->m_particleSystem);
+    if (!system) return false;
+    unsigned budget=65536;
+    auto report=[&](const Effect& effect,const Emitter& e) {
+        // The parent ID is unset on equipped swords. Match their render root.
+        for (auto& sword:swords) {
+            if (effect.node!=sword.node || !primary(e)) continue;
+            ++sword.matches;
+            sword.effect=effect.id;
+            sword.frame=e.frame;
+            sword.rate=e.rate;
+        }
+    };
+    return walk(system->groups.parent,0,budget,report);
+}
+
+static void follow(LWOInterfaceManager* mgr,std::vector<Sword>& swords,void* ctx,lot::EmitterReport emit) {
+    bool valid=false;
+    if (supported && !swords.empty()) {
+        __try { valid=sample(mgr,swords); }
+        __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION ?
+                 EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
+            supported=false;
+        }
+    }
+    auto now=GetTickCount64();
+    next.clear();
+    if (valid) for (const auto& s:swords) {
+        if (s.matches!=1) continue;
+        auto& state=next.emplace_back();
+        for (const auto& old:previous)
+            if (old.object==s.id) { state=old; break; }
+        float weight=state.update(s.id,s.effect,s.frame,s.rate,now);
+        if (state.playing) emit(ctx,s.id,"knight_lvl3_sword",weight);
+    }
+    previous.swap(next);
+}
+}
 
 static_assert(offsetof(LWOGameObject, templateId)==0xac);
 static_assert(offsetof(LWOBaseRenderComponent, m_node)==0x48);
@@ -47,7 +108,7 @@ struct BufferData {
     unsigned indices,indexBytes;
     const void* ib;
 };
-struct Capture { void* context; lot::Report report; lot::Stats* stats; bool hash; lot::PathReport paths; lot::TransformReport transforms=nullptr; };
+struct Capture { void* context; lot::Report report; lot::Stats* stats; bool hash; lot::PathReport paths; lot::TransformReport transforms=nullptr; lot::EmitterReport emitter=nullptr; };
 static DWORD clientThread;
 
 static void inspectMesh(NiGeometry* mesh,LWOGameObject* owner,Capture& capture,const lot::Node* leaf) {
@@ -204,6 +265,7 @@ static int visitLive(Capture& capture) {
     auto api=static_cast<LWOGameObjInterface*>(mgr->GetInterface(eInterfaceIdentifier::LWOGameObjInterface));
     if (!api) return 3;
     const auto& live=objectMap(api);
+    std::vector<knight::Sword> swords;
     auto limit=live.size();
     if (limit>100000) return 4;
     for (const auto& entry:live) {
@@ -218,21 +280,28 @@ static int visitLive(Capture& capture) {
             memcpy(&type,component,sizeof type);
             if (type!=renderType || component->m_parentObject!=obj) continue;
             auto node=static_cast<LWOBaseRenderComponent*>(component)->m_node;
+            if (capture.emitter && node && obj->templateId==7393)
+                swords.push_back({obj->GetObjectID(),node});
             if (node) inspectRoot(node,obj,capture);
         }
     }
+    if (capture.emitter)
+        knight::follow(mgr,swords,capture.context,capture.emitter);
     return 0;
 }
 
-static int visit(void* context,lot::Report report,lot::Stats* stats,bool hash,lot::PathReport paths=nullptr,lot::TransformReport transforms=nullptr) {
+static int visit(void* context,lot::Report report,lot::Stats* stats,bool hash,lot::PathReport paths=nullptr,lot::TransformReport transforms=nullptr,lot::EmitterReport emitter=nullptr) {
     if (!getType || !manager || !objectMap || !renderType || (!report && !paths && !transforms) || !stats) return 1;
     if (GetCurrentThreadId()!=clientThread) return 6;
-    Capture capture{context,report,stats,hash,paths,transforms};
+    Capture capture{context,report,stats,hash,paths,transforms,emitter};
     __try { return visitLive(capture); }
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION ?
              EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) { return 7; }
 }
 
+extern "C" __declspec(dllexport) int __cdecl VisitLotLights(void* context,lot::TransformReport callback,lot::Stats* stats,lot::EmitterReport emitter) {
+    return visit(context,nullptr,stats,false,nullptr,callback,emitter);
+}
 extern "C" __declspec(dllexport) int __cdecl VisitLotTransforms(void* context,lot::TransformReport callback,lot::Stats* stats) {
     return visit(context,nullptr,stats,false,nullptr,callback);
 }
@@ -287,5 +356,6 @@ void __stdcall ModMain() {
     } catch (...) {
         getType=nullptr;
     }
+    knight::supported=knight::supportedClient();
     openDiagnostics();
 }

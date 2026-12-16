@@ -8,6 +8,24 @@ Keep lights.ini and data/emitters.tsv under mods/lugraphics with graphics.ini. S
 Each section of lights.ini defines one light per
 matching live render object. Multiple sections can use the same target.
 
+## Emitter intensity
+
+`FollowEmitter=1` scales the rank 3 Knight Greatsword light
+(`Target=7393/knight_lvl3_sword`) by the primary emitter's live rate.
+`Intensity` sets the peak. Set `FollowEmitter=0` or omit it for steady light.
+Only this target supports following so far.
+
+`FollowSmoothing` sets the exponential smoothing time in seconds.
+Omit it or use `0` to follow the live rate directly. The Greatsword uses
+`0.4`, so the light moves about 63% toward a new intensity in 400 ms.
+Smoothing applies during emission gaps. Losing the emitter drops the light
+and clears its history immediately.
+
+The 1.10.64 companion waits for playback to advance. Missing, ambiguous or
+inconsistent emitters stay dark. A repeated frame is allowed for 250 ms
+before the light switches off. Older companions without playback support
+keep the steady intensity.
+
 ## Reusable light presets
 
 Each shared light has one INI under `mods/lugraphics/presets/`. Use a single

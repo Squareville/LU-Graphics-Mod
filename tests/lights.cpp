@@ -8,6 +8,15 @@
 static void check(bool ok,const char* msg) {
     if (!ok) { std::fprintf(stderr,"%s\n",msg); std::exit(1); }
 }
+static float targetRate;
+static int pulse(void* ctx,lot::TransformReport report,lot::Stats*,lot::EmitterReport emit) {
+    lot::Transform t{{{1,0,0},{0,1,0},{0,0,1}},{0,0,0},1};
+    report(ctx,1,7393,"root",true,t);
+    report(ctx,2,7393,"root",true,t);
+    if (targetRate>=0) emit(ctx,1,"knight_lvl3_sword",targetRate);
+    emit(ctx,2,"knight_lvl3_sword",.25f);
+    return 0;
+}
 static bool duplicate;
 static int visit(void* ctx,lot::TransformReport report,lot::Stats*) {
     lot::Transform t{{{0,-1,0},{1,0,0},{0,0,1}},{10,20,30},2};
@@ -72,6 +81,33 @@ int wmain(int argc,wchar_t** argv) {
           std::abs(beam.extent(0)-beam.range*.290285f)<.001f,"sector bounds");
     auto lights=c.resolve(visit);
     check(lights.size()==2 && lights[0].affectTerrain && lights[0].unlit && lights[0].color[2]==1,"two equipped instances");
+    check(lights[0].intensity==2,"steady fallback with legacy companion");
+    auto pulses=c.resolve(visit,[](void* ctx,lot::TransformReport report,lot::Stats* stats,lot::EmitterReport emit) {
+        visit(ctx,report,stats);
+        emit(ctx,2,"knight_lvl3_sword",.25f);
+        emit(ctx,1,"knight_lvl3_sword1",1);
+        return 0;
+    });
+    check(pulses.size()==1 && pulses[0].position==lights[1].position && pulses[0].intensity==.5f,
+          "only active matching primary follows the live rate");
+    using namespace std::chrono;
+    auto sample=[&](int ms,float rate) {
+        targetRate=rate;
+        return c.resolve(visit,pulse,lu::LightCatalog::Clock::time_point{}+milliseconds(ms));
+    };
+    check(c.reload(),"reset playback");
+    check(sample(0,0).size()==1,"initial emission gap");
+    const float decay=std::exp(-.15f/c.rules.at(7393).front().followSmoothing);
+    auto step=sample(150,1);
+    check(step.size()==2 && std::abs(step[0].intensity-2*(1-decay))<.00001f &&
+          step[1].intensity==.5f,"independent exponential response");
+    check(c.reload(),"reload clears smoothing");
+    sample(200,0);
+    for (int ms=210;ms<350;ms+=10) sample(ms,1);
+    check(std::abs(sample(350,1)[0].intensity-step[0].intensity)<.00001f,"frame rate independence");
+    check(std::abs(sample(500,0)[0].intensity-step[0].intensity*decay)<.00001f,
+          "smooth playing emitter during emission gap");
+    check(sample(510,-1).size()==1 && sample(520,1)[0].intensity==2,"inactive clears history immediately");
     auto light=lights[0];
     check(light.drawDistance==160 && light.cameraFade({0,0,128})==1,"full through 80 percent");
     check(std::abs(light.cameraFade({0,144,0})-.5f)<.00001f,"fade midpoint");
@@ -105,9 +141,14 @@ int wmain(int argc,wchar_t** argv) {
     check(c.reload(),"emitter spot");
     beams=c.resolve(visit);
     check(beams.size()==2 && beams[0].direction==lu::XYZ{0,-1,0},"rotate emitter then root");
-    for (auto invalid:{"Direction=0,0,0","InnerAngle=50","InnerAngle=-5","OuterAngle=190","Type=bad","AffectTerrain=2"}) {
+    for (auto invalid:{"FollowSmoothing=-1","FollowSmoothing=nan","Direction=0,0,0","InnerAngle=50","InnerAngle=-5","OuterAngle=190","Type=bad","AffectTerrain=2","FollowEmitter=2","FollowEmitter=1"}) {
         std::ofstream("lights.ini")<<"[bad]\nTarget=1\nColor=1,1,1\nType=Spot\n"<<invalid<<"\n";
         check(!c.reload() && c.resolve(visit).size()==2,"invalid setting preserves last good lights");
+    }
+    for (auto smoothing:{"","FollowSmoothing=0"}) {
+        std::ofstream("lights.ini")<<"[direct]\nTarget=7393/knight_lvl3_sword\nColor=1,1,1\nFollowEmitter=1\n"<<smoothing;
+        check(c.reload(),"direct playback");
+        check(sample(600,1)[0].intensity==1 && sample(610,0).size()==1,"default and zero bypass smoothing");
     }
     std::ofstream("lights.ini")<<"[panel]\nTarget=7393/knight_lvl3_sword\nColor=255,255,255\n"
         "Type=Area\nWidth=4\nHeight=3\nUp=0,2,1\nTwoSided=1\n";

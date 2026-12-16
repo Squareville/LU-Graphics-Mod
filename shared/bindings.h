@@ -16,6 +16,10 @@ struct Transform { float rotation[3][3], position[3], scale; };
 // Return false at the root to skip descendants of unrelated LOTs.
 using TransformReport=bool (__cdecl*)(void*,uint64_t,int,const char*,bool,const Transform&);
 using VisitTransforms=int (__cdecl*)(void*,TransformReport,struct Stats*);
+// Report playing emitters after transforms. Zero is an active emission gap.
+// Omit inactive emitters so light history is discarded immediately.
+using EmitterReport=void (__cdecl*)(void*,uint64_t,const char*,float);
+using VisitLights=int (__cdecl*)(void*,TransformReport,Stats*,EmitterReport);
 struct Stats {
     unsigned objects,roots,meshes,data,streams,faults;
 };

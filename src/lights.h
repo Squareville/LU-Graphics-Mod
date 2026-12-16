@@ -1,6 +1,7 @@
 #pragma once
 #include "../shared/bindings.h"
 #include <array>
+#include <chrono>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -28,6 +29,8 @@ struct Attachment {
     int lot{};
     std::string name;
     LocalLight light;
+    bool followEmitter=false;
+    float followSmoothing=0;
 };
 struct Emitter {
     std::string name,bone;
@@ -42,12 +45,18 @@ struct LightCatalog {
     bool load(const wchar_t*);
     bool reload();
     // Resolve authored attachments into world space. The render pass applies the camera transform.
-    std::vector<LocalLight> resolve(lot::VisitTransforms);
+    using Clock=std::chrono::steady_clock;
+    std::vector<LocalLight> resolve(lot::VisitTransforms,lot::VisitLights=nullptr,Clock::time_point now=Clock::now());
     std::string describe(int) const;
+private:
+    struct Sample { const Attachment* rule; uint64_t object; float weight; };
+    std::vector<Sample> current,previous;
+    Clock::time_point lastSample{};
 };
 struct LightSettings {
     LightCatalog* catalog=nullptr;
     bool enabled=false;
 };
 lot::VisitTransforms transformProvider();
+lot::VisitLights lightProvider();
 }

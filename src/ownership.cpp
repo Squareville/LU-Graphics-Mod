@@ -83,6 +83,10 @@ lot::VisitTransforms transformProvider() {
     return provider<lot::VisitTransforms>("VisitLotTransforms");
 }
 
+lot::VisitLights lightProvider() {
+    return provider<lot::VisitLights>("VisitLotLights");
+}
+
 int frontendActive() {
     auto query=provider<int (__cdecl*)()>("LotFrontendActive");
     return query ? query() : -1;
