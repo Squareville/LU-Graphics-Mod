@@ -4,7 +4,7 @@
 
 [Debug views](diagnostics.md#inspect-shadows) · [graphics.ini](../graphics.ini)
 
-Set these keys in `graphics.ini` and restart the client.
+Directional shadows are off by default. To enable them, set these keys in `graphics.ini` and restart the client.
 
 ```ini
 [Shadows]

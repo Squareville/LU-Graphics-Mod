@@ -11,7 +11,7 @@ The proxy owns configuration and device lifetime. MSAA substitutes paired target
 The settings module reads startup defaults once. Each device keeps its own hotkey state and view overrides. The proxy applies trace requests
 at the frame boundary, while the inspector checks Ctrl+P during picking.
 
-The supplied [graphics.ini](../graphics.ini) enables all effects, including category-based directional shadows.
+The supplied [graphics.ini](../graphics.ini) enables all effects except directional shadows.
 
 Set `Samples` under `[MSAA]` to 0 (native), 2 or 4 and restart. Missing MSAA settings
 default to 4. Unrecognized values disable MSAA. If the adapter cannot support the

@@ -8,8 +8,8 @@ static D3DMULTISAMPLE_TYPE readSettings(Settings& config) {
     auto* file=settingsPath(path);
     if (!file || !debugPath(dev)) return D3DMULTISAMPLE_NONE;
 
-    auto enabled=[&](const wchar_t* section) {
-        return GetPrivateProfileIntW(section,L"Enabled",1,path)==1;
+    auto enabled=[&](const wchar_t* section, bool fallback=true) {
+        return GetPrivateProfileIntW(section,L"Enabled",fallback,path)==1;
     };
     auto option=[&](const wchar_t* section,const wchar_t* key,UINT fallback,UINT low,UINT high) {
         UINT v=GetPrivateProfileIntW(section,key,fallback,path);
@@ -47,7 +47,7 @@ static D3DMULTISAMPLE_TYPE readSettings(Settings& config) {
     spec.exponent=float(option(L"AmbientSpecular",L"Exponent",96,1,1024));
     spec.strength=percent(L"AmbientSpecular",L"Strength",25);
     auto& shadows=config.lighting.shadows;
-    shadows.enabled=enabled(L"Shadows");
+    shadows.enabled=enabled(L"Shadows",false);
 
     auto preview=[&](const wchar_t* key,UINT limit) {
         auto v=GetPrivateProfileIntW(L"Debug",key,0,dev);

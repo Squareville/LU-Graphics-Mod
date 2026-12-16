@@ -1,11 +1,17 @@
 # LU Graphics
 
-A graphics mod for the original 32-bit LEGO Universe client on Windows with Lucurate installed.
+A graphics mod for the original 32-bit LEGO Universe client on Windows.
 
 [Releases](https://github.com/Squareville/LU-Graphics-Mod/releases) · [Installation](install.txt)
 
-All effects start enabled, including 4× MSAA, bloom, directional shadows,
-local lights, screen-space reflections, ambient specular and GTAO with color bleed.
+4× MSAA, bloom, screen-space reflections, ambient specular and GTAO with color bleed
+are enabled by default. To enable directional shadows, set `Enabled=1` under `[Shadows]`
+in `mods/lugraphics/graphics.ini`.
+
+**Lucurate is optional.** Without it, local lights are unavailable.
+Directional shadows still work, but mesh detection can miss or misidentify
+shadow casters. Per-object shadow rules and a separate shadow distance for
+login and character selection require Lucurate.
 
 ## In game
 

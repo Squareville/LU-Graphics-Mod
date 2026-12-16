@@ -23,4 +23,4 @@ The renderer allocates bloom targets on demand and releases them after 120 idle
 frames or a device reset. The SDK compiles the shaders into the DLL at build time.
 
 The four blur weights from full to eighth resolution are 0.032, 0.070, 0.190 and 0.408.
-The combined multiplier is 1.50 before highlight compression. The source view leaves these weights unchanged.
+The combined multiplier is 1.125 before highlight compression. The source view leaves these weights unchanged.

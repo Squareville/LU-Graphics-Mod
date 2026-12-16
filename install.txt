@@ -1,18 +1,23 @@
 LU Graphics - Windows alpha
 
-Start with a 32-bit LEGO Universe client that already has Lucurate installed.
+For the 32-bit LEGO Universe client on Windows.
 
 1. Close the game. Open the folder containing legouniverse.exe.
    Back up any existing d3d9.dll before replacing it.
 2. Copy d3d9.dll and the mods folder from the ZIP into that folder.
    Merge the mods folders so you keep your other mods.
-3. Open lucurateloadorder.luc in Notepad. Add this line at the end
-   and save the file.
+
+Lucurate is optional. Without it, local lights are unavailable.
+Directional shadows still work, but mesh detection can miss or misidentify
+shadow casters. Per-object shadow rules and a separate shadow distance for
+login and character selection require Lucurate.
+
+If you use Lucurate, add the following line at the end of lucurateloadorder.luc.
 
 LUGraphics
 
 Launch the game. Press Ctrl+0 to compare with the original graphics.
 Settings are in mods/lugraphics/graphics.ini.
 
-To uninstall, close the game, remove the LUGraphics line, delete
-mods/lugraphics and the mod's d3d9.dll, then restore any backup.
+To uninstall, close the game and remove the LUGraphics line if you added it.
+Delete mods/lugraphics and the mod's d3d9.dll, then restore any backup.
