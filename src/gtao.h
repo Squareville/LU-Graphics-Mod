@@ -10,6 +10,8 @@ enum class Emission { none, uniform, vertex, unlitColor, unlitTexture };
 enum class Rim { none, brick, vertex, texture, tinted, decal, count };
 // Shader evidence only. Skinned includes animated props and item ownership is unknown.
 enum class Caster { other, skinned, item };
+enum class Metal { none, polished2, polished3, brushed4 }; // TEXCOORD carrying world normal
+enum class PlasticReplay { automatic, plain, dualUV };
 struct AoMaterial {
     std::string_view ps, vs;
     int clip, light;
@@ -21,8 +23,13 @@ struct AoMaterial {
     DWORD sampler = 0; // Verified color sampler slot, zero if unknown.
     int specular=-1;
     bool ambient=true, darkSampler=false;
+    Metal metal=Metal::none;
+    PlasticReplay plastic=PlasticReplay::automatic;
+    bool reflective() const { return specular>=0 || metal!=Metal::none || plastic!=PlasticReplay::automatic; }
 };
 
+bool glossDigest(IDirect3DTexture9* t,const D3DSURFACE_DESC& desc,BYTE (&digest)[32]);
+bool stockMinifigGloss(IDirect3DBaseTexture9* texture);
 const AoMaterial* lookupMaterial(std::string_view ps, std::string_view vs);
 bool modelOrigin(IDirect3DDevice9*, int clip, float* xyz);
 
@@ -53,15 +60,22 @@ struct AoState {
     Com<IDirect3DBaseTexture9> specularMap;
     DWORD specularSampler[D3DSAMP_SRGBTEXTURE]{};
     float fill[4]{}; // weighted environment RGB and fog validity
-    void captureLighting(IDirect3DDevice9*,bool,bool);
+    float reflection=0;
+    void captureLighting(IDirect3DDevice9*,bool,bool,bool);
     IDirect3DPixelShader9* shader = nullptr;
     const AoMaterial* material = nullptr;
-    bool capture(IDirect3DDevice9*,const AoMaterial&,bool,bool);
+    bool capture(IDirect3DDevice9*,const AoMaterial&,bool,bool,bool);
+    HRESULT bindGloss(IDirect3DDevice9*,const AoState*) const;
     HRESULT apply(IDirect3DDevice9*,const AoState*) const;
 };
 
 struct Gtao {
-    struct Targets { TextureTarget depth, coverage, linear, normals, raw, rim, shadowMask, scene; } t;
+    struct Targets { TextureTarget depth, coverage, linear, normals, raw, rim, shadowMask, scene;
+        TextureTarget reflections, reflectionScratch, hitDistance;
+    } t;
+    std::array<Com<IDirect3DPixelShader9>,7> reflectionMasks;
+    Com<IDirect3DPixelShader9> traceRays, blurReflection, composeReflection;
+    HRESULT reflectScene(IDirect3DDevice9*,IDirect3DSurface9*,IDirect3DSurface9*);
     ShadowSettings shadowSettings;
     bool pickDown=false;
     std::vector<std::pair<BufferKey,size_t>> bindings;

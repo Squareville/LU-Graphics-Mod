@@ -831,7 +831,7 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
     Com<IDirect3DSurface9> bref(back);
     D3DSURFACE_DESC desc{};
     check(back->lpVtbl->GetDesc(back, &desc), "size");
-    float quad[][8]{
+    float quad[][11]{
         {-.25f,-.25f,.5f,0,0,1,0,0}, {-.25f,.25f,.5f,0,0,1,0,1},
         {.25f,-.25f,.5f,0,0,1,1,0}, {.25f,.25f,.5f,0,0,1,1,1}
     };
@@ -893,13 +893,52 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
         check(api->CreatePixelShader(d, basicPixel, &ups), "unlit PS");
         unlitPS.reset(ups);
     }
-    DWORD flatContact = 0;
+    DWORD flatContact = 0, grazingRed = 0;
     if (!debug) for (int scene : {0,1,2,3,4,5,6,7,8,9,10}) {
         if (bench && scene != 0) break;
         if (mask>=3) check(api->SetVertexShaderConstantF(d,19,white,1),"neutral pigment");
-        const bool highlight=mask>=5;
-        const bool mapped=highlight && scene==2;
-        if (highlight) {
+        const bool ssr=mask>=8;
+        const bool highlight=mask>=5 && !ssr;
+        const bool dual=mask==10 && scene==3;
+        const bool minifigMap=mask==10 && scene<2;
+        const bool mapped=minifigMap || dual || ((highlight || mask==10) && scene==2);
+        const bool plastic=mask==8 || mask==14;
+        const bool darkReflection=(plastic || mask==9) && scene==9;
+        const bool grazing=darkReflection || ((plastic || mask==9) && scene==2);
+        const bool contact=plastic && scene==3;
+        const bool pavement=(plastic || mask==13) && scene==4;
+        if (ssr) {
+            if (!pavement && !contact && !grazing && (mask==11 ? scene>2 : mask==10 ? !mapped : scene!=0)) continue;
+            if (dual) {
+                // Stock two-UV plastic. Reverse UV0 to catch accidental reuse for gloss.
+                DWORD mv[296]{},mp[469]{};
+                require(!_wfopen_s(&file,path,L"rb"),"open dual UV effect");
+                require(!fseek(file,75864,SEEK_SET) && fread(mv,sizeof mv,1,file)==1 &&
+                        !fseek(file,66276,SEEK_SET) && fread(mp,sizeof mp,1,file)==1,"dual UV data");
+                fclose(file);
+                IDirect3DVertexShader9* v=nullptr;
+                IDirect3DPixelShader9* p=nullptr;
+                check(api->CreateVertexShader(d,mv,&v),"dual UV VS");
+                mappedVS.reset(v);
+                check(api->CreatePixelShader(d,mp,&p),"dual UV PS");
+                mappedPS.reset(p);
+                check(api->SetFVF(d,D3DFVF_XYZ|D3DFVF_NORMAL|D3DFVF_DIFFUSE|D3DFVF_TEX2),"dual UV layout");
+                for (auto& point:quad) {
+                    point[9]=point[6];
+                    point[7]=1-point[6];
+                    point[6]=0;
+                }
+            }
+            // A tilt sends the eye ray from the right-hand dark receiver
+            // back across the small red quad in front of it.
+            for (auto& point:quad) {
+                // For grazing incidence the near quad reflects the red background.
+                // One uninterrupted slope with matching normals must never reflect itself.
+                point[3]=pavement ? .624695f : grazing ? -.984808f : -.40f;
+                point[5]=pavement ? -.780869f : grazing ? -.173648f : -.916515f;
+            }
+            upload(vb,quad);
+        } else if (highlight) {
             if (!mapped && scene!=0 && scene!=6 && scene!=7 && scene!=9) continue;
             // At screen center V=(0,0,-1). N bisects V and the mirrored sun.
             for (auto& point:quad) {
@@ -911,7 +950,7 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
         } else if (mask>=3 && scene!=0 && scene!=2 && scene!=10) continue;
         if (mask==2 && scene!=0 && scene!=6 && scene!=7 && scene!=8) continue;
         const bool ambientOnly = scene != 1;
-        const bool open = !mapped && scene >= 2 && scene <= 4;
+        const bool open = !ssr && !mapped && scene >= 2 && scene <= 4;
         if (scene == 5) {
             // Identical positions and depths, varying authored normals across the face.
             for (auto& point : quad) point[3] = point[0] < 0 ? 0.f : .9f;
@@ -927,16 +966,53 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
         check(api->CreateStateBlock(d,D3DSBT_ALL,&held), "save AO test");
         Com<IDirect3DStateBlock9> restore(held);
         check(api->SetTransform(d,D3DTS_PROJECTION,&projection), "perspective");
+        if (mask==11 && scene) {
+            // Pinned polished and noise-mapped metallic shader pairs.
+            std::wstring metal(path);
+            metal.resize(metal.find_last_of(L"/\\")+1);
+            metal+=L"metallic.fxo";
+            DWORD mv[292]{},mp[293]{};
+            FILE* asset=nullptr;
+            require(!_wfopen_s(&asset,metal.c_str(),L"rb"),"metal file");
+            bool brushed=scene==2;
+            require(!fseek(asset,brushed ? 17924 : 25260,SEEK_SET) &&
+                fread(mv,sizeof(DWORD),brushed ? 280 : 292,asset)==(brushed ? 280u : 292u) &&
+                !fseek(asset,brushed ? 32420 : 56064,SEEK_SET) &&
+                fread(mp,sizeof(DWORD),brushed ? 293 : 234,asset)==(brushed ? 293u : 234u),"metal data");
+            fclose(asset);
+            IDirect3DVertexShader9* v=nullptr;
+            IDirect3DPixelShader9* p=nullptr;
+            check(api->CreateVertexShader(d,mv,&v),"metal VS");
+            mappedVS.reset(v);
+            check(api->CreatePixelShader(d,mp,&p),"metal PS");
+            mappedPS.reset(p);
+            check(api->SetVertexShader(d,v),"bind metal VS");
+            check(api->SetPixelShader(d,p),"bind metal PS");
+        }
         Com<IDirect3DTexture9> gloss;
         if (mapped) {
             IDirect3DTexture9* texture=nullptr;
-            check(api->CreateTexture(d,2,1,1,0,D3DFMT_A8R8G8B8,D3DPOOL_MANAGED,&texture,nullptr),"specular map");
+            check(api->CreateTexture(d,minifigMap ? 512 : 2,minifigMap ? 512 : 1,1,0,
+                    minifigMap ? D3DFMT_DXT5 : D3DFMT_A8R8G8B8,D3DPOOL_MANAGED,&texture,nullptr),"specular map");
             gloss.reset(texture);
             D3DLOCKED_RECT texels{};
             check(texture->lpVtbl->LockRect(texture,0,&texels,nullptr,0),"gloss lock");
-            auto pixels=static_cast<DWORD*>(texels.pBits);
-            pixels[0]=0x00ff0000; // red, zero cubemap weight
-            pixels[1]=0xff000080; // half blue, full cubemap weight
+            if (minifigMap) {
+                std::wstring map(path);
+                map.resize(map.find_last_of(L"/\\")+1);
+                map+=L"../../mesh/minifig/minifig_ks.dds";
+                FILE* asset=nullptr;
+                require(!_wfopen_s(&asset,map.c_str(),L"rb") && !fseek(asset,128,SEEK_SET),"stock minifig gloss");
+                auto blocks=static_cast<BYTE*>(texels.pBits);
+                for (int row=0;row<128;++row)
+                    require(fread(blocks+row*texels.Pitch,2048,1,asset)==1,"minifig gloss blocks");
+                fclose(asset);
+                if (scene==1) blocks[8]^=1; // Same alpha and dimensions, different RGB.
+            } else {
+                auto pixels=static_cast<DWORD*>(texels.pBits);
+                pixels[0]=0x00ff0000; // red, zero cubemap weight
+                pixels[1]=0xff000080; // half blue, full cubemap weight
+            }
             check(texture->lpVtbl->UnlockRect(texture,0),"gloss unlock");
             check(api->SetVertexShader(d,mappedVS.get()),"mapped vertex shader");
             check(api->SetPixelShader(d,mappedPS.get()),"mapped pixel shader");
@@ -986,8 +1062,8 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
             check(api->BeginScene(d), "AO begin");
             if (bench == 3) check(api->SetPixelShaderConstantF(d,8,off,1),"reset pigment");
             for (bool nearObject : {false,true}) {
-                if ((open || mapped) && nearObject) break;
-                if (highlight) {
+                if ((open || mapped || pavement) && nearObject) break;
+                if (highlight || mapped) {
                     float sun[]{.6f,.8f,0,0}, sky[]{0,0,1,0}, overhead[]{0,1,0,0};
                     check(api->SetVertexShaderConstantF(d,14,scene==9 ? overhead : sky,1),"sky tint");
                     check(api->SetVertexShaderConstantF(d,16,scene==6 ? overhead : sun,1),"sun direction");
@@ -1006,14 +1082,24 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
                         check(api->SetPixelShaderConstantF(d,5,white,1),"mapped specular");
                         check(api->SetPixelShaderConstantF(d,6,off,1),"mapped rim");
                     }
-                } else if (mask>=3) check(api->SetVertexShaderConstantF(d,17,nearObject ? ambient : neutral,1),"bounce donor");
+                } else if (mask==15) {
+                    const float blueRail[]{0,0,.6f,1}, orangeBackdrop[]{.6f,.3f,0,1};
+                    check(api->SetVertexShaderConstantF(d,17,nearObject ? blueRail : orangeBackdrop,1),"rail colors");
+                } else if (mask>=3) check(api->SetVertexShaderConstantF(d,17,(pavement || nearObject!=(grazing && !darkReflection)) ? ambient : ssr ? off : neutral,1),"bounce donor");
                 float scale = nearObject ? .55f : 3.f;
                 float z = nearObject ? .76f : 1.f;
+                // Leave visible background behind the reflected ray at a shallow angle.
+                if (grazing && !nearObject) { scale=6.f; z=2.f; }
                 // Tilt an unobstructed plane across both axes, including at a distance.
-                const float slope = open ? 1.4f : (scene == 9 && !nearObject ? .15f : 0.f);
-                if (scene == 3) { scale *= 18; z = 26.5f; }
-                const float sx = scene == 4 ? 0.f : scale*slope, sy = scene == 4 ? scale*3.2f : sx*.4f;
-                const float wvp[]{scale,0,0,0, 0,scale,0,0, sx*projection._33,sy*projection._33,projection._33,z*projection._33-.101f, sx,sy,1,z};
+                const float slope = open ? 1.4f : (scene == 9 && !ssr && !nearObject ? .15f : 0.f);
+                if (contact) z=nearObject ? .94f : 1.f;
+                else if (scene == 3) { scale *= 18; z = 26.5f; }
+                const float sx = pavement ? scale*.8f : scene == 4 ? 0.f : scale*slope;
+                const float sy = pavement ? 0.f : scene == 4 ? scale*3.2f : sx*.4f;
+                // Sixteen pixels wide, aligned to pixel boundaries to avoid partial MSAA coverage.
+                const float span=mask==15 && nearObject ? 64.f*(z+.5f)/width : scale;
+                const float shift=mask==15 && nearObject ? (span-z-.5f)/width : 0;
+                const float wvp[]{span,0,0,shift, 0,scale,0,0, sx*projection._33,sy*projection._33,projection._33,z*projection._33-.101f, sx,sy,1,z};
                 check(api->SetVertexShaderConstantF(d,0,wvp,4), "AO WVP");
                 check(api->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,4,0,2), "AO draw");
             }
@@ -1078,6 +1164,64 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
             if (!scene && ao && !mask) require((row[x]&255)==128,"AO darkened additive particle");
         }
         DWORD flat = (row[width/2] >> 16) & 255;
+        if (ssr) {
+            auto redAt=[&](UINT percent){return (row[width*percent/100]>>16)&255;};
+            std::printf("SSR %d left=%lu middle=%lu reflected=%lu edge=%lu tail=%lu far=%lu\n",
+                mask,redAt(42),flat,redAt(58),redAt(60),redAt(61),redAt(70));
+            if (mask==15) {
+                // Inspect the reflected color before Fresnel weighting on the right-hand plane.
+                DWORD peakBlue=0, peakRed=0;
+                for (UINT x=width*52/100;x<width*70/100;++x) {
+                    peakBlue=std::max(peakBlue,row[x]&255);
+                    peakRed=std::max(peakRed,(row[x]>>16)&255);
+                }
+                std::printf("rail blue=%lu red=%lu\n",peakBlue,peakRed);
+                require(peakBlue>=145 && peakRed<=4,"orange background leaked into blue rail");
+            } else if (mask==13 && !pavement) {
+                require(redAt(58)>0 && !redAt(70),"confidence must distinguish hits from misses");
+            } else if (pavement) {
+                DWORD peak=0;
+                for (UINT x=width*3/8;x<width*5/8;++x)
+                    peak=std::max(peak,(row[x]>>16)&255);
+                DWORD expected=mask==13 ? 0 : 153;
+                std::printf("pavement peak=%lu base=%lu\n",peak,expected);
+                require(peak==expected && flat==expected,"pavement reflected itself");
+            } else if (contact) {
+                // Same plane and roughness as scene 0, with a much shorter ray.
+                std::printf("contact %lu %lu %lu %lu\n",redAt(55),redAt(56),redAt(57),redAt(58));
+                // Require a steep falloff across the edge at both fixture resolutions.
+                require(redAt(55)>20 && redAt(56)>redAt(57)+20 && !redAt(58),"lost sharp contact reflection");
+            } else if (darkReflection) {
+                // Inverting donor and receiver must invert the blended result
+                // around 153, including partially confident filtered edges.
+                std::printf("grazing bright=%lu dark=%lu\n",grazingRed,redAt(47));
+                require(redAt(47)<153 && std::abs(int(grazingRed+redAt(47))-153)<=3,
+                        "dark reflection must replace the same share of the receiver");
+            } else if (grazing) {
+                grazingRed=redAt(47);
+                std::printf("grazing %d response=%lu\n",mask,grazingRed);
+                require(plastic ? redAt(47)>40 : redAt(47)<25,"grazing strength");
+            } else if (mask==11) {
+                int roughness=scene==0 ? 64 : scene==1 ? 26 : 140;
+                require(std::abs(int(redAt(58))-roughness)<=1,"wrong reflection roughness");
+            } else if (minifigMap) {
+                for (int x : {42,58})
+                    require(scene==0 ? redAt(x)==255 : redAt(x)>=88 && redAt(x)<=98,"stock minifig gloss classification");
+            } else if (dual) require(redAt(42)==255 && redAt(58)==255,"overlay alpha must leave plastic fully reflective");
+            else if (mapped) require(std::abs(int(redAt(42))-89)<=1 && redAt(58)==255,"reflection must follow map alpha");
+            else {
+                require((mask==12 || flat==153) && !redAt(42) && !redAt(70),"SSR changed donor or miss");
+                require(redAt(58)>0,"missing reflected quad");
+                if (mask==8) require(redAt(58)>=22,"plastic lost local contrast");
+                if (plastic) require(redAt(60)>0 && redAt(60)<20,"plastic edge stayed sharp");
+                if (mask==9) require(redAt(58)<25 && redAt(61)>0 && redAt(61)<redAt(60),
+                                     "rough reflection must soften across the hit boundary");
+            }
+            check(read->lpVtbl->UnlockRect(read),"SSR unlock");
+            check(api->Present(d,nullptr,nullptr,nullptr,nullptr),"SSR present");
+            check(held->lpVtbl->Apply(held),"restore SSR test");
+            continue;
+        }
         if (open) {
             unsigned changed = 0;
             darkest = 255;

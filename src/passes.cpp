@@ -29,7 +29,8 @@ HRESULT draw_pixel_pass(IDirect3DDevice9* device, IDirect3DSurface9* destination
                         IDirect3DPixelShader9* pixel, IDirect3DTexture9* input,
                         D3DTEXTUREFILTERTYPE filter, std::span<const float> constants,
                         IDirect3DTexture9* second, bool additive, std::span<IDirect3DTexture9* const> extra_inputs,
-                        bool write_alpha,const RECT* destination_rect, IDirect3DSurface9* multiply_depth, bool isolate) {
+                        bool write_alpha,const RECT* destination_rect, IDirect3DSurface9* multiply_depth, bool isolate, bool premultiplied, DWORD linearFrom,
+                        IDirect3DSurface9* auxiliary) {
     if (constants.size() % 4 != 0 || extra_inputs.size() > 14) return D3DERR_INVALIDCALL;
     const RECT bounds=destination_rect ? *destination_rect : RECT{0,0,static_cast<LONG>(width),static_cast<LONG>(height)};
     if (bounds.left<0 || bounds.top<0 || bounds.right<=bounds.left || bounds.bottom<=bounds.top ||
@@ -69,10 +70,14 @@ HRESULT draw_pixel_pass(IDirect3DDevice9* device, IDirect3DSurface9* destination
             if (FAILED(hr)) return hr;
             set(api->Clear(device,0,nullptr,D3DCLEAR_TARGET,0,1.f,0));
             set(api->SetRenderState(device,D3DRS_ALPHABLENDENABLE,FALSE));
+        } else if (premultiplied) {
+            // SSR already includes the hit weight in RGB. Keep the uncovered
+            // fraction of each native sample, including the entire sample on a miss.
+            set(api->SetRenderState(device,D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA));
         } else if (additive) {
             // Modulate bounce by each shaded MSAA sample to retain surface color.
             set(api->SetRenderState(device,D3DRS_SRCBLEND,D3DBLEND_DESTCOLOR));
-        } else {
+        } else if (!additive) {
             set(api->SetRenderState(device,D3DRS_BLENDOP,D3DBLENDOP_REVSUBTRACT));
             set(api->SetRenderState(device,D3DRS_DESTBLEND,D3DBLEND_INVSRCALPHA));
         }
@@ -80,8 +85,9 @@ HRESULT draw_pixel_pass(IDirect3DDevice9* device, IDirect3DSurface9* destination
     for (DWORD sampler=0; sampler<sampler_count; ++sampler) {
         set(api->SetSamplerState(device, sampler, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP));
         set(api->SetSamplerState(device, sampler, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP));
-        set(api->SetSamplerState(device, sampler, D3DSAMP_MINFILTER, filter));
-        set(api->SetSamplerState(device, sampler, D3DSAMP_MAGFILTER, filter));
+        auto sampleFilter=sampler>=linearFrom ? D3DTEXF_LINEAR : filter;
+        set(api->SetSamplerState(device, sampler, D3DSAMP_MINFILTER, sampleFilter));
+        set(api->SetSamplerState(device, sampler, D3DSAMP_MAGFILTER, sampleFilter));
         set(api->SetSamplerState(device, sampler, D3DSAMP_MIPFILTER, D3DTEXF_NONE));
         set(api->SetSamplerState(device, sampler, D3DSAMP_SRGBTEXTURE, FALSE));
     }
@@ -95,7 +101,14 @@ HRESULT draw_pixel_pass(IDirect3DDevice9* device, IDirect3DSurface9* destination
     struct Vertex { float x, y, z, rhw, u, v; };
     const Vertex quad[] = {{left, top, 0, 1, 0, 0}, {right, top, 0, 1, 1, 0},
         {left, bottom, 0, 1, 0, 1}, {right, bottom, 0, 1, 1, 1}};
-    return FAILED(hr) ? hr : api->DrawPrimitiveUP(device, D3DPT_TRIANGLESTRIP, 2, quad, sizeof(Vertex));
+    if (auxiliary && SUCCEEDED(hr)) {
+        set(api->SetRenderState(device,D3DRS_COLORWRITEENABLE1,15));
+        if (SUCCEEDED(hr)) set(api->SetRenderTarget(device,1,auxiliary));
+    }
+    if (FAILED(hr)) return hr;
+    set(api->DrawPrimitiveUP(device,D3DPT_TRIANGLESTRIP,2,quad,sizeof(Vertex)));
+    if (auxiliary) set(api->SetRenderTarget(device,1,nullptr));
+    return hr;
 }
 
 HRESULT qualify_stable_indexed_geometry(IDirect3DDevice9* device) {

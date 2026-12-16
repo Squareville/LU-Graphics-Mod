@@ -4,6 +4,7 @@
 #include "../tools/lot_probe/bindings.h"
 #include <cstdio>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace lu {
 class DrawTrace {
@@ -18,6 +19,7 @@ class DrawTrace {
     ULONGLONG start=0, next=0, elapsed=0;
     unsigned frame=0, rows=0;
     std::unordered_map<const void*,unsigned> ids;
+    std::unordered_set<unsigned> tracedGloss;
     unsigned id(const void* p) {
         if (!p) return 0;
         return ids.try_emplace(p,static_cast<unsigned>(ids.size()+1)).first->second;
@@ -49,6 +51,7 @@ public:
         file=nullptr;
         sampling=false;
         ids.clear();
+        tracedGloss.clear();
     }
     void begin(const wchar_t* dir) {
         stop();
@@ -57,7 +60,7 @@ public:
         if (swprintf_s(path,L"%sLU-draws-%lu-%llu.csv",dir,GetCurrentProcessId(),start)<0 ||
             _wfopen_s(&file,path,L"wbx")) return;
         fputs("frame,ms,draw,scene,kind,type,base,min,vertices,start,primitives,vb,ib,offset,stride,vbUsage,ibUsage,"
-              "texture0,texture1,depth,write,zfunc,alphaTest,alphaFunc,alphaRef,blend,src,dst,cull,ps,vs,category,x,y,z\n",file);
+              "texture0,texture1,depth,write,zfunc,alphaTest,alphaFunc,alphaRef,blend,src,dst,cull,ps,vs,category,x,y,z,stockMinifigGloss,glossInfo\n",file);
         if (swprintf_s(path,L"%sLU-targets-%lu-%llu.csv",dir,GetCurrentProcessId(),start)>=0 &&
             !_wfopen_s(&targets,path,L"wbx"))
             fputs("frame,ms,draw,event,slot,surface,texture,width,height,format,samples,backbuffer,"
@@ -176,10 +179,26 @@ public:
         fprintf(file,"%u,%llu,%u,%d,%s,%u,%d,%u,%u,%u,%u,%u,%u,%u,%u,%lu,%lu",
                 frame,elapsed,rows++,int(scene),kind,UINT(type),base,min,vertices,first,count,
                 id(v),id(i),offset,stride,vd.Usage,ix.Usage);
+        auto m=lookupMaterial(ps,vs);
+        bool stockGloss=false;
+        char info[160]{};
         for (DWORD slot : {0u,1u}) {
             IDirect3DBaseTexture9* t=nullptr;
             api->GetTexture(d,slot,&t);
             Com<IDirect3DBaseTexture9> texture(t);
+            if (slot==1 && m && m->darkSampler && t && t->lpVtbl->GetType(t)==D3DRTYPE_TEXTURE) {
+                stockGloss=stockMinifigGloss(t);
+                auto* map=reinterpret_cast<IDirect3DTexture9*>(t);
+                D3DSURFACE_DESC desc{};
+                if (tracedGloss.insert(id(t)).second && SUCCEEDED(map->lpVtbl->GetLevelDesc(map,0,&desc))) {
+                    BYTE digest[32]{};
+                    char hex[65]{};
+                    if (glossDigest(map,desc,digest))
+                        for (int k=0;k<32;++k) sprintf_s(hex+2*k,3,"%02x",unsigned(digest[k]));
+                    sprintf_s(info,"%ux%u:%u:%u:%lu:%s",desc.Width,desc.Height,UINT(desc.Format),
+                              UINT(desc.Pool),desc.Usage,hex);
+                }
+            }
             fprintf(file,",%u",id(t));
         }
         for (auto key : {D3DRS_ZENABLE,D3DRS_ZWRITEENABLE,D3DRS_ZFUNC,D3DRS_ALPHATESTENABLE,
@@ -189,15 +208,15 @@ public:
             if (SUCCEEDED(api->GetRenderState(d,key,&value))) fprintf(file,",%lu",value);
             else fputc(',',file);
         }
-        auto m=lookupMaterial(ps,vs);
         if (m && v && i && !base && !min && !first && !offset && !(vd.Usage&D3DUSAGE_DYNAMIC))
             buffers.add(d,v,id(v),id(i),vertices,stride);
         auto category=!m ? "unknown" : m->caster==Caster::skinned ? "skinned" :
                       m->caster==Caster::item ? "item" : "other";
         fprintf(file,",%s,%s,%s",ps.empty()?"":ps.data(),vs.empty()?"":vs.data(),category);
         float xyz[3]{};
-        if (m && modelOrigin(d,m->clip,xyz)) fprintf(file,",%.6g,%.6g,%.6g\n",xyz[0],xyz[1],xyz[2]);
-        else fputs(",,,\n",file);
+        if (m && modelOrigin(d,m->clip,xyz)) fprintf(file,",%.6g,%.6g,%.6g",xyz[0],xyz[1],xyz[2]);
+        else fputs(",,,",file);
+        fprintf(file,",%d,%s\n",int(stockGloss),info);
     }
 };
 }

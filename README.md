@@ -74,6 +74,93 @@ apply. Particles, blended and alpha-tested draws are excluded.
 Basic_NoLighting_VertColor also matches GrayBubble_Ghost. Color from overlapping
 effects can affect the resolved brightness. Debug and normal rendering share the brightness gate.
 
+## Screen-space reflections
+
+On 2026-12-15 the owner requested “25% for plastic. Polished metal, let's do 10%.”
+On 2026-12-15 the owner requested “Let's try the Fresnel-weighted blend you suggested.”
+
+Set Enabled=1 in [SSR] and restart. The shipped sample defaults to off.
+**Ctrl+R** toggles only SSR. **Ctrl+T** cycles through the five isolated views
+and back to normal. Ctrl+0 still bypasses the entire mod.
+
+| Setting | Default | Meaning |
+| --- | ---: | --- |
+| FullResolution | 0 | 0 traces at half width and height, 1 traces at native scene resolution |
+| Strength | 25 | Face-on response is one fifth of this percentage (5% by default) |
+| GrazingStrength | 75 | Independent response at grazing angles, percent |
+| Roughness | 25 | Plastic including minifigures, percent |
+| PolishedMetal | 10 | Metallic shaders without a noise sampler, percent |
+| BrushedMetal | 55 | Metallic shaders with a noise sampler, percent |
+| MaxDistance | 40 | Maximum ray length in world units, 1 to 1024 |
+| Quality | 2 | 1, 2 and 3 allow up to 16, 32 and 64 steps respectively |
+| Debug | 0 | 0 normal, 1 roughness in red and weight in green, 2 mask, 3 hit color, 4 confidence, 5 weighted contribution |
+
+On 2026-12-15 the owner reported "I'm not seeing the blur" and
+"characters are barely receiving SSR" and approved all three changes.
+
+On 2026-12-15 the owner requested “Start with 75% grazing strength and make it configurable in the ini.”
+A fifth-power Fresnel curve blends the two endpoints before material, fog and
+confidence weighting. Set GrazingStrength equal to Strength to restore the
+previous curve. Use Enabled=0 to turn off both endpoints.
+
+On 2026-12-15 the owner requested “Give minifig plastic the full 100% response, preserve genuine reflection masks, and keep our Fresnel and roughness settings as they are.”
+
+All percentages accept 0 to 100. The 99 plastic shader pairs use authored
+normals. The four dual-UV minifig pairs use full plastic weight because
+their overlay alpha controls tint. Where LU uses darkSampler alpha for
+reflections, it still scales the material response from 35% to 100%.
+On 2026-12-15 the owner approved texture identification with “Ok go ahead”.
+The loose minifig_ks.dds and the distinct 512×512 DXT5 map captured on
+Wonderland minifigs use full plastic weight for SSR. The mod matches the
+base mip by SHA-256 and caches the result on the texture. Other maps,
+including cape_cloth_gloss.dds, retain their alpha response. Ctrl+F12 records matches in stockMinifigGloss\nand the first observation of each map in glossInfo (size, format, pool, usage and SHA-256).
+Specular RGB remains independent. The 22 metallic pairs use normals in TEXCOORD2, 3 or 4.
+The metallic finish is inferred from the noise sampler. The client supplies
+no explicit finish label. The original cubemap remains visible on a miss.
+
+After opaque lighting, the mod replays reflective materials against the
+single-sample scene depth and resolves the shaded color. Rays take four single-pixel steps near contact and distribute the remaining
+steps across the visible line. They refine crossings in reciprocal depth
+and continue after a rejected candidate.
+
+On 2026-12-15 the owner requested “Let's fix the self-intersection before touching compositing.”
+Rays start a quarter pixel above the receiver along the camera-facing normal,
+scaled to view depth. A candidate must cross scene depth and lie above the
+original surface plane.
+
+On 2026-12-15 the owner requested “distance-aware blur, better ray intersections, and hit-aware reconstruction.”
+Each trace writes travel distance to an R32F target at trace resolution alongside
+premultiplied color and confidence.
+
+On 2026-12-15 the owner approved depth-aware reflection color filtering with
+“Sounds good, go ahead”. Each hit uses four full-resolution color samples
+weighted by bilinear position and agreement with the hit depth. For wider
+footprints, eight surrounding samples estimate how much of the reflection
+cone reaches that layer. Other depths reduce coverage without contributing
+color. The separable spatial filter then blurs reflections according to
+roughness and ray length. Short rays
+keep contact detail. At 1080p the spatial filter caps its standard deviation
+at 3 pixels for 25% plastic. Both blur and upsampling favor matching receivers
+and weight valid hits by the squared ratio of shorter to longer ray length.
+Misses carry zero confidence so reflection silhouettes can still soften.
+On 2026-12-15 the owner chose “Full resolution and 35% roughness” for a local trial.
+FullResolution=1 traces and filters one reflection per scene pixel and skips
+upsampling. Quality still controls the step budget. The sample INI retains
+half-resolution tracing and 25% plastic roughness.
+
+SSR blends the shaded scene (including LU's cubemap) toward reflected color.
+The blend weight combines Fresnel strength, material weight, fog visibility
+and hit confidence. Dark reflections can darken bright receivers. A miss
+preserves the underlying sample. Debug 5 isolates weighted reflected color
+before blending with the scene.
+The final depth test protects foreground samples. SSR works with GTAO off.
+
+Only visible depth from the supported geometry replay can produce hits.
+Offscreen surfaces, transparent particles and hidden geometry cannot provide
+reliable reflections. Thin surfaces can pop, and the filtered source can
+pick up nearby colors across silhouettes. The debug views run at scene end
+with other lighting replays suppressed, so hit colors may differ from normal.
+
 ## Ambient specular
 
 On 2026-12-15 the owner requested "Start with the ambient specular lobe as you described, with the configurable strength and exponent and its own debug view."

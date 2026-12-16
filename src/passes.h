@@ -31,7 +31,9 @@ HRESULT draw_pixel_pass(IDirect3DDevice9* device, IDirect3DSurface9* destination
                         IDirect3DTexture9* second = nullptr, bool additive = false,
                         std::span<IDirect3DTexture9* const> extra_inputs = {}, bool write_alpha = false,
                         const RECT* destination_rect = nullptr,
-                        IDirect3DSurface9* multiply_depth = nullptr, bool isolate = false);
+                        IDirect3DSurface9* multiply_depth = nullptr, bool isolate = false,
+                        bool premultiplied = false, DWORD linearFrom = 16,
+                        IDirect3DSurface9* auxiliary = nullptr);
 
 
 } // namespace lu
