@@ -20,7 +20,9 @@ def main():
     parser.add_argument("probe", type=Path)
     parser.add_argument("draws", nargs="*", type=Path)
     args = parser.parse_args()
-    root = args.probe.parent / "res"
+    root = next((p / "res" for p in args.probe.resolve().parents if (p / "res").is_dir()), None)
+    if root is None:
+        parser.error("Expected a capture under the client directory containing res")
     rows = database(root)
     render = {r["id"]: r["component_id"] for r in rows("ComponentsRegistry")
               if r["component_type"] == 2}

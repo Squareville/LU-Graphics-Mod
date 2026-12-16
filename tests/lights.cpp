@@ -58,18 +58,18 @@ int wmain(int argc,wchar_t** argv) {
     check(panel.position==lu::XYZ{-113.286636f,8.915568f,39.883587f} &&
           panel.direction==lu::XYZ{0,-1,0} && std::abs(panel.up[2]+.971181f)<.0001f &&
           panel.width==3.98f && panel.height==11.14f && !panel.twoSided,"Red Blocks placement");
+    check(!c.rules.contains(7520),"no shipped Space Marauder spotlight");
     auto beams=c.resolve([](void* ctx,lot::TransformReport report,lot::Stats*) {
         lot::Transform t{{{0,-1,0},{1,0,0},{0,0,1}},{2,3,4},2};
-        report(ctx,123,7520,"SceneNode",true,t);
-        report(ctx,123,7520,"BLASTER_LOC",false,t);
+        report(ctx,123,7309,"assembly_building_loc",false,t);
         return 0;
     });
-    check(beams.size()==1 && beams[0].type==lu::LightType::spot && beams[0].unlit,"shipped spotlight");
+    check(beams.size()==1 && beams[0].type==lu::LightType::spot && !beams[0].unlit,"Brick Annex entrance spotlight");
     auto& beam=beams[0];
-    check(beam.position==lu::XYZ{2,3,4} && beam.direction[1]<-.999f &&
-          std::abs(beam.direction[0]-.038737f)<.0001f,"spot orientation follows node rotation");
+    check(beam.direction==lu::XYZ{1,0,0} && std::abs(beam.position[0]+34.96f)<.0001f &&
+          std::abs(beam.position[1]+31.36f)<.0001f && std::abs(beam.position[2]-22.62f)<.0001f,"spot orientation follows node rotation");
     check(beam.extent(-1)==0 && beam.extent(1)==beam.range &&
-          std::abs(beam.extent(0)-beam.range*.422618f)<.001f,"sector bounds");
+          std::abs(beam.extent(0)-beam.range*.290285f)<.001f,"sector bounds");
     auto lights=c.resolve(visit);
     check(lights.size()==2 && lights[0].affectTerrain && lights[0].unlit && lights[0].color[2]==1,"two equipped instances");
     auto light=lights[0];
@@ -83,7 +83,7 @@ int wmain(int argc,wchar_t** argv) {
     duplicate=true;
     check(c.resolve(visit).empty() && c.warnings.size()==1,"ambiguous node and emitter");
     duplicate=false;
-    std::ofstream("LU-Lights.ini")
+    std::ofstream("Lights.ini")
         <<"[a]\nTarget=7393\nColor=1,2,3\nAffectTerrain=0\n"
         "[b]\nTarget=7393/sword_export\nColor=4,5,6\nAffectTerrain=1\n"
         "[c]\nTarget=7393/KNIGHT_LVL3_SWORD\nColor=0,0,255\nOffset=1,0,0\n";
@@ -99,17 +99,17 @@ int wmain(int argc,wchar_t** argv) {
     check(std::count_if(lights.begin(),lights.end(),[](const auto& light) {
         return light.color[2]==1 && std::abs(light.position[0]-3.5f)<.001f;
     })==2,"emitter local offset on both instances");
-    std::ofstream("LU-Lights.ini")<<"[bad]\nTarget=7393\nColor=0,1,2\nRadius=0\n";
+    std::ofstream("Lights.ini")<<"[bad]\nTarget=7393\nColor=0,1,2\nRadius=0\n";
     check(!c.reload() && c.resolve(visit).size()==6,"reject invalid reload atomically");
-    std::ofstream("LU-Lights.ini")<<"[spot]\nTarget=7393/knight_lvl3_sword\nColor=255,255,255\nType=Spot\nDirection=0,0,2\n";
+    std::ofstream("Lights.ini")<<"[spot]\nTarget=7393/knight_lvl3_sword\nColor=255,255,255\nType=Spot\nDirection=0,0,2\n";
     check(c.reload(),"emitter spot");
     beams=c.resolve(visit);
     check(beams.size()==2 && beams[0].direction==lu::XYZ{0,-1,0},"rotate emitter then root");
     for (auto invalid:{"Direction=0,0,0","InnerAngle=50","InnerAngle=-5","OuterAngle=190","Type=bad","AffectTerrain=2"}) {
-        std::ofstream("LU-Lights.ini")<<"[bad]\nTarget=1\nColor=1,1,1\nType=Spot\n"<<invalid<<"\n";
+        std::ofstream("Lights.ini")<<"[bad]\nTarget=1\nColor=1,1,1\nType=Spot\n"<<invalid<<"\n";
         check(!c.reload() && c.resolve(visit).size()==2,"invalid setting preserves last good lights");
     }
-    std::ofstream("LU-Lights.ini")<<"[panel]\nTarget=7393/knight_lvl3_sword\nColor=255,255,255\n"
+    std::ofstream("Lights.ini")<<"[panel]\nTarget=7393/knight_lvl3_sword\nColor=255,255,255\n"
         "Type=Area\nWidth=4\nHeight=3\nUp=0,2,1\nTwoSided=1\n";
     check(c.reload(),"area load");
     auto panels=c.resolve(visit);
@@ -118,7 +118,7 @@ int wmain(int argc,wchar_t** argv) {
           panels[0].extent(0)==14.5f,"area orientation, bounds and instancing");
     for (auto invalid:{"Width=0","Width=1\nUp=0,0,1","Width=1\nTwoSided=2","Width=1\nInnerAngle=1",
                        "Width=1\nRadius=1","Width=-1","Width=1\nDirection=0,0,0",""}) {
-        std::ofstream("LU-Lights.ini")<<"[bad]\nTarget=1\nColor=1,1,1\nType=Area\nHeight=1\n"<<invalid<<"\n";
+        std::ofstream("Lights.ini")<<"[bad]\nTarget=1\nColor=1,1,1\nType=Area\nHeight=1\n"<<invalid<<"\n";
         check(!c.reload() && c.resolve(visit).size()==2,"invalid panel preserves last good lights");
     }
     check(c.resolve(nullptr).empty(),"missing provider");

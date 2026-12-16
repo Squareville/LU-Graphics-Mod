@@ -137,14 +137,17 @@ float LocalLight::cameraFade(const XYZ& viewPosition) const {
 }
 
 void LightCatalog::warn(const std::string& line) {
-    if (warnings.insert(line).second && !directory.empty())
-        std::ofstream(directory/"LU-Lights.log",std::ios::app)<<line<<'\n';
+    if (warnings.insert(line).second && !directory.empty()) {
+        std::error_code error;
+        std::filesystem::create_directory(directory/"Logs",error);
+        std::ofstream(directory/"Logs"/"LU-Lights.log",std::ios::app)<<line<<'\n';
+    }
 }
 bool LightCatalog::load(const wchar_t* ini) {
     directory=std::filesystem::path(ini).parent_path();
     emitters.clear();
-    std::ifstream input(directory/"LU-Emitters.tsv");
-    if (!input) warn("Missing LU-Emitters.tsv");
+    std::ifstream input(directory/"Data/Emitters.tsv");
+    if (!input) warn("Missing Data/Emitters.tsv");
     std::string line;
     while (std::getline(input,line)) {
         std::istringstream in(line);
@@ -158,8 +161,8 @@ bool LightCatalog::load(const wchar_t* ini) {
 }
 bool LightCatalog::reload() {
     warnings.clear();
-    std::ifstream input(directory/"LU-Lights.ini");
-    if (!input) { warn("Could not open LU-Lights.ini"); return false; }
+    std::ifstream input(directory/"Lights.ini");
+    if (!input) { warn("Could not open Lights.ini"); return false; }
     decltype(rules) next;
     std::string line,section;
     Attachment item;
@@ -248,7 +251,7 @@ bool LightCatalog::reload() {
         finish();
         if (input.bad()) throw std::runtime_error("read error");
     } catch (const std::exception& e) {
-        warn("LU-Lights.ini line "+std::to_string(row)+" ["+section+"] "+e.what());
+        warn("Lights.ini line "+std::to_string(row)+" ["+section+"] "+e.what());
         return false;
     }
     rules.swap(next);
@@ -260,7 +263,7 @@ std::vector<LocalLight> LightCatalog::resolve(lot::VisitTransforms visit) {
     Collector collector{*this,{}};
     lot::Stats stats{};
     if (!visit || visit(&collector,Collector::report,&stats) || stats.faults) {
-        warn("Cannot resolve light anchors. Check LotProbe and scene traversal.");
+        warn("Cannot resolve light anchors. Check LUGraphics in lucurateloadorder.luc and scene traversal.");
         return lights;
     }
     for (auto& match:collector.matches) {

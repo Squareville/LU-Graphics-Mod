@@ -1,19 +1,15 @@
 #include "bloom.h"
 #include "keyboard.h"
+#include "mod_paths.h"
 #include "ownership.h"
 #include <atomic>
 #include <string>
 
-extern "C" IMAGE_DOS_HEADER __ImageBase;
-
 namespace {
 D3DMULTISAMPLE_TYPE ReadSettings(bool& bloom, bool& debug, bool& gtao, int& aoDebug, int& shadowDebug, lu::ShadowSettings& shadows, float& bleed, float& aoStrength) {
     wchar_t path[MAX_PATH]{}, value[16]{};
-    const auto size = GetModuleFileNameW(reinterpret_cast<HMODULE>(&__ImageBase), path, MAX_PATH);
-    if (!size || size >= MAX_PATH) return D3DMULTISAMPLE_NONE;
-    auto* file = wcsrchr(path, L'\\');
-    if (!file || wcscpy_s(file + 1, MAX_PATH - (file + 1 - path), L"LU-Graphics.ini"))
-        return D3DMULTISAMPLE_NONE;
+    auto* file=lu::settingsPath(path);
+    if (!file) return D3DMULTISAMPLE_NONE;
     GetPrivateProfileStringW(L"Bloom", L"Enabled", L"1", value, 16, path);
     bloom = !wcscmp(value, L"1");
     GetPrivateProfileStringW(L"Bloom", L"Debug", L"0", value, 16, path);
@@ -81,9 +77,9 @@ D3DMULTISAMPLE_TYPE ReadSettings(bool& bloom, bool& debug, bool& gtao, int& aoDe
     shadows.frontendDistance=distance(L"FrontendDistance",shadows.frontendDistance);
     shadows.everything = !_wcsicmp(value,L"Everything");
     shadows.enabled = shadows.everything || !_wcsicmp(value,L"Categories") || !_wcsicmp(value,L"Characters");
-    wchar_t casterPath[MAX_PATH+std::size(L"LU-ShadowCasters.ini")]{};
-    wcsncpy_s(casterPath,path,file+1-path);
-    if (wcscat_s(casterPath,L"LU-ShadowCasters.ini")) return D3DMULTISAMPLE_NONE;
+    wchar_t casterPath[MAX_PATH+std::size(L"ShadowCasters.ini")]{};
+    wcsncpy_s(casterPath,path,file-path);
+    if (wcscat_s(casterPath,L"ShadowCasters.ini")) return D3DMULTISAMPLE_NONE;
     auto enabled=[&](const wchar_t* name) {
         GetPrivateProfileStringW(L"ShadowCasters",name,L"true",value,16,casterPath);
         return _wcsicmp(value,L"false") && wcscmp(value,L"0");
@@ -142,14 +138,9 @@ struct DeviceProxy {
     bool checkCapture = factory->shadowDebug!=0;
     void capture(bool startup=false) {
         wchar_t path[MAX_PATH]{};
-        auto size=GetModuleFileNameW(reinterpret_cast<HMODULE>(&__ImageBase),path,MAX_PATH);
-        if (!size || size>=MAX_PATH) return;
-        auto name=wcsrchr(path,L'\\');
-        if (!name) return;
-        ++name;
-        if (startup && (wcscpy_s(name,MAX_PATH-(name-path),L"LU-Graphics.ini") ||
-            GetPrivateProfileIntW(L"Shadows",L"Capture",0,path)!=1)) return;
-        *name=0;
+        auto name=lu::settingsPath(path);
+        if (!name || (startup && GetPrivateProfileIntW(L"Shadows",L"Capture",0,path)!=1)) return;
+        if (!lu::logsPath(path,name)) return;
         lu::start_trace(bloom,path);
     }
     bool bleedEnabled=true, keyBleed=false, keyIndirect=false;

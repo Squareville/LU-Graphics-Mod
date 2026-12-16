@@ -1,0 +1,19 @@
+LU Graphics - Windows alpha
+
+Wonderland includes Lucurate and TrampolinePatcher. Other clients need both
+for local lights. Without Lucurate, skip step 3.
+
+1. Close the game. Open the folder containing legouniverse.exe.
+   Back up any existing d3d9.dll before replacing it.
+2. Copy d3d9.dll and the mods folder from the ZIP into that folder.
+   Merge the mods folders so you keep your other mods.
+3. Open lucurateloadorder.luc in Notepad. Add this line at the end,
+   after TrampolinePatcher, then save the file.
+
+LUGraphics
+
+Launch the game. Press Ctrl+0 to compare with the original graphics.
+Settings are in mods/LUGraphics/Graphics.ini.
+
+To uninstall, close the game, remove the LUGraphics line, delete
+mods/LUGraphics and the mod's d3d9.dll, then restore any backup.

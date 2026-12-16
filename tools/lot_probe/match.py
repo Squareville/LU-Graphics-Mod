@@ -1,4 +1,4 @@
-"""Join paired LotProbe scene graphs and D3D9 draw traces without position heuristics."""
+"""Join paired LUGraphics scene graphs and D3D9 draw traces without position heuristics."""
 from pathlib import Path
 from collections import defaultdict, Counter
 import argparse

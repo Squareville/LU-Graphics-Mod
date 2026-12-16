@@ -1,4 +1,5 @@
 #include "gtao.h"
+#include "mod_paths.h"
 #include <DirectXMath.h>
 #include <algorithm>
 #include <bit>
@@ -25,7 +26,10 @@ void traceCoverage(int scene,float width) {
     if (!trace || last==scene) return;
     last=scene;
     FILE* file=nullptr;
-    if (!_wfopen_s(&file,L"LU-ShadowDistance.txt",L"a")) {
+    wchar_t path[MAX_PATH]{};
+    if (!logsPath(path,settingsPath(path))) return;
+    wcscat_s(path,L"LU-ShadowDistance.txt");
+    if (!_wfopen_s(&file,path,L"a")) {
         fprintf(file,"%lu %s %.0f\n",GetCurrentProcessId(),
             scene==1 ? "frontend" : scene==0 ? "gameplay" : "fallback",width);
         fclose(file);

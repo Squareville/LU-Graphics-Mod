@@ -1,5 +1,6 @@
 // Optional Lucurate ownership provider for Wonderland 1.10.64. No dependency in d3d9.
 #include <windows.h>
+#include "../../src/mod_paths.h"
 #include <cstdio>
 #include <cstdint>
 #include <LUCurate/Main.h>
@@ -247,7 +248,7 @@ extern "C" __declspec(dllexport) int __cdecl VisitLotHierarchy(void* context,lot
 
 BOOL WINAPI DllMain(HMODULE, DWORD reason, LPVOID) {
     if (reason==DLL_PROCESS_ATTACH) {
-        lc_modinfo info(L"LotProbe",L"LU Graphics");
+        lc_modinfo info(L"LUGraphics",L"LU Graphics");
         lucurate_register_mod(&info);
     }
     return TRUE;
@@ -255,12 +256,10 @@ BOOL WINAPI DllMain(HMODULE, DWORD reason, LPVOID) {
 
 static void openDiagnostics() {
     wchar_t path[MAX_PATH];
-    auto n=GetModuleFileNameW(nullptr,path,MAX_PATH);
-    if (!n || n>=MAX_PATH) return;
-    auto name=wcsrchr(path,L'\\');
-    if (!name || MAX_PATH-(++name-path)<48) return;
-    wcscpy_s(name,MAX_PATH-(name-path),L"LU-Graphics.ini");
-    if (GetPrivateProfileIntW(L"Shadows",L"LogObjects",0,path)!=1) return;
+    auto name=lu::settingsPath(path,true);
+    if (!name || GetPrivateProfileIntW(L"Shadows",L"LogObjects",0,path)!=1) return;
+    name=lu::logsPath(path,name);
+    if (!name) return;
     auto start=GetTickCount64();
     swprintf_s(name,MAX_PATH-(name-path),L"LU-lots-%lu-%llu.csv",GetCurrentProcessId(),start);
     output=CreateFileW(path,GENERIC_WRITE,FILE_SHARE_READ,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);

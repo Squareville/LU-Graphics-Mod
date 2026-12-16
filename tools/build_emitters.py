@@ -43,4 +43,4 @@ if __name__ == '__main__':
     parser.add_argument('res',type=Path)
     args=parser.parse_args()
     with sqlite3.connect(args.database.resolve().as_uri()+'?mode=ro',uri=True) as db:
-        Path('LU-Emitters.tsv').write_text(''.join(row+'\n' for row in generate(db,args.res)),encoding='utf8')
+        Path('Data/Emitters.tsv').write_text(''.join(row+'\n' for row in generate(db,args.res)),encoding='utf8')

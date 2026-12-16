@@ -448,7 +448,7 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
 #else
     constexpr int receiverPasses=11;
 #endif
-    auto mock=GetModuleHandleW(L"LotProbe.dll");
+    auto mock=GetModuleHandleW(L"LUGraphics.dll");
     auto transition=mock ? GetProcAddress(mock,"SetFrontend") : nullptr;
     using Switch=void (__cdecl*)(int);
     Switch setFrontend;
