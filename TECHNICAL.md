@@ -963,6 +963,12 @@ ctest --test-dir build -C Release --output-on-failure
 cpack --config build/CPackConfig.cmake -C Release -B build
 ```
 
+On 2026-12-16 the owner approved organizing tests by feature with “Go ahead”.
+The fixture shares device setup across feature files in `tests/`. Use
+`ctest --test-dir build -C Release --print-labels` to list available groups.
+Run one group with `ctest --test-dir build -C Release -L ssr --output-on-failure`.
+The original test names still work with `-R`.
+
 For positive bloom coverage, pass `-DLU_WORLD_FXO="C:/path/to/res/shaders/precompile/legopplighting.fxo"`
 to the configure command before building. The optional tests read the verified stock
 effect locally. They check emitted color, occlusion, zero emission, unchanged UI
