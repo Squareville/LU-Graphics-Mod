@@ -6,61 +6,80 @@
 #include <string>
 
 namespace {
-D3DMULTISAMPLE_TYPE ReadSettings(bool& bloom, bool& debug, bool& gtao, int& aoDebug, int& shadowDebug, lu::ShadowSettings& shadows, float& bleed, float& aoStrength) {
-    wchar_t path[MAX_PATH]{}, value[16]{};
+struct Diagnostics {
+    bool hotkeys=true, capture=false, emission=false, hideCircles=false;
+    lu::AoView view=lu::AoView::normal;
+    bool tracingAllowed() const { return capture || hotkeys; }
+    bool needsReplay() const { return capture || hideCircles || view!=lu::AoView::normal; }
+};
+
+D3DMULTISAMPLE_TYPE ReadSettings(bool& bloom, Diagnostics& debug, bool& gtao, lu::ShadowSettings& shadows, float& bleed, float& aoStrength) {
+    wchar_t path[MAX_PATH]{}, dev[MAX_PATH]{}, value[16]{};
     auto* file=lu::settingsPath(path);
-    if (!file) return D3DMULTISAMPLE_NONE;
-    GetPrivateProfileStringW(L"Bloom", L"Enabled", L"1", value, 16, path);
-    bloom = !wcscmp(value, L"1");
-    GetPrivateProfileStringW(L"Bloom", L"Debug", L"0", value, 16, path);
-    debug = bloom && !wcscmp(value, L"1");
-    GetPrivateProfileStringW(L"GTAO", L"Enabled", L"0", value, 16, path);
-    gtao = !wcscmp(value, L"1");
-    GetPrivateProfileStringW(L"GTAO", L"Debug", L"0", value, 16, path);
-    const auto occlusion=GetPrivateProfileIntW(L"GTAO",L"Strength",50,path);
-    aoStrength=occlusion<=100 ? occlusion*.01f : .5f;
-    const auto strength=GetPrivateProfileIntW(L"GTAO",L"ColorBleed",0,path);
-    bleed=gtao && strength<=100 ? strength*.01f : 0.f;
-    aoDebug = !gtao ? 0 : bleed>0 && !wcscmp(value,L"3") ? 3 : !wcscmp(value, L"1") ? 1 : !wcscmp(value, L"2") ? 2 : 0;
-    auto& localLights=shadows.lights;
-    localLights.enabled=GetPrivateProfileIntW(L"Lights",L"Enabled",0,path)==1;
-    if (localLights.enabled) {
-        static lu::LightCatalog lights;
-        try {
-            lights.load(path);
-            localLights.catalog=&lights;
-            auto debugMode=GetPrivateProfileIntW(L"Lights",L"Debug",0,path);
-            localLights.debug=debugMode<=5 ? debugMode : 0;
-        } catch (...) { localLights={}; }
-    }
-    auto& ssr=shadows.ssr;
-    ssr.enabled=GetPrivateProfileIntW(L"SSR",L"Enabled",0,path)==1;
-    auto option=[&](const wchar_t* name,UINT fallback,UINT low,UINT high) {
-        UINT v=GetPrivateProfileIntW(L"SSR",name,fallback,path);
+    if (!file || !lu::debugPath(dev)) return D3DMULTISAMPLE_NONE;
+
+    auto enabled=[&](const wchar_t* section) {
+        return GetPrivateProfileIntW(section,L"Enabled",1,path)==1;
+    };
+    auto option=[&](const wchar_t* section,const wchar_t* key,UINT fallback,UINT low,UINT high) {
+        UINT v=GetPrivateProfileIntW(section,key,fallback,path);
         return v>=low && v<=high ? v : fallback;
     };
-    ssr.fullResolution=option(L"FullResolution",0,0,1)==1;
-    ssr.strength=.01f*option(L"Strength",25,0,100);
-    ssr.grazing=.01f*option(L"GrazingStrength",75,0,100);
-    ssr.plastic=.01f*option(L"Roughness",25,0,100);
-    ssr.polished=.01f*option(L"PolishedMetal",10,0,100);
-    ssr.brushed=.01f*option(L"BrushedMetal",55,0,100);
-    ssr.distance=float(option(L"MaxDistance",40,1,1024));
-    ssr.quality=option(L"Quality",2,1,3);
-    ssr.debug=ssr.enabled ? option(L"Debug",0,0,6) : 0;
+    auto percent=[&](const wchar_t* section,const wchar_t* key,UINT fallback) {
+        return .01f*option(section,key,fallback,0,100);
+    };
+    bloom=enabled(L"Bloom");
+    gtao=enabled(L"GTAO");
+    aoStrength=percent(L"GTAO",L"Strength",70);
+    bleed=gtao ? percent(L"GTAO",L"ColorBleed",100) : 0.f;
+
+    auto& lights=shadows.lights;
+    lights.enabled=enabled(L"Lights");
+    if (lights.enabled) {
+        static lu::LightCatalog catalog;
+        try {
+            catalog.load(path);
+            lights.catalog=&catalog;
+        } catch (...) { lights={}; }
+    }
+    auto& ssr=shadows.ssr;
+    ssr.enabled=enabled(L"SSR");
+    ssr.fullResolution=option(L"SSR",L"FullResolution",0,0,1)==1;
+    ssr.strength=percent(L"SSR",L"Strength",50);
+    ssr.grazing=percent(L"SSR",L"GrazingStrength",50);
+    ssr.plastic=percent(L"SSR",L"Roughness",40);
+    ssr.polished=percent(L"SSR",L"PolishedMetal",10);
+    ssr.brushed=percent(L"SSR",L"BrushedMetal",55);
+    ssr.distance=float(option(L"SSR",L"MaxDistance",40,1,1024));
+    ssr.quality=option(L"SSR",L"Quality",2,1,3);
     auto& spec=shadows.specular;
-    spec.enabled=GetPrivateProfileIntW(L"AmbientSpecular",L"Enabled",0,path)==1;
-    spec.debug=spec.enabled && GetPrivateProfileIntW(L"AmbientSpecular",L"Debug",0,path)==1;
-    auto power=GetPrivateProfileIntW(L"AmbientSpecular",L"Exponent",UINT(spec.exponent),path);
-    auto intensity=GetPrivateProfileIntW(L"AmbientSpecular",L"Strength",25,path);
-    if (power && power<=1024) spec.exponent=float(power);
-    if (intensity<=100) spec.strength=.01f*intensity;
-    GetPrivateProfileStringW(L"Shadows", L"Debug", L"0", value, 16, path);
-    shadowDebug = !wcscmp(value,L"4") ? 4 : !wcscmp(value,L"3") ? 3 : !wcscmp(value,L"1") ? 1 : !wcscmp(value,L"2") ? 2 : 0;
-    GetPrivateProfileStringW(L"Shadows", L"Enabled", L"0", value, 16, path);
-    // Older builds used a single Enabled switch. Explicit Mode takes precedence.
-    bool legacy = !wcscmp(value,L"1");
-    GetPrivateProfileStringW(L"Shadows", L"Mode", legacy ? L"Characters" : L"Off", value, 16, path);
+    spec.enabled=enabled(L"AmbientSpecular");
+    spec.exponent=float(option(L"AmbientSpecular",L"Exponent",96,1,1024));
+    spec.strength=percent(L"AmbientSpecular",L"Strength",25);
+    shadows.enabled=enabled(L"Shadows");
+
+    using lu::AoView;
+    auto preview=[&](const wchar_t* key,UINT limit) {
+        auto v=GetPrivateProfileIntW(L"Debug",key,0,dev);
+        return v<=limit ? v : 0u;
+    };
+    debug.hotkeys=GetPrivateProfileIntW(L"Debug",L"Hotkeys",1,dev)==1;
+    shadows.inspectorHotkey=debug.hotkeys;
+    debug.capture=GetPrivateProfileIntW(L"Logging",L"Capture",0,dev)==1;
+    debug.hideCircles=!shadows.enabled && preview(L"HideCircles",1);
+    const auto ao=gtao ? preview(L"GTAO",bleed>0 ? 3 : 2) : 0u;
+    const auto shadow=preview(L"Shadows",3);
+    if (lights.enabled && (lights.debug=preview(L"Lights",5))!=0) debug.view=AoView::lights;
+    else if (ssr.enabled && (ssr.debug=preview(L"SSR",6))!=0) debug.view=AoView::reflection;
+    else if (spec.enabled && preview(L"AmbientSpecular",1)) debug.view=AoView::specular;
+    else if (shadow==1) debug.view=AoView::casters;
+    else if (shadow==2 && shadows.enabled) debug.view=AoView::shadow;
+    else if (shadow==3) debug.view=AoView::normals;
+    else if (ao==1) debug.view=AoView::isolated;
+    else if (ao==2) debug.view=AoView::fresnel;
+    else if (ao==3) debug.view=AoView::bounce;
+    else debug.emission=bloom && preview(L"Bloom",1);
+
     auto distance=[&](const wchar_t* key,float fallback) {
         wchar_t text[32]{};
         auto count=GetPrivateProfileStringW(L"Shadows",key,L"",text,32,path);
@@ -75,17 +94,14 @@ D3DMULTISAMPLE_TYPE ReadSettings(bool& bloom, bool& debug, bool& gtao, int& aoDe
     };
     shadows.distance=distance(L"Distance",shadows.distance);
     shadows.frontendDistance=distance(L"FrontendDistance",shadows.frontendDistance);
-    shadows.everything = !_wcsicmp(value,L"Everything");
-    shadows.enabled = shadows.everything || !_wcsicmp(value,L"Categories") || !_wcsicmp(value,L"Characters");
     wchar_t casterPath[MAX_PATH+std::size(L"ShadowCasters.ini")]{};
     wcsncpy_s(casterPath,path,file-path);
     if (wcscat_s(casterPath,L"ShadowCasters.ini")) return D3DMULTISAMPLE_NONE;
-    auto enabled=[&](const wchar_t* name) {
-        GetPrivateProfileStringW(L"ShadowCasters",name,L"true",value,16,casterPath);
-        return _wcsicmp(value,L"false") && wcscmp(value,L"0");
+    auto caster=[&](const wchar_t* name) {
+        return GetPrivateProfileIntW(L"ShadowCasters",name,1,casterPath)==1;
     };
-    shadows.groups={enabled(L"Characters"),enabled(L"Smashables"),enabled(L"Vehicles"),enabled(L"Misc")};
-    if (shadows.enabled || shadowDebug) {
+    shadows.groups={caster(L"Characters"),caster(L"Smashables"),caster(L"Vehicles"),caster(L"Misc")};
+    if (shadows.enabled || debug.hotkeys || debug.view==AoView::casters) {
         static lu::Catalog catalog;
         try { catalog.load(casterPath); shadows.catalog=&catalog; }
         catch (const std::bad_alloc&) { shadows.catalog=nullptr; }
@@ -113,10 +129,15 @@ struct FactoryProxy {
     IDirect3D9 iface;
     IDirect3D9* native;
     D3DMULTISAMPLE_TYPE samples;
-    bool bloom, debug, gtao;
-    int aoDebug, shadowDebug;
+    bool bloom;
+    Diagnostics debug;
+    bool gtao;
     lu::ShadowSettings shadows;
     float bleed, aoStrength;
+    bool needsReplay() const {
+        return gtao || shadows.enabled || shadows.lights.enabled || shadows.ssr.enabled ||
+               shadows.specular.enabled || debug.needsReplay();
+    }
     std::atomic<ULONG> references{1};
 };
 
@@ -127,19 +148,18 @@ struct DeviceProxy {
     lu::Msaa msaa{};
     bool available = true;
     bool vanilla=false, keyZero=false;
-    bool showEmission = factory->debug && !factory->shadows.ssr.debug && !factory->aoDebug && !factory->shadowDebug;
-    bool hideCircle = !factory->shadows.enabled && factory->shadowDebug==2;
+    bool showEmission = factory->debug.emission;
+    bool hideCircle = factory->debug.hideCircles;
     lu::ShadowSettings shadows = factory->shadows;
     bool f1 = false, f2 = false;
-    bool f3 = false, f4 = false, f5 = false;
+    bool f4 = false, f5 = false;
     bool f6 = false, f7 = false, f12 = false;
     wchar_t priorTitle[256]{};
     HWND inspectedWindow=nullptr;
-    bool checkCapture = factory->shadowDebug!=0;
-    void capture(bool startup=false) {
+    bool checkCapture = factory->debug.capture;
+    void capture() {
         wchar_t path[MAX_PATH]{};
         auto name=lu::settingsPath(path);
-        if (!name || (startup && GetPrivateProfileIntW(L"Shadows",L"Capture",0,path)!=1)) return;
         if (!lu::logsPath(path,name)) return;
         lu::start_trace(bloom,path);
     }
@@ -147,8 +167,7 @@ struct DeviceProxy {
     bool keyReflection=false, keyReflectionView=false;
     bool keyLight=false, keyLightView=false;
     bool keySpecular=false, keyHighlight=false;
-    lu::AoView aoView = shadows.lights.debug ? lu::AoView::lights : shadows.ssr.debug ? lu::AoView::reflection : factory->shadows.specular.debug ? lu::AoView::specular : factory->aoDebug==3 ? lu::AoView::bounce : factory->shadowDebug==4 ? lu::AoView::normals : factory->shadowDebug==3 ? lu::AoView::shadow : factory->shadowDebug==1 ? lu::AoView::casters :
-        factory->shadowDebug==2 ? lu::AoView::normal : factory->aoDebug == 2 ? lu::AoView::fresnel : factory->aoDebug ? lu::AoView::isolated : lu::AoView::normal;
+    lu::AoView aoView = factory->debug.view;
     bool f8 = false, f9 = false, f10 = false, f11 = false;
     lu::Bloom* bloom = nullptr;
     ~DeviceProxy() { lu::destroy_bloom(bloom); }
@@ -247,7 +266,7 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* iface, const RECT* src, cons
         proxy->vanilla=!proxy->vanilla;
         if (proxy->vanilla) lu::stop_trace(proxy->bloom);
     }
-    if (!proxy->vanilla) {
+    if (!proxy->vanilla && proxy->factory->debug.hotkeys) {
         using lu::AoView;
         if (proxy->factory->shadows.lights.enabled) {
             auto& lights=proxy->shadows.lights;
@@ -301,49 +320,47 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* iface, const RECT* src, cons
                 proxy->aoView=proxy->aoView==AoView::bounce ? AoView::normal : AoView::bounce;
             }
         }
-        if (proxy->factory->shadowDebug && pressed(VK_F12,proxy->f12)) proxy->capture();
-        if (proxy->factory->shadowDebug && pressed(VK_F1,proxy->f1))
+        if (pressed(VK_F12,proxy->f12)) proxy->capture();
+        if (pressed(VK_F1,proxy->f1))
             proxy->shadows.receiverPlane=!proxy->shadows.receiverPlane;
-        if (proxy->factory->shadowDebug && pressed(VK_F2,proxy->f2)) {
+        if (pressed(VK_F2,proxy->f2)) {
             proxy->showEmission=false;
             proxy->hideCircle=false;
             proxy->aoView=proxy->aoView==AoView::normals ? AoView::normal : AoView::normals;
         }
-        if (proxy->factory->shadowDebug && pressed(VK_F3,proxy->f3))
-            proxy->shadows.everything=!proxy->shadows.everything;
-        if (proxy->factory->shadowDebug && pressed(VK_F4,proxy->f4))
+        if (pressed(VK_F4,proxy->f4))
             proxy->shadows.pcss=!proxy->shadows.pcss;
-        if (proxy->factory->shadowDebug && pressed(VK_F5,proxy->f5)) {
+        if (proxy->shadows.enabled && pressed(VK_F5,proxy->f5)) {
             proxy->showEmission=false;
             proxy->hideCircle=false;
             proxy->aoView=proxy->aoView==AoView::shadow ? AoView::normal : AoView::shadow;
         }
-        if (proxy->factory->shadowDebug && pressed(VK_F7,proxy->f7)) {
+        if (pressed(VK_F7,proxy->f7)) {
             proxy->showEmission=false;
             proxy->hideCircle=false;
             proxy->aoView=proxy->aoView==AoView::casters ? AoView::normal : AoView::casters;
         }
-        if (proxy->factory->shadowDebug && pressed(VK_F6,proxy->f6)) {
+        if (pressed(VK_F6,proxy->f6)) {
             proxy->showEmission=false;
             proxy->aoView=AoView::normal;
             if (proxy->factory->shadows.enabled) proxy->shadows.enabled=!proxy->shadows.enabled;
             else proxy->hideCircle=!proxy->hideCircle;
         }
-        if (proxy->factory->aoDebug && pressed(VK_F8,proxy->f8)) {
+        if (proxy->factory->gtao && pressed(VK_F8,proxy->f8)) {
             proxy->showEmission = false;
             proxy->aoView = proxy->aoView == AoView::applied ? AoView::coverage :
                             proxy->aoView == AoView::coverage ? AoView::fresnel :
                             proxy->aoView == AoView::fresnel ? AoView::normal : AoView::applied;
         }
-        if (proxy->factory->debug && pressed(VK_F9,proxy->f9)) {
+        if (proxy->factory->bloom && pressed(VK_F9,proxy->f9)) {
             proxy->showEmission = !proxy->showEmission;
             proxy->aoView = AoView::normal;
         }
-        if (proxy->factory->aoDebug && pressed(VK_F10,proxy->f10)) {
+        if (proxy->factory->gtao && pressed(VK_F10,proxy->f10)) {
             proxy->showEmission = false;
             proxy->aoView = proxy->aoView == AoView::isolated ? AoView::normal : AoView::isolated;
         }
-        if (proxy->factory->aoDebug && pressed(VK_F11,proxy->f11)) {
+        if (proxy->factory->gtao && pressed(VK_F11,proxy->f11)) {
             proxy->showEmission = false;
             proxy->aoView = proxy->aoView == AoView::bypass ? AoView::normal : AoView::bypass;
         }
@@ -382,11 +399,11 @@ HRESULT STDMETHODCALLTYPE Clear(IDirect3DDevice9* iface, DWORD count, const D3DR
     if (proxy->bloom) lu::before_clear(proxy->bloom, native, flags);
     const auto status = native->lpVtbl->Clear(native, count, rects, flags, color, z, stencil);
     if (SUCCEEDED(status) && proxy->available) {
-        if (proxy->factory->shadows.lights.enabled || proxy->factory->shadows.ssr.enabled || proxy->factory->shadows.specular.enabled || proxy->factory->bloom || proxy->factory->gtao || proxy->factory->shadows.enabled || proxy->factory->shadowDebug) {
-            if (!proxy->bloom) proxy->bloom = lu::create_bloom(proxy->factory->bloom, proxy->factory->shadows.lights.enabled || proxy->factory->shadows.ssr.enabled || proxy->factory->shadows.specular.enabled || proxy->factory->gtao || proxy->factory->shadows.enabled || proxy->factory->shadowDebug);
+        if (proxy->factory->bloom || proxy->factory->needsReplay()) {
+            if (!proxy->bloom) proxy->bloom = lu::create_bloom(proxy->factory->bloom, proxy->factory->needsReplay());
             if (proxy->checkCapture && proxy->bloom) {
                 proxy->checkCapture=false;
-                proxy->capture(true);
+                proxy->capture();
             }
             lu::trace_target(proxy->bloom,native,"clear",0,nullptr,flags,count,z,stencil);
         }
@@ -501,7 +518,7 @@ struct CircleGuard {
 HRESULT STDMETHODCALLTYPE DrawPrimitive(IDirect3DDevice9* iface, D3DPRIMITIVETYPE type, UINT start, UINT count) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
-    if (proxy->factory->shadowDebug && proxy->bloom) lu::trace_draw(proxy->bloom,native,"P",type,0,0,0,start,count,0);
+    if (proxy->bloom && proxy->factory->debug.tracingAllowed()) lu::trace_draw(proxy->bloom,native,"P",type,0,0,0,start,count,0);
     if (proxy->bloom) lu::before_draw(proxy->bloom, native);
     CircleGuard circle(proxy);
     lu::Msaa::DrawGuard guard(proxy->msaa, native);
@@ -512,7 +529,7 @@ HRESULT STDMETHODCALLTYPE DrawIndexedPrimitive(IDirect3DDevice9* iface, D3DPRIMI
                                                 INT base, UINT min, UINT vertices, UINT start, UINT count) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
-    if (proxy->factory->shadowDebug && proxy->bloom) lu::trace_draw(proxy->bloom,native,"I",type,base,min,vertices,start,count,0);
+    if (proxy->bloom && proxy->factory->debug.tracingAllowed()) lu::trace_draw(proxy->bloom,native,"I",type,base,min,vertices,start,count,0);
     if (proxy->bloom) lu::before_draw(proxy->bloom, native);
     CircleGuard circle(proxy);
     lu::Msaa::DrawGuard guard(proxy->msaa, native);
@@ -526,7 +543,7 @@ HRESULT STDMETHODCALLTYPE DrawPrimitiveUP(IDirect3DDevice9* iface, D3DPRIMITIVET
                                            UINT count, const void* verts, UINT stride) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
-    if (proxy->factory->shadowDebug && proxy->bloom) lu::trace_draw(proxy->bloom,native,"PUP",type,0,0,0,0,count,stride);
+    if (proxy->bloom && proxy->factory->debug.tracingAllowed()) lu::trace_draw(proxy->bloom,native,"PUP",type,0,0,0,0,count,stride);
     if (proxy->bloom) lu::before_draw(proxy->bloom, native);
     CircleGuard circle(proxy);
     lu::Msaa::DrawGuard guard(proxy->msaa, native);
@@ -538,7 +555,7 @@ HRESULT STDMETHODCALLTYPE DrawIndexedPrimitiveUP(IDirect3DDevice9* iface, D3DPRI
                                                   D3DFORMAT format, const void* verts, UINT stride) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
-    if (proxy->factory->shadowDebug && proxy->bloom) lu::trace_draw(proxy->bloom,native,"IUP",type,0,min,vertices,0,count,stride);
+    if (proxy->bloom && proxy->factory->debug.tracingAllowed()) lu::trace_draw(proxy->bloom,native,"IUP",type,0,min,vertices,0,count,stride);
     if (proxy->bloom) lu::before_draw(proxy->bloom, native);
     CircleGuard circle(proxy);
     lu::Msaa::DrawGuard guard(proxy->msaa, native);
@@ -632,12 +649,12 @@ extern "C" IDirect3D9* WINAPI LuDirect3DCreate9(UINT sdk_version) {
     const auto create = module ? reinterpret_cast<decltype(&Direct3DCreate9)>(GetProcAddress(module, "Direct3DCreate9")) : nullptr;
     if (!create) return nullptr;
     auto* native = create(sdk_version);
-    static bool bloom = false, debug = false, gtao = false;
+    static bool bloom = false, gtao = false;
+    static Diagnostics debug;
     static lu::ShadowSettings shadows;
     static float bleed=0, aoStrength=.5f;
-    static int aoDebug = 0, shadowDebug = 0;
-    static const auto samples = ReadSettings(bloom, debug, gtao, aoDebug, shadowDebug, shadows, bleed, aoStrength);
-    if (!native || (!bloom && !gtao && !shadows.lights.enabled && !shadows.ssr.enabled && !shadows.specular.enabled && !shadows.enabled && !shadowDebug && samples == D3DMULTISAMPLE_NONE)) return native;
-    auto* proxy = new (std::nothrow) FactoryProxy{{&factory_table}, native, samples, bloom, debug, gtao, aoDebug, shadowDebug, shadows, bleed, aoStrength};
+    static const auto samples = ReadSettings(bloom, debug, gtao, shadows, bleed, aoStrength);
+    if (!native || (!bloom && !gtao && !shadows.lights.enabled && !shadows.ssr.enabled && !shadows.specular.enabled && !shadows.enabled && !debug.needsReplay() && samples == D3DMULTISAMPLE_NONE)) return native;
+    auto* proxy = new (std::nothrow) FactoryProxy{{&factory_table}, native, samples, bloom, debug, gtao, shadows, bleed, aoStrength};
     return proxy ? &proxy->iface : native;
 }

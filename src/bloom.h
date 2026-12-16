@@ -17,7 +17,7 @@ struct SpecularSettings {
 struct ReflectionSettings {
     bool enabled=false, fullResolution=false;
     int debug=0, quality=2;
-    float strength=.25f, grazing=.75f, plastic=.25f, polished=.10f, brushed=.55f, distance=40;
+    float strength=.50f, grazing=.50f, plastic=.40f, polished=.10f, brushed=.55f, distance=40;
 };
 struct ShadowSettings {
     LightSettings lights;
@@ -26,9 +26,9 @@ struct ShadowSettings {
     Categories groups;
     const Catalog* catalog=nullptr;
     bool enabled = false;
-    bool everything = false;
     bool pcss = false;
     bool receiverPlane = true;
+    bool inspectorHotkey = true;
     float distance=160.f, frontendDistance=40.f;
     float coverage(int frontend) const { return frontend==1 ? frontendDistance : distance; }
 };

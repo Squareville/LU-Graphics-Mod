@@ -11,6 +11,20 @@ Set `Samples` under `[MSAA]` to 0 (native), 2 or 4 and restart. Missing MSAA set
 default to 4. Unrecognized values disable MSAA. If the adapter cannot support the
 requested color and depth samples, rendering stays native. See INSTALL.txt for removal. Installing another d3d9.dll in the same folder would replace it.
 
+## Settings and diagnostics
+
+On 2026-12-16 the owner requested “No mode. I don't want this kind of mode anymore.”
+and “just simple standardized comments that show the options you have, like Filter PCF/PCSS”.
+Use [Graphics.ini](Graphics.ini) for effects and [ShadowCasters.ini](ShadowCasters.ini)
+for exclusions and caster groups. All switches use 0 or 1. The built-in effect
+defaults match the shipped settings.
+
+Copy the optional [Debug.ini](Debug.ini) beside Graphics.ini for development.
+The ZIP omits this file. With no file, shortcuts work, normal color is shown,
+and logging is off. Under [Debug], Hotkeys=0 disables shortcuts except Ctrl+0.
+Startup views work independently of shortcuts. Choose one nonzero view and
+restart. Under [Logging], Capture and LogObjects control trace files.
+
 ## Runtime comparison
 
 On 2026-12-15 the owner requested a “global debug toggle that simply toggles the entire mod on and off”.
@@ -56,10 +70,8 @@ frames or a device reset. The SDK compiles the shaders into the DLL at build tim
 
 ### Inspect bloom sources
 
-With bloom enabled, add `Debug=1` under `[Bloom]` and restart. The game starts
-in the source view. Press **Ctrl+F9** with the game focused to toggle between
-the source view and normal bloom. Remove the key or set it to 0 and restart
-to disable the shortcut. Debugging defaults to off.
+With bloom enabled, set Bloom=1 in Debug.ini to start in the source view.
+Press **Ctrl+F9** to toggle between that view and normal bloom.
 
 The view shows coverage after depth testing and MSAA resolve, before blur.
 
@@ -188,9 +200,9 @@ Omit DrawDistance or set it to 0 for unlimited draw distance.
 
 Ctrl+L toggles lighting. Ctrl+Shift+L rereads Lights.ini. A malformed file
 leaves the previous rules active. Check Logs/LU-Lights.log for configuration and
-attachment errors. Ctrl+Y cycles the views below. Debug selects the startup view.
+attachment errors. Ctrl+Y cycles the views below. Lights in Debug.ini selects the startup view.
 
-| Debug | View |
+| Lights | View |
 | --- | --- |
 | 0 | Normal scene |
 | 1 | Point range circles, spotlight cones or panel outlines with emission arrows |
@@ -241,7 +253,7 @@ and back to normal. Ctrl+0 still bypasses the entire mod.
 | BrushedMetal | 55 | Metallic shaders with a noise sampler, percent |
 | MaxDistance | 40 | Maximum ray length in world units, 1 to 1024 |
 | Quality | 2 | 1, 2 and 3 allow up to 32, 64 and 128 tile or pixel visits respectively |
-| Debug | 0 | 0 normal, 1 roughness in red and weight in green, 2 mask, 3 hit color, 4 confidence, 5 weighted contribution, 6 traversal cost |
+| SSR (Debug.ini) | 0 | 0 normal, 1 roughness in red and weight in green, 2 mask, 3 hit color, 4 confidence, 5 weighted contribution, 6 traversal cost |
 
 On 2026-12-15 the owner reported "I'm not seeing the blur" and
 "characters are barely receiving SSR" and approved all three changes.
@@ -336,7 +348,7 @@ half-resolution tracing and 40% plastic roughness.
 SSR blends the shaded scene (including LU's cubemap) toward reflected color.
 The blend weight combines Fresnel strength, material weight, fog visibility
 and hit confidence. Dark reflections can darken bright receivers. A miss
-preserves the underlying sample. Debug 5 isolates weighted reflected color
+preserves the underlying sample. SSR view 5 isolates weighted reflected color
 before blending with the scene.
 The final depth test protects foreground samples. SSR works with GTAO off.
 
@@ -352,7 +364,7 @@ On 2026-12-15 the owner requested "Start with the ambient specular lobe as you d
 
 Under [AmbientSpecular] in Graphics.ini, set Enabled=0 and restart to disable the highlight. Strength is a percentage from 0 to 100 (default
 25). Exponent is a positive integer up to 1024 (default 96). Larger exponents
-tighten the highlight. Debug=1 starts in isolation, and Debug=0 starts normally.
+tighten the highlight. Set AmbientSpecular=1 in Debug.ini to start in isolation.
 
 - Ctrl+J shows only the added highlight on black, before GTAO. Press again to return.
 - Ctrl+K toggles the contribution in the normal scene for a direct comparison.
@@ -382,7 +394,7 @@ transparent and separate front-end shader variants are outside that set.
 ## Ground-truth ambient occlusion (GTAO)
 
 The shipped Graphics.ini enables GTAO. Set `Enabled=0` under `[GTAO]`
-and restart to disable it. Missing or invalid settings leave it off.
+and restart to disable it. Omitting the switch leaves it enabled.
 GTAO runs before bloom, independently of MSAA and bloom. The bloom
 diagnostic view bypasses GTAO.
 
@@ -396,7 +408,7 @@ with the existing 96-pixel cap, four angular slices and five samples per side. A
 On 2026-12-15 the owner reported "I feel like the GTAO is still not strong enough, and the color bleed isn't strong enough either".
 An earlier Wonderland trial used `Strength=80` and `ColorBleed=75` under `[GTAO]`.
 Strength controls darkening independently from bounce. It accepts 0 to 100
-and defaults to 50 when omitted. The package sets it to 70. Restart after editing. Use `Enabled=0` to disable both passes.
+and defaults to 70. Restart after editing. Use `Enabled=0` to disable both passes.
 
 The base composite multiplies shaded RGB by `1 - (Strength / 100) * weight * (1 - visibility)`
 before bloom. This affects direct light, rim and reflections together.
@@ -435,7 +447,7 @@ and multiple vertex streams. Those objects cannot cast contact shadows.
 
 On 2026-12-15 the project owner requested “Make sure you disable the gtao debug and do a clean commit.”
 On 2026-12-16 the owner requested “color bleed on pls”. The package ships with
-GTAO enabled, ColorBleed=100 to match Wonderland, and Debug=0.
+GTAO enabled, ColorBleed=100 to match Wonderland, and normal color rendering.
 
 ### Surface normals
 
@@ -517,11 +529,11 @@ zero stencil and a stencil-only clear restores it after replay. Any intervening
 stencil clear, stencil-enabled draw or failed stencil state query disables
 the guard for that scene. Unguarded replay can darken coincident draws twice.
 
-With the same RTX 4080 4K 4x MSAA Everything PCSS fixture, five alternating
+With the same RTX 4080 4K 4x MSAA legacy all-caster PCSS fixture, five alternating
 runs gave median times of 0.852 ms without and 0.912 ms with the guard.
 Dense medians were 3.911 and 3.776 ms respectively, with overlapping ranges.
 
-On the RTX 4080, three alternating runs of the 4K 4x MSAA Everything PCSS
+On the RTX 4080, three alternating runs of the 4K 4x MSAA legacy all-caster PCSS
 fixture gave median times of 1.17 ms (fullscreen) and 1.23 ms (replay).
 Replacing the final fixture argument `--bench` with `--dense` adds 1024 indexed
 receiver draws and yielded 4.49 and 5.07 ms respectively. These are synthetic
@@ -538,7 +550,7 @@ This halves the added bounce while keeping the original occlusion strength and r
 The integer is a strength percentage from 0 to 100. Zero disables the effect.
 With nonzero strength, Ctrl+B toggles the bounce while retaining GTAO.
 Ctrl+I toggles a full-strength view of incoming color before surface tint.
-`Debug=3` starts in that view.
+Set GTAO=3 in Debug.ini to start in that view.
 
 Each side of each GTAO slice samples the shaded scene at its winning horizon.
 The blocked arc weights the contribution. The bloom brightness curve suppresses
@@ -557,8 +569,8 @@ resolve are unavailable.
 
 On 2026-12-14 the project owner asked, “We need a GTAO debug view so that we can isolate it and see it by itself”.
 
-Set both `Enabled=1` and `Debug=1` in `[GTAO]` and restart. Debug is off
-when omitted. Use `Debug=2` to start in the Fresnel-only view instead.
+With GTAO enabled, set GTAO=1 in Debug.ini for isolated visibility or
+GTAO=2 for the Fresnel-only view. Restart to apply the selection.
 In the isolated GTAO view, white is unoccluded
 and darker gray indicates stronger occlusion. This shows filtered visibility
 before material masking, lighting strength and bloom. UI drawn later stays
@@ -570,7 +582,7 @@ visible. Unsupported scenes can remain in color.
 - Ctrl+F10 switches between isolated visibility and normal GTAO.
 - Ctrl+F11 switches between bypass and normal GTAO. Use this comparison for
   performance because isolation skips bloom and the final composite.
-- Ctrl+F9 still requires Bloom Debug. The two views are mutually exclusive.
+- Ctrl+F9 requires bloom. The two views are mutually exclusive.
 
 ## Directional shadows
 
@@ -578,24 +590,18 @@ Set these keys in `Graphics.ini` and restart the client.
 
 ```ini
 [Shadows]
-Mode=Categories
+Enabled=1
+Filter=PCSS
 Distance=160
 FrontendDistance=40
-Filter=PCSS
-Debug=2
 ```
 
-- `Off` keeps LU's stock shadows.
-- `Categories` is the shipped default and uses the four [caster switches](#caster-categories). The old
-  `Characters` value remains an alias for existing installations.
-- `Everything` also casts from supported opaque scenery.
+- Enabled=0 keeps stock shadows. Enabled=1 uses the [caster switches](#caster-categories).
 - `PCF` uses 16 comparisons with a fixed footprint. `PCSS` searches for blockers
   and widens the filter with separation using a 16 degree light disk. It uses
   up to 48 extra filter taps and caps the radius at 40 shadow texels.
 
-Mode takes precedence over the old Enabled switch. Without Mode, Enabled=1
-selects Categories. An unknown mode disables replacement shadows. A missing or unknown
-filter selects PCSS.
+A missing or unknown filter selects PCSS.
 
 On 2026-12-15 the owner said "Start with 40 for the front end and keep gameplay at 160. I like having both configurable in the ini."
 
@@ -609,8 +615,8 @@ At 40 units the map has four times as many texels per unit as at 160.
 For a diagnostic launch, set LU_TRACE_SHADOW_DISTANCE=1 in the launching
 process to append profile changes to Logs/LU-ShadowDistance.txt.
 
-Both modes prefer the first available character or item light
-vector. Everything can fall back to a scenery light. The shadow pass reuses LU's
+The renderer prefers the first available character or item light
+vector and falls back to a scenery light. The shadow pass reuses LU's
 animation and corrects the receiver plane for each depth comparison.
 On 2026-12-15 the owner requested "Replace the experimental terminator correction with normal-weighted shadow compositing."
 After comparing the results on 2026-12-15, the owner confirmed “Agreed” to keeping normal weighting permanently and retiring the comparison toggle.
@@ -624,7 +630,7 @@ Only submitted, supported opaque draws cast. The stock Flair and two Basic
 texture-times-diffuse pairs also receive when depth writes are on, blending is
 off and the alpha comparison is at least 127. Both depth replay and MSAA
 compositing sample the original texture with the original vertex fade. These
-cutouts never enter the light map, including in Everything. Animated props can cast,
+cutouts never enter the light map. Animated props can cast,
 some equipment is missed, and culled characters cannot cast from off screen.
 On 2026-12-15 the owner asked "When there is no valid sun, but we have shadows enabled, let's keep the blob shadow off."
 In normal gameplay, enabling directional shadows suppresses stock circles
@@ -654,9 +660,8 @@ even though the crease crossed the pixel within that limit.
 
 ### Inspect shadows
 
-With shadows enabled, use Debug=2 to start in color with controls active,
-Debug=1 for caster classification, Debug=3 for isolated shadows or Debug=4 for
-the receiver normal preview. Zero disables controls.
+In Debug.ini, set Shadows=1 for caster classification, Shadows=2 for
+isolated visibility or Shadows=3 for receiver normals. Zero starts in color.
 
 On 2026-12-15 the owner approved investigating the character shading with
 "Go ahead. We can disable gtao for now." These diagnostics work with GTAO off.
@@ -667,7 +672,6 @@ On 2026-12-15 the owner approved investigating the character shading with
   indicate interpolated directions, magenta means no stored normal and black means
   zero receive weight or missing coverage. This view displays the folded normal
   before orienting it toward the camera.
-- **Ctrl+F3** switches between Categories and Everything.
 - **Ctrl+F4** switches between PCF and PCSS.
 - **Ctrl+F5** toggles isolated shadow visibility. White is lit and black is fully shadowed.
 - **Ctrl+F6** returns to color and switches between directional shadows and stock circles.
@@ -682,7 +686,7 @@ On 2026-12-15 the owner approved investigating the character shading with
   a local history. Selection describes eligibility, not whether the draw is
   inside the current shadow map. A mesh match alone cannot establish a LOT.
 
-**Ctrl+F12** with shadow debug enabled records a short draw trace under mods/LUGraphics/Logs.
+**Ctrl+F12** records a short draw trace under mods/LUGraphics/Logs.
 Start with the camera still, then smash one object within four seconds. Use a
 separate take for an enemy. Each CSV samples up to 32 frames, roughly 125 ms
 apart, with a limit of 4096 draws per snapshot. Capture adds CPU and disk work.
@@ -702,8 +706,8 @@ Resource numbers are temporary identities within one capture and may be reused
 after destruction. Positions are model origins for recognized transforms.
 The scene column marks whether the replay window is open at draw submission.
 Neither resource numbers nor positions establish gameplay ownership.
-For automated fixture checks only, Capture=1 in the Shadows section starts a
-trace on the first clear with shadow debug enabled. Run tests/check_trace.ps1
+For automated fixture checks only, Capture=1 under [Logging] in Debug.ini starts a
+trace on the first clear. Run tests/check_trace.ps1
 from the mod root after the Release build with stock shaders configured.
 
 Run `python tools/inspect_draws.py <client-res-directory> <trace.csv>` with
@@ -715,15 +719,10 @@ bricks may have no match. Check the raw CSV for those and for dynamic buffers.
 The candidate list is for investigation only.
 
 Controls last until restart. With shadows disabled, Ctrl+F6 only toggles stock
-circle suppression in debug mode and Debug=2 starts with circles hidden.
+circle suppression. Set HideCircles=1 in Debug.ini to start with circles hidden.
 
 On 2026-12-15 the owner requested "suppressing LU's existing circular character shadows when we have shadows turned on."
-The owner then specified "For shadow settings, I want shadows off, characters only, and everything. I also want filtering settings PCF and PCSS."
-and "Raise full shadow strength to 50%".
-
-On 2026-12-15 the owner requested "shadows off, but with filtering set to PCSS"
-and asked about shadow draw distance, "Can we double it?" The map width, depth,
-forward offset and resolution doubled together to preserve world-space detail.
+The shadow strength is 50%.
 
 ### Optional LOT provider
 
@@ -737,19 +736,16 @@ For Wonderland 1.10.64 with Lucurate and TrampolinePatcher already installed,
 build with MSVC Win32 using [Squareville's SDK](https://github.com/Squareville/lucurate-sdk/tree/ade4e51608494f3390e277b32fd2f28a27b56bba).
 The import definitions match the Lucurate exports used by the companion.
 
-```
-cmake -S tools/lot_probe -B build/lot-probe -A Win32 -DSDK=<absolute-sdk-directory>
-cmake --build build/lot-probe --config Release
-```
+Use the [build commands](#build-and-test) with LU_SDK set to the SDK checkout.
 
 For live ownership, with the client closed, place LUGraphics.dll in
 `Client/mods/LUGraphics/` and append `LUGraphics` after the other entries in
 `Client/lucurateloadorder.luc`. Remove that line to disable it on next launch.
 On 2026-12-15 the owner requested "disable diagnostic logging by default".
-Set `LogObjects=1` under `[Shadows]` and restart to enable startup diagnostics.
+Set `LogObjects=1` under `[Logging]` in Debug.ini and restart to enable startup diagnostics.
 The default of zero keeps both CSVs closed and preserves live ownership.
 With logging enabled each launch writes `Client/mods/LUGraphics/Logs/LU-lots-<pid>-<tick>.csv`. Run
-`python tools/lot_probe/verify.py <lot-csv> [draw-csv ...]` with the CSVs
+`python tools/LUGraphics/verify.py <lot-csv> [draw-csv ...]` with the CSVs
 under the client directory. The verifier checks LOT and render ID pairs
 against the client database. Optional Ctrl+F12 traces show candidate meshes
 only. A component may start before its node exists or has moved from the
@@ -769,7 +765,7 @@ target and reads them back in batches. This can stall the GPU during capture.
 index buffer IDs from the corresponding draw CSV. The index buffer ID
 records the binding only. No index contents are compared.
 
-Run `python tools/lot_probe/match.py <draw-csv> ...` with the original
+Run `python tools/LUGraphics/match.py <draw-csv> ...` with the original
 filenames in one directory. The report matches vertex count and ordered
 position fingerprint against graph records through each draw's time.
 A unique candidate is evidence of matching geometry, not proof of ownership.
@@ -789,7 +785,7 @@ On 2026-12-15 the owner asked "Let's do it. See if we can get the GPU buffer ref
 
 With the probe loaded, Ctrl+F12 also writes `LU-refs-<pid>-<tick>.csv`.
 Keep the draws, buffers and refs CSVs together and run
-`python tools/lot_probe/refs.py <draw-csv>`. For Wonderland 1.10.64
+`python tools/LUGraphics/refs.py <draw-csv>`. For Wonderland 1.10.64
 Win32, the probe walks live base render component trees during capture.
 On rigid geometry, `NiGeometryData::ext0` points to a descriptor holding
 the index buffer and a stream-zero chip pointing to the vertex buffer.
@@ -822,21 +818,21 @@ The four switches under `[ShadowCasters]` control these groups.
 - `Vehicles` covers cars, rockets and mounts.
 - `Misc` covers all launchpads, player mailboxes, binoculars and Nexus Force plaques.
 
-Set `Mode=Categories` under `[Shadows]` and restart. All groups default on.
-Use `false` or `0` to disable a group. Example settings follow.
+Set `Enabled=1` under `[Shadows]` and restart. All groups default on.
+Use `0` to disable a group. Example settings follow.
 
 ```ini
 [ShadowCasters]
-Characters=true
-Smashables=true
-Vehicles=true
-Misc=true
+Characters=1
+Smashables=1
+Vehicles=1
+Misc=1
 
 [MiscLOT]
-; 3964=true
+; 3964=1
 [MiscMesh]
-; 6743/S01__VendorRack=true
-; 6678/S30__TreePlatform=true
+; 6743/S01__VendorRack=1
+; 6678/S30__TreePlatform=1
 [IncludeLOT]
 [ExcludeLOT]
 [IncludeAsset]
@@ -848,15 +844,14 @@ mod root to generate the fallback table and local `build/Objects.tsv`.
 The package step stages it as mods/LUGraphics/Data/Objects.tsv. Its fields are LOT, category, object
 name and render asset. It is loaded once at startup. Live overrides require
 this catalog and the updated LUGraphics. Each section takes one key per line
-with `=true`. Use a numeric LOT or a full render path from the TSV.
+with `=1`. Use a numeric LOT or a full render path from the TSV.
 Precedence is ExcludeLOT, IncludeLOT, MiscLOT, ExcludeAsset, IncludeAsset,
 then MiscMesh and finally the catalog group. MiscLOT adds a LOT to the switchable Misc group.
-Everything bypasses these rules and retains the opaque material checks.
 
 On 2026-12-15 the owner said "You still select casters by ID, but then you also can select a specific subobject within the hierarchy of the object."
 
 For a glom, leave the whole LOT out of [MiscLOT]. Under [MiscMesh], use
-LOT/node=true with an exact, case-insensitive node name. This adds every
+LOT/node=1 with an exact, case-insensitive node name. This adds every
 matching branch in that LOT to Misc, including all descendants. For example,
 6743/S01__VendorRack selects the pirate area's three LODs. On Mountain 1,
 6678/S30__TreePlatform and 6678/S30__TreePlatform1 select separate siblings.
@@ -867,7 +862,7 @@ toward the root and suggests a key for the nearest named LOD group or the
 closest named node. Use another ancestor from that chain to select a larger
 branch. The key is a suggestion only. Edit the INI and restart to apply it.
 If a selected branch shares a buffer pair with a conflicting owner, the draw
-is excluded in Categories mode. Older probes support only whole-object rules.
+is excluded from casting.
 
 The provider walks live base render components on each selective shadow or
 classification replay. The renderer joins both buffer identities, vertex
@@ -931,10 +926,10 @@ run each command after the previous one succeeds. Tests require a D3D9 device
 supporting 2x and 4x. Close the client before copying a release.
 
 ```powershell
-cmake -S . -B build -G "Visual Studio 17 2022" -A Win32
+cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -DLU_SDK="C:/path/to/lucurate-sdk"
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
-cmake --install build --config Release --prefix build/package
+cpack --config build/CPackConfig.cmake -C Release -B build
 ```
 
 For positive bloom coverage, pass `-DLU_WORLD_FXO="C:/path/to/res/shaders/precompile/legopplighting.fxo"`
@@ -952,10 +947,10 @@ readback per 20 timed frames. The final RGB checksum is computed outside the tim
 
 The fixture runs in isolated configuration directories. It checks edge coverage,
 depth occlusion, render state, target changes and recovery after a rejected reset.
-The install step stages the proxy, catalogs, configuration and LTC notices.
-For the full ZIP, build the companion as described above, then run
-    cmake --install build/lot-probe --config Release --prefix build/package
-Use an empty staging directory and zip its contents, keeping mods/LUGraphics intact.
+CPack checks the staged file list and creates build/LU-Graphics-dev-win32.zip.
+It includes the companion, runtime settings, data and third-party notices.
+Generate build/Objects.tsv first to include the optional ownership catalog.
+For a renderer-only build, leave LU_SDK empty and skip CPack.
 
 ## Scope
 

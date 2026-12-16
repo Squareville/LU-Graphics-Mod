@@ -474,6 +474,10 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
         for(int kind:{0,1,2}) {
             if (view>=3 && kind==2) continue;
             bool blocker=kind==1;
+            // Preserve rigid clip constants for foreground and crease draws.
+            // Pad the candidate to the known 8/8 gear signature with degenerate
+            // triangles. View 9 deliberately stays unclassified.
+            const bool gearShape=view==8 || view==10 || view==11 || view==12;
             bool skin=(blocker && (view<8 || view==16)) || (view>=13 && view<=15);
             DWORD rigid[331],skinned[632],gear[300],brick[311],gearPixel[284];
             load(world,116888,rigid); load(world,100744,skinned); load(world,129656,brick);
@@ -490,8 +494,8 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
                 std::memcpy(ptr,bytes,sizeof bytes);
                 check(b->lpVtbl->Unlock(b),"geometry unlock");
             };
-            float points[][12]{{-.5f,-.5f,1,1},{0,.5f,1,1},{.5f,-.5f,1,1}};
-            const WORD indices[]{0,1,2};
+            float points[8][12]{{-.5f,-.5f,1,1},{0,.5f,1,1},{.5f,-.5f,1,1}};
+            const WORD indices[24]{0,1,2};
             IDirect3DVertexBuffer9* vb=nullptr;
             IDirect3DIndexBuffer9* ib=nullptr;
             check(a->CreateVertexBuffer(d,sizeof points,0,0,D3DPOOL_MANAGED,&vb,nullptr),"caster vb");
@@ -631,7 +635,7 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
                     23*projection._33+projection._43, 32*slope,0,1,23};
                 check(a->SetVertexShaderConstantF(d,skin?48:0,plane,4),"plane clip");
                 check(a->SetVertexShaderConstantF(d,skin?60:16,light,1),"plane sun");
-                check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,3,0,1),"open plane");
+                check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,gearShape?8:3,0,gearShape?8:1),"open plane");
                 end();
                 break;
             }
@@ -794,7 +798,7 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
                 check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,3,0,1),"grass");
                 check(a->SetRenderState(d,D3DRS_ALPHATESTENABLE,FALSE),"restore test");
                 check(a->SetTexture(d,0,nullptr),"restore sampler");
-            } else check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,3,0,1),"candidate draw");
+            } else check(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,gearShape?8:3,0,gearShape?8:1),"candidate draw");
 #ifdef LU_TEST_SKY
             if (transparency && !blocker) blendLayer(d,desc.Width,desc.Height,0,false,sky.get());
 #endif

@@ -8,7 +8,15 @@ $logs=Join-Path $mod Logs
 $fx=Split-Path ((Select-String '^LU_WORLD_FXO:FILEPATH=' build/CMakeCache.txt).Line.Split('=',2)[1])
 foreach ($view in 10,2) {
 $before=if(Test-Path $logs){ @(Get-ChildItem $logs -Filter 'LU-draws-*.csv').Count }else{ 0 }
-(Get-Content "build/shadow-4-$view/Release/mods/LUGraphics/Graphics.ini" -Raw) -replace 'Debug=\d+', "Debug=2`nCapture=1" | Set-Content "$mod/Graphics.ini" -Encoding Ascii
+Copy-Item "build/shadow-4-$view/Release/mods/LUGraphics/Graphics.ini" "$mod/Graphics.ini" -Force
+$hide=[int]($view -eq 2)
+@"
+[Debug]
+HideCircles=$hide
+Hotkeys=0
+[Logging]
+Capture=1
+"@ | Set-Content "$mod/Debug.ini" -Encoding Ascii
 & build/Release/fixture.exe "$dir/d3d9.dll" 4 "$fx/legopplighting.fxo" 1 0 "$fx/basicshaders.fxo" 0 0 --shadows $view "$fx/legopplighting_item.fxo" "$fx/../../textures/minifig/dropshadow.dds" | Select-Object -Last 2
 if($LASTEXITCODE){throw 'Fixture failed'}
 $file=Get-ChildItem $logs -Filter 'LU-draws-*.csv' | Sort-Object LastWriteTime -Descending | Select-Object -First 1

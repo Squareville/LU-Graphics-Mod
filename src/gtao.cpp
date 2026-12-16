@@ -439,7 +439,7 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
         if (highlightOnly) return addSpecular(d,color,depth,mode==AoView::specular);
         bricks.begin();
         if (shadows || classify) {
-            if (classify || !shadowSettings.everything) resolveOwners(*this);
+            resolveOwners(*this);
             for (size_t i=0;i<states.size();++i) {
                 auto& s=states[i];
                 const auto& m=*s.material;
@@ -453,7 +453,7 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
             states[i].rule="moving brick";
         });
         for (auto& s:states)
-            s.selected=!s.cutout && (shadowSettings.everything || shadowSettings.groups.allows(s.group));
+            s.selected=!s.cutout && shadowSettings.groups.allows(s.group);
         if (classify) {
             // Test against the game's own depth including excluded foreground objects.
             // Preserve multisample coverage and leave all scene depth samples intact.
@@ -484,7 +484,7 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
                     return state.apply(d,i ? &states[i-1] : nullptr);
                 });
             };
-            const bool down=(GetAsyncKeyState('P')&0x8000)!=0;
+            const bool down=shadowSettings.inspectorHotkey && (GetAsyncKeyState('P')&0x8000)!=0;
             const bool pick=down && !pickDown && (GetAsyncKeyState(VK_CONTROL)&0x8000);
             pickDown=down;
             D3DDEVICE_CREATION_PARAMETERS cp{};

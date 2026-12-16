@@ -1,6 +1,6 @@
 #pragma once
 #include "msaa.h"
-#include "../tools/lot_probe/fingerprint.h"
+#include "../tools/LUGraphics/fingerprint.h"
 #include "TraceVS.h"
 #include "TracePS.h"
 #include <cstdio>

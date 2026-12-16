@@ -109,7 +109,7 @@ HRESULT Gtao::projectShadows(IDirect3DDevice9* d, IDirect3DSurface9* color,
     XMVECTOR sun=XMVectorZero();
     bool found=false;
     if (std::none_of(states.begin(),states.end(),[](const AoState& s){return s.selected;})) return S_FALSE;
-    // Prefer the same sun in both modes even when scenery is submitted first.
+    // Prefer the character or item sun even when scenery is submitted first.
     for (const auto& state : states) {
         const auto& m=*state.material;
         if (state.cutout || m.light<0 || (found && m.caster==Caster::other)) continue;

@@ -1,7 +1,7 @@
 #pragma once
 #include "gtao.h"
 #include "trace_vertices.h"
-#include "../tools/lot_probe/bindings.h"
+#include "../tools/LUGraphics/bindings.h"
 #include <bit>
 #include <cstdio>
 #include <unordered_map>

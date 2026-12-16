@@ -256,9 +256,8 @@ BOOL WINAPI DllMain(HMODULE, DWORD reason, LPVOID) {
 
 static void openDiagnostics() {
     wchar_t path[MAX_PATH];
-    auto name=lu::settingsPath(path,true);
-    if (!name || GetPrivateProfileIntW(L"Shadows",L"LogObjects",0,path)!=1) return;
-    name=lu::logsPath(path,name);
+    if (!lu::debugPath(path,true) || GetPrivateProfileIntW(L"Logging",L"LogObjects",0,path)!=1) return;
+    auto name=lu::logsPath(path,wcsrchr(path,L'\\')+1);
     if (!name) return;
     auto start=GetTickCount64();
     swprintf_s(name,MAX_PATH-(name-path),L"LU-lots-%lu-%llu.csv",GetCurrentProcessId(),start);

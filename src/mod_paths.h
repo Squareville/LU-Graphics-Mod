@@ -19,6 +19,11 @@ inline wchar_t* settingsPath(wchar_t (&path)[MAX_PATH], bool companion=false) {
     return wcsrchr(path,L'\\')+1;
 }
 
+inline bool debugPath(wchar_t (&path)[MAX_PATH], bool companion=false) {
+    auto name=settingsPath(path,companion);
+    return name && !wcscpy_s(name,MAX_PATH-(name-path),L"Debug.ini");
+}
+
 // Replace the settings filename with a diagnostic directory and leave
 // enough room for the capture prefix, process ID and tick count.
 inline wchar_t* logsPath(wchar_t (&path)[MAX_PATH], wchar_t* name) {

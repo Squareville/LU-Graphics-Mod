@@ -1,5 +1,5 @@
 #pragma once
-#include "../tools/lot_probe/bindings.h"
+#include "../tools/LUGraphics/bindings.h"
 #include <array>
 #include <filesystem>
 #include <string>
