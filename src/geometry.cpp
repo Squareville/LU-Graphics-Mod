@@ -79,14 +79,14 @@ void ReplayState::captureLighting(IDirect3DDevice9* d,const CaptureOptions& opti
     if (options.reflections && m.reflective()) reflection=std::min(scale[0],1.f);
     float spec[4]{};
     if ((options.lights || options.specular) && m.specular>=0 && SUCCEEDED(api->GetPixelShaderConstantF(d,m.specular,spec,1))) {
-        pointGloss=std::clamp(std::max({spec[0],spec[1],spec[2]})*scale[0],0.f,1.f);
+        localLightGloss=std::clamp(std::max({spec[0],spec[1],spec[2]})*scale[0],0.f,1.f);
     }
     if (options.specular && m.specular>=0) {
         const auto* sun=vertex+4*m.light;
         const auto* sky=sun-8;
         const auto* ambient=m.ambient ? sun+4 : sky;
         float len=sun[0]*sun[0]+sun[1]*sun[1]+sun[2]*sun[2];
-        if (len>0 && std::isfinite(len) && pointGloss>0) {
+        if (len>0 && std::isfinite(len) && localLightGloss>0) {
             // Use specular intensity as the material response. Hue comes from the environment.
             float gain=std::clamp(std::max({spec[0],spec[1],spec[2]}),0.f,1.f)*scale[0];
             for (int k=0;k<3;++k) {
@@ -96,8 +96,8 @@ void ReplayState::captureLighting(IDirect3DDevice9* d,const CaptureOptions& opti
             fill[3]=std::max({fill[0],fill[1],fill[2]});
         }
     }
-    if ((fill[3] || reflection || pointGloss) && m.darkSampler && !captureTexture(d,1,specularMap,specularSampler))
-        fill[3]=reflection=pointGloss=0;
+    if ((fill[3] || reflection || localLightGloss) && m.darkSampler && !captureTexture(d,1,specularMap,specularSampler))
+        fill[3]=reflection=localLightGloss=0;
     if ((!options.rim && !options.lights) || m.rim==Rim::none) return;
     if (m.pigment>=0 && FAILED(api->GetPixelShaderConstantF(d,m.pigment,pigment,1))) return;
     if (m.sampler && !captureTexture(d,m.sampler,color,sampler)) return;
@@ -255,7 +255,7 @@ void GeometryReplay::record(IDirect3DDevice9* d, std::string_view ps, std::strin
     auto& state = states.emplace_back();
     state.cutout=alpha!=0;
     if (!state.capture(d,*m,options)) { states.pop_back(); return; }
-    state.pointRim=state.rim;
+    state.localLightRim=state.rim;
     if (state.cutout) state.control[0]=1;
     state.equipment=m->caster==Caster::item;
     if (m->caster!=Caster::other) state.group=Group::characters;

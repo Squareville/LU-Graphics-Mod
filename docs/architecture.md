@@ -55,6 +55,14 @@ refresh at their own point in the frame. SSR reuses the raw visibility target
 after GTAO finishes. Resizing or reaching the existing 120-frame idle limit
 releases screen-sized textures together.
 
+## Local lights
+
+[LightCatalog](../src/light_catalog.cpp) loads [light definitions and presets](lights.md)
+and resolves their attachments into world space. [LocalLightPass](../src/local_lights.cpp)
+transforms the lights into view space, applies distance fading and culls lights outside the view.
+The [local light shaders](../src/local_lights.hlsl) share material inputs across all three types.
+Point and spot lights use the same shader with an optional cone. Area lights use a separate variant.
+
 ## World render targets
 
 MSAA and lighting share the same full scene clear check. In addition to the

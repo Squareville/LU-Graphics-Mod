@@ -75,8 +75,8 @@ struct ReplayState {
     Com<IDirect3DBaseTexture9> specularMap;
     DWORD specularSampler[D3DSAMP_SRGBTEXTURE]{};
     float fill[4]{}; // weighted environment RGB and fog validity
-    Rim pointRim=Rim::none;
-    float pointGloss=0;
+    Rim localLightRim=Rim::none;
+    float localLightGloss=0;
     float reflection=0;
     void captureLighting(IDirect3DDevice9*,const CaptureOptions&);
     IDirect3DPixelShader9* shader = nullptr;

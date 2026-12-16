@@ -52,7 +52,7 @@ float3 At(float2 uv) {
     return float3((uv*2-1)*float2(1,-1)*Screen.zw,1)*(Projection.y/(depth-Projection.x));
 }
 float3 Shorter(float3 a,float3 b) { return abs(a.z)<abs(b.z) ? a : b; }
-float4 PointPlain(float2 pixel:VPOS):COLOR0 {
+float4 LightPlain(float2 pixel:VPOS):COLOR0 {
     float2 uv=UV(pixel);
     float3 p=At(uv);
     float2 x=float2(Screen.x,0),y=float2(0,Screen.y);
@@ -61,29 +61,29 @@ float4 PointPlain(float2 pixel:VPOS):COLOR0 {
     return Shade(p,cross(dx,dy),tex2D(Scene,uv).rgb,0);
 }
 struct Plastic { float2 uv:TEXCOORD0; float3 normal:TEXCOORD1; float4 tint:TEXCOORD4; float3 p:TEXCOORD5; };
-float4 PointPlastic(Plastic s,float2 pixel:VPOS):COLOR0 {
+float4 LightPlastic(Plastic s,float2 pixel:VPOS):COLOR0 {
     return Shade(Position(s.p),View(s.normal),tex2D(Scene,UV(pixel)).rgb,1);
 }
-float4 PointMapped(Plastic s,float2 pixel:VPOS):COLOR0 {
+float4 LightMapped(Plastic s,float2 pixel:VPOS):COLOR0 {
     return Shade(Position(s.p),View(s.normal),tex2D(Scene,UV(pixel)).rgb,tex2D(Detail,s.uv).rgb);
 }
-float4 PointBrick(Plastic s):COLOR0 { return Shade(Position(s.p),View(s.normal),Pigment.rgb,1); }
-float4 PointVertex(Plastic s):COLOR0 { return Shade(Position(s.p),View(s.normal),s.tint.rgb,1); }
-float4 PointTexture(Plastic s):COLOR0 { return Shade(Position(s.p),View(s.normal),tex2D(Paint,s.uv).rgb,1); }
-float4 PointTinted(Plastic s):COLOR0 { return Shade(Position(s.p),View(s.normal),tex2D(Paint,s.uv).rgb*s.tint.rgb,1); }
-float4 PointDecal(Plastic s):COLOR0 {
+float4 LightBrick(Plastic s):COLOR0 { return Shade(Position(s.p),View(s.normal),Pigment.rgb,1); }
+float4 LightVertex(Plastic s):COLOR0 { return Shade(Position(s.p),View(s.normal),s.tint.rgb,1); }
+float4 LightTexture(Plastic s):COLOR0 { return Shade(Position(s.p),View(s.normal),tex2D(Paint,s.uv).rgb,1); }
+float4 LightTinted(Plastic s):COLOR0 { return Shade(Position(s.p),View(s.normal),tex2D(Paint,s.uv).rgb*s.tint.rgb,1); }
+float4 LightDecal(Plastic s):COLOR0 {
     float4 decal=tex2D(Paint,s.uv);
     return Shade(Position(s.p),View(s.normal),lerp(s.tint.rgb,decal.rgb,decal.a),1);
 }
-float4 PointDual(float3 n:TEXCOORD2,float3 p:TEXCOORD6,float2 pixel:VPOS):COLOR0 {
+float4 LightDual(float3 n:TEXCOORD2,float3 p:TEXCOORD6,float2 pixel:VPOS):COLOR0 {
     return Shade(Position(p),View(n),tex2D(Scene,UV(pixel)).rgb,1);
 }
-float4 PointMetal2(float3 n:TEXCOORD2,float3 p:TEXCOORD0,float2 pixel:VPOS):COLOR0 {
+float4 LightMetal2(float3 n:TEXCOORD2,float3 p:TEXCOORD0,float2 pixel:VPOS):COLOR0 {
     return Shade(Position(p),View(n),tex2D(Scene,UV(pixel)).rgb,1);
 }
-float4 PointMetal3(float3 n:TEXCOORD3,float3 p:TEXCOORD1,float2 pixel:VPOS):COLOR0 {
+float4 LightMetal3(float3 n:TEXCOORD3,float3 p:TEXCOORD1,float2 pixel:VPOS):COLOR0 {
     return Shade(Position(p),View(n),tex2D(Scene,UV(pixel)).rgb,1);
 }
-float4 PointMetal4(float3 n:TEXCOORD4,float3 p:TEXCOORD1,float2 pixel:VPOS):COLOR0 {
+float4 LightMetal4(float3 n:TEXCOORD4,float3 p:TEXCOORD1,float2 pixel:VPOS):COLOR0 {
     return Shade(Position(p),View(n),tex2D(Scene,UV(pixel)).rgb,1);
 }

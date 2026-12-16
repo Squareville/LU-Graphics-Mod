@@ -5,34 +5,34 @@
 
 namespace lu {
 namespace {
-#include "PointPlain.h"
-#include "PointPlastic.h"
-#include "PointMapped.h"
-#include "PointBrick.h"
-#include "PointVertex.h"
-#include "PointTexture.h"
-#include "PointTinted.h"
-#include "PointDecal.h"
-#include "PointDual.h"
-#include "PointMetal2.h"
-#include "PointMetal3.h"
-#include "PointMetal4.h"
-const BYTE* const programs[]{PointPlain,PointPlastic,PointMapped,PointBrick,PointVertex,PointTexture,
-    PointTinted,PointDecal,PointDual,PointMetal2,PointMetal3,PointMetal4};
-#include "AreaPointPlain.h"
-#include "AreaPointPlastic.h"
-#include "AreaPointMapped.h"
-#include "AreaPointBrick.h"
-#include "AreaPointVertex.h"
-#include "AreaPointTexture.h"
-#include "AreaPointTinted.h"
-#include "AreaPointDecal.h"
-#include "AreaPointDual.h"
-#include "AreaPointMetal2.h"
-#include "AreaPointMetal3.h"
-#include "AreaPointMetal4.h"
-const BYTE* const areaPrograms[]{AreaPointPlain,AreaPointPlastic,AreaPointMapped,AreaPointBrick,AreaPointVertex,AreaPointTexture,
-    AreaPointTinted,AreaPointDecal,AreaPointDual,AreaPointMetal2,AreaPointMetal3,AreaPointMetal4};
+#include "LightPlain.h"
+#include "LightPlastic.h"
+#include "LightMapped.h"
+#include "LightBrick.h"
+#include "LightVertex.h"
+#include "LightTexture.h"
+#include "LightTinted.h"
+#include "LightDecal.h"
+#include "LightDual.h"
+#include "LightMetal2.h"
+#include "LightMetal3.h"
+#include "LightMetal4.h"
+const BYTE* const punctualPrograms[]{LightPlain,LightPlastic,LightMapped,LightBrick,LightVertex,LightTexture,
+    LightTinted,LightDecal,LightDual,LightMetal2,LightMetal3,LightMetal4};
+#include "AreaLightPlain.h"
+#include "AreaLightPlastic.h"
+#include "AreaLightMapped.h"
+#include "AreaLightBrick.h"
+#include "AreaLightVertex.h"
+#include "AreaLightTexture.h"
+#include "AreaLightTinted.h"
+#include "AreaLightDecal.h"
+#include "AreaLightDual.h"
+#include "AreaLightMetal2.h"
+#include "AreaLightMetal3.h"
+#include "AreaLightMetal4.h"
+const BYTE* const areaPrograms[]{AreaLightPlain,AreaLightPlastic,AreaLightMapped,AreaLightBrick,AreaLightVertex,AreaLightTexture,
+    AreaLightTinted,AreaLightDecal,AreaLightDual,AreaLightMetal2,AreaLightMetal3,AreaLightMetal4};
 constexpr BYTE matrixData[]{
 #include "ltc_1.inc"
 };
@@ -279,14 +279,14 @@ HRESULT LocalLightPass::render(const LightingFrame& frame) {
             // ReplayState::keys[4] is the original scissor enable state.
             static_assert(ReplayState::keys[4]==D3DRS_SCISSORTESTENABLE);
             if (s.values[4] && !IntersectRect(&clipped,&rect,&s.scissor)) continue;
-            s.rim=s.pointRim;
+            s.rim=s.localLightRim;
             auto index=variant(s);
-            auto& shader=area ? areaShaders[index] : pointShaders[index];
-            auto code=area ? areaPrograms[index] : programs[index];
+            auto& shader=area ? areaShaders[index] : punctualShaders[index];
+            auto code=area ? areaPrograms[index] : punctualPrograms[index];
             if (!shader && FAILED(create_pixel_shader(d,reinterpret_cast<const DWORD*>(code),shader))) return E_FAIL;
             s.shader=shader.get();
             s.values[std::size(ReplayState::keys)-1]=D3DCMP_EQUAL;
-            float spec=m.metal==Metal::none ? s.pointGloss : 1.f;
+            float spec=m.metal==Metal::none ? s.localLightGloss : 1.f;
             // Match the default plastic highlight without coupling lights to ambient tuning.
             float material[]{s.fog[0],s.fog[1],spec,SpecularSettings{}.exponent};
             if (area) {

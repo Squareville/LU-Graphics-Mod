@@ -57,7 +57,7 @@ struct SpecularPass {
 };
 
 struct LocalLightPass {
-    std::array<Com<IDirect3DPixelShader9>,12> pointShaders,areaShaders;
+    std::array<Com<IDirect3DPixelShader9>,12> punctualShaders,areaShaders;
     Com<IDirect3DTexture9> ltc[2];
     HRESULT render(const LightingFrame&);
 };

@@ -13,16 +13,16 @@ endfunction()
 
 add_executable(mrt_probe EXCLUDE_FROM_ALL tests/mrt_probe.cpp)
 target_link_libraries(mrt_probe PRIVATE d3dcompiler)
-add_executable(test_hotkeys tests/hotkeys.cpp src/hotkeys.cpp src/lights.cpp)
+add_executable(test_hotkeys tests/hotkeys.cpp src/hotkeys.cpp src/light_catalog.cpp)
 target_include_directories(test_hotkeys PRIVATE src)
 add_test(NAME hotkeys COMMAND test_hotkeys)
-add_executable(test_lights tests/lights.cpp src/lights.cpp)
+add_executable(test_lights tests/lights.cpp src/light_catalog.cpp)
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/light-config")
 add_test(NAME points-attachments COMMAND test_lights "${CMAKE_CURRENT_SOURCE_DIR}/Graphics.ini")
 set_tests_properties(points-attachments PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/light-config")
 add_executable(fixture
     tests/fixture.cpp tests/msaa.cpp tests/reflections.cpp tests/trace.cpp
-    tests/materials.cpp tests/shadows.cpp src/lights.cpp src/ownership.cpp src/passes.cpp)
+    tests/materials.cpp tests/shadows.cpp src/light_catalog.cpp src/ownership.cpp src/passes.cpp)
 target_include_directories(fixture PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}")
 add_library(toggle_test SHARED tests/keyboard.cpp src/d3d9.def)
 set_target_properties(toggle_test PROPERTIES OUTPUT_NAME d3d9

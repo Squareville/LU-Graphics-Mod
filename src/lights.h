@@ -41,6 +41,7 @@ struct LightCatalog {
     void warn(const std::string&);
     bool load(const wchar_t*);
     bool reload();
+    // Resolve authored attachments into world space. The render pass applies the camera transform.
     std::vector<LocalLight> resolve(lot::VisitTransforms);
     std::string describe(int) const;
 };
