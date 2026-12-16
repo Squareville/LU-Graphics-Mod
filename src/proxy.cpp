@@ -81,14 +81,17 @@ D3DMULTISAMPLE_TYPE ReadSettings(bool& bloom, bool& debug, bool& gtao, int& aoDe
     shadows.frontendDistance=distance(L"FrontendDistance",shadows.frontendDistance);
     shadows.everything = !_wcsicmp(value,L"Everything");
     shadows.enabled = shadows.everything || !_wcsicmp(value,L"Categories") || !_wcsicmp(value,L"Characters");
+    wchar_t casterPath[MAX_PATH+std::size(L"LU-ShadowCasters.ini")]{};
+    wcsncpy_s(casterPath,path,file+1-path);
+    if (wcscat_s(casterPath,L"LU-ShadowCasters.ini")) return D3DMULTISAMPLE_NONE;
     auto enabled=[&](const wchar_t* name) {
-        GetPrivateProfileStringW(L"ShadowCasters",name,L"true",value,16,path);
+        GetPrivateProfileStringW(L"ShadowCasters",name,L"true",value,16,casterPath);
         return _wcsicmp(value,L"false") && wcscmp(value,L"0");
     };
     shadows.groups={enabled(L"Characters"),enabled(L"Smashables"),enabled(L"Vehicles"),enabled(L"Misc")};
     if (shadows.enabled || shadowDebug) {
         static lu::Catalog catalog;
-        try { catalog.load(path); shadows.catalog=&catalog; }
+        try { catalog.load(casterPath); shadows.catalog=&catalog; }
         catch (const std::bad_alloc&) { shadows.catalog=nullptr; }
     }
     GetPrivateProfileStringW(L"Shadows", L"Filter", L"PCSS", value, 16, path);

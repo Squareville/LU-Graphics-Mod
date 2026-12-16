@@ -1,6 +1,6 @@
 # LU Graphics
 
-Keep `d3d9.dll` and `LU-Graphics.ini` beside `legouniverse.exe`. The client loads the
+Keep `d3d9.dll`, `LU-Graphics.ini` and `LU-ShadowCasters.ini` beside `legouniverse.exe`. The client loads the
 32-bit Direct3D 9 proxy automatically. Leave Lucurate and its load order unchanged.
 
 Set `Samples` under `[MSAA]` to 0 (native), 2 or 4 and restart. Missing MSAA settings
@@ -724,6 +724,10 @@ The 4,508 misses included skinned draws and hair. Only captures request the posi
 ### Caster categories
 
 On 2026-12-15 the owner said "we can ditch the characters-only mode idea, I like your new config syntax with categories".
+On 2026-12-15 the owner requested “split off the shadow caster table into its own ini”.
+Keep `LU-ShadowCasters.ini` beside `LU-Graphics.ini`. When upgrading, move
+[ShadowCasters], [MiscLOT], [MiscMesh], [IncludeLOT], [ExcludeLOT], [IncludeAsset]
+and [ExcludeAsset] together to that file. Keep [Shadows] in LU-Graphics.ini.
 The four switches under `[ShadowCasters]` control these groups.
 
 - `Characters` covers players, NPCs, enemies, pets, summons, equipped items and hair.
