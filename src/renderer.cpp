@@ -79,8 +79,7 @@ void present_frame(Renderer* frame,IDirect3DDevice9* device) {
     cancel_scene(frame);
     frame->trace.present(device);
     frame->bloom.present();
-    if (frame->lighting && frame->lighting->t.coverage.surface && ++frame->lighting->idle_frames >= 120)
-        frame->lighting->t = {};
+    if (frame->lighting) frame->lighting->present();
 }
 
 void begin_scene(Renderer* frame, IDirect3DDevice9* d, const Msaa& aa,
@@ -107,9 +106,9 @@ void begin_scene(Renderer* frame, IDirect3DDevice9* d, const Msaa& aa,
         auto& lighting=*frame->lighting;
         // The full scene clear above established zero stencil. Only borrow
         // our own multisampled D24S8 while that invariant still holds.
-        lighting.stencilAvailable = depth==aa.depth.get() && aoView!=AoView::shadow;
-        lighting.bleed = bleed;
-        lighting.aoStrength = defaults.aoStrength;
+        lighting.shadow.stencilAvailable = depth==aa.depth.get() && aoView!=AoView::shadow;
+        lighting.gtao.bleed = bleed;
+        lighting.gtao.strength = defaults.aoStrength;
         lighting.shadowSettings = shadows;
         auto& lights=lighting.shadowSettings.lights;
         if (aoView!=AoView::lights) lights.debug=0;
@@ -139,7 +138,7 @@ void begin_scene(Renderer* frame, IDirect3DDevice9* d, const Msaa& aa,
 
 // Submit the queued draws while the original depth and color pair is still bound.
 void before_clear(Renderer* frame, IDirect3DDevice9* d, DWORD flags) {
-    if (frame && frame->lighting && (flags & D3DCLEAR_STENCIL)) frame->lighting->stencilAvailable=false;
+    if (frame && frame->lighting && (flags & D3DCLEAR_STENCIL)) frame->lighting->shadow.stencilAvailable=false;
     if (frame && (frame->showEmission || frame->pending()) && (flags & D3DCLEAR_ZBUFFER) && !(flags & D3DCLEAR_TARGET)) {
         finish_scene(frame, d);
     }
@@ -166,7 +165,7 @@ void touch_surface(Renderer* frame, IDirect3DDevice9* d, const Msaa& aa, IDirect
 
 static void finish_lighting(Renderer* frame, IDirect3DDevice9* d) {
     if (!frame->lighting || frame->lightingDone) return;
-    frame->lighting->report={};
+    frame->lighting->shadow.report={};
     HRESULT replay=E_PENDING;
     if (frame->lighting->geometry.pending(frame->aoView==AoView::casters) && !frame->showEmission)
         replay=frame->lighting->render(d,frame->scene.get(),frame->depth.get(),frame->aoView);
@@ -220,10 +219,10 @@ void before_draw(Renderer* frame, IDirect3DDevice9* d) {
     IDirect3DPixelShader9* ps = nullptr;
     auto* api = d->lpVtbl;
     // Query actual state, including changes made via state blocks.
-    if (!frame->lightingDone && frame->lighting && frame->lighting->shadows && frame->lighting->stencilAvailable) {
+    if (!frame->lightingDone && frame->lighting && frame->lighting->shadows && frame->lighting->shadow.stencilAvailable) {
         DWORD enabled=0;
         if (FAILED(api->GetRenderState(d,D3DRS_STENCILENABLE,&enabled)) || enabled)
-            frame->lighting->stencilAvailable=false;
+            frame->lighting->shadow.stencilAvailable=false;
     }
     frame->pixel = {};
     if (SUCCEEDED(api->GetPixelShader(d, &ps))) {

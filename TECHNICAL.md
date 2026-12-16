@@ -61,6 +61,19 @@ state, and the camera used for replay. Shadows, ambient specular, local lights,
 SSR and GTAO share that capture. The caster inspector can replay a scene with
 no receivers. An incomplete capture is discarded for every pass that uses it.
 
+### Lighting passes
+
+On 2026-12-16 the owner approved separating lighting passes from GTAO
+with “Go ahead”. The lighting coordinator saves and restores device state.
+It runs surface replay, directional shadows, ambient specular, local lights,
+GTAO with optional color bleed, then SSR. Debug views can exit early.
+
+Each pass owns its shaders and private textures. Shadows borrow the surface
+coverage shader for depth draws. The passes share a scene copy which they
+refresh at their own point in the frame. SSR reuses the raw visibility target
+after GTAO finishes. Resizing or reaching the existing 120-frame idle limit
+releases screen-sized textures together.
+
 ## World render targets
 
 On 2026-12-15 the requested change was “Extend the scene detection to handle intermediate world targets like this.”

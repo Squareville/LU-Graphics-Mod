@@ -120,7 +120,7 @@ public:
             characters+=state.selected && state.group==Group::characters;
             inputs+=!state.cutout && state.material->light>=0;
         }
-        const auto& r=lighting.report;
+        const auto& r=lighting.shadow.report;
         fprintf(shadows,"%u,%llu,%u,%u,%d,%zu,%d,%u,%u,%u,%d,%.8g,%.8g,%.8g,%08lx,%08lx,%d\n",
             frame,elapsed,rows,unsigned(mode),lighting.shadows,lighting.geometry.states.size(),lighting.geometry.receivers,selected,characters,inputs,
             r.found,r.sun[0],r.sun[1],r.sun[2],DWORD(r.result),DWORD(replay),r.result==S_OK && SUCCEEDED(replay));

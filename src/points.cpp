@@ -1,4 +1,4 @@
-#include "lighting.h"
+#include "lighting_passes.h"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -193,7 +193,8 @@ HRESULT guides(IDirect3DDevice9* d,const std::vector<LocalLight>& lights,const D
     return api->DrawPrimitiveUP(d,D3DPT_LINELIST,UINT(lines.size()/2),lines.data(),sizeof(LineVertex));
 }
 }
-HRESULT Lighting::addLocalLights(IDirect3DDevice9* d,IDirect3DSurface9* color,IDirect3DSurface9* depth) {
+HRESULT LocalLightPass::render(const LightingFrame& frame) {
+    auto& [d,color,depth,geometry,t,shadowSettings,mode]=frame;
     auto& states=geometry.states;
     const auto& draws=geometry.draws;
     const auto& view=geometry.view;
@@ -236,8 +237,7 @@ HRESULT Lighting::addLocalLights(IDirect3DDevice9* d,IDirect3DSurface9* color,ID
     const bool hasArea=std::any_of(lights.begin(),lights.end(),[](auto& l){return l.type==LightType::area;});
     if (hasArea && (FAILED(bindTable(d,ltc[0],4,matrixData)) || FAILED(bindTable(d,ltc[1],5,magnitudeData))))
         return E_FAIL;
-    if (!t.scene.surface && FAILED(create_texture_target(d,width,height,t.scene))) return E_FAIL;
-    if (FAILED(api->StretchRect(d,color,nullptr,t.scene.surface.get(),nullptr,D3DTEXF_NONE))) return E_FAIL;
+    if (FAILED(frame.resolveScene())) return E_FAIL;
     if (cfg.debug && FAILED(api->Clear(d,0,nullptr,D3DCLEAR_TARGET,0,1,0))) return E_FAIL;
     for (DWORD slot:{2u,3u}) {
         if (FAILED(api->SetTexture(d,slot,reinterpret_cast<IDirect3DBaseTexture9*>(slot==2 ? t.depth.texture.get() : t.scene.texture.get())))) return E_FAIL;

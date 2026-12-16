@@ -1,4 +1,4 @@
-#include "lighting.h"
+#include "lighting_passes.h"
 #include <bcrypt.h>
 #include <cstring>
 
@@ -74,7 +74,8 @@ bool stockMinifigGloss(IDirect3DBaseTexture9* texture) {
     return match!=0;
 }
 
-HRESULT Lighting::reflectScene(IDirect3DDevice9* d,IDirect3DSurface9* color,IDirect3DSurface9* depth) {
+HRESULT ReflectionPass::render(const LightingFrame& frame) {
+    auto& [d,color,depth,geometry,t,shadowSettings,mode]=frame;
     auto& states=geometry.states;
     const auto& draws=geometry.draws;
     const auto& view=geometry.view;
@@ -118,15 +119,14 @@ HRESULT Lighting::reflectScene(IDirect3DDevice9* d,IDirect3DSurface9* color,IDir
     if (FAILED(hr)) return hr;
 
     // Take a fresh snapshot after GTAO, including bounce, before any SSR.
-    if (!t.scene.surface && FAILED(create_texture_target(d,width,height,t.scene))) return E_FAIL;
-    if (FAILED(api->StretchRect(d,color,nullptr,t.scene.surface.get(),nullptr,D3DTEXF_NONE))) return E_FAIL;
-    auto& hit=t.reflections;
+    if (FAILED(frame.resolveScene())) return E_FAIL;
+    auto& hit=targets.reflections;
     UINT traceWidth=cfg.fullResolution ? width : (width+1)/2;
     UINT traceHeight=cfg.fullResolution ? height : (height+1)/2;
     if (!hit.surface && FAILED(create_texture_target(d,traceWidth,traceHeight,hit,D3DFMT_A8R8G8B8)))
         return E_FAIL;
     // Keep the original ray lengths available through both blur axes and reconstruction.
-    auto& distance=t.hitDistance;
+    auto& distance=targets.hitDistance;
     if (!distance.surface && FAILED(create_texture_target(d,hit.width,hit.height,distance,D3DFMT_R32F)))
         return E_FAIL;
     const float stride=cfg.fullResolution ? 1.f : 2.f;
@@ -136,10 +136,10 @@ HRESULT Lighting::reflectScene(IDirect3DDevice9* d,IDirect3DSurface9* color,IDir
         stride,stride,first(width),first(height)};
     // 2x2 through 128x128 cells in native pixels, even at half trace resolution.
     // Separate targets keep the last row and column at odd dimensions.
-    IDirect3DTexture9* scene[1+std::tuple_size_v<decltype(t.hierarchy)>]{t.scene.texture.get()};
+    IDirect3DTexture9* scene[1+std::tuple_size_v<decltype(targets.hierarchy)>]{t.scene.texture.get()};
     TextureTarget* src=&t.linear;
-    for (size_t i=0;i<t.hierarchy.size();++i) {
-        auto& level=t.hierarchy[i];
+    for (size_t i=0;i<targets.hierarchy.size();++i) {
+        auto& level=targets.hierarchy[i];
         if (!level.surface && FAILED(create_texture_target(d,(src->width+1)/2,(src->height+1)/2,
             level,D3DFMT_G32R32F))) return E_FAIL;
         float reduce[]{1.f/src->width,1.f/src->height,float(level.width),float(level.height),
@@ -152,7 +152,7 @@ HRESULT Lighting::reflectScene(IDirect3DDevice9* d,IDirect3DSurface9* color,IDir
     if (FAILED(hr=draw_pixel_pass(d,hit.surface.get(),hit.width,hit.height,traceRays.get(),
         t.linear.texture.get(),D3DTEXF_POINT,params,t.raw.texture.get(),false,scene,true,nullptr,nullptr,false,false,16,distance.surface.get())))
         return hr;
-    auto& scratch=t.reflectionScratch;
+    auto& scratch=targets.reflectionScratch;
     if (!scratch.surface && FAILED(create_texture_target(d,hit.width,hit.height,scratch,D3DFMT_A8R8G8B8)))
         return E_FAIL;
     for (int axis=0;axis<2 && cfg.debug!=6;++axis) {

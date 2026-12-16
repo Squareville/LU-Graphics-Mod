@@ -1,4 +1,4 @@
-#include "lighting.h"
+#include "lighting_passes.h"
 #include "mod_paths.h"
 #include <DirectXMath.h>
 #include <algorithm>
@@ -54,15 +54,15 @@ HRESULT allocateMap(IDirect3DDevice9* d, TextureTarget& map, TextureTarget& colo
 
 // The camera replay has already captured material state and the fullscreen
 // pass has set the point sampler, RGB write mask and disabled depth writes.
-HRESULT Lighting::blendReceivers(IDirect3DDevice9* d, IDirect3DSurface9* color,
-                             IDirect3DSurface9* depth, const float* constants) {
+HRESULT ShadowPass::blendReceivers(const LightingFrame& frame,const float* constants) {
+    auto& [d,color,depth,geometry,t,shadowSettings,mode]=frame;
     auto& states=geometry.states;
     const auto& draws=geometry.draws;
     auto* api=d->lpVtbl;
     HRESULT hr;
     if (FAILED(hr=api->SetRenderTarget(d,0,color)) ||
         FAILED(hr=api->SetDepthStencilSurface(d,depth)) ||
-        FAILED(hr=api->SetTexture(d,0,reinterpret_cast<IDirect3DBaseTexture9*>(t.shadowMask.texture.get()))) ||
+        FAILED(hr=api->SetTexture(d,0,reinterpret_cast<IDirect3DBaseTexture9*>(shadowMask.texture.get()))) ||
         FAILED(hr=api->SetPixelShaderConstantF(d,1,constants,5))) return hr;
     for (auto [key,value] : {std::pair{D3DRS_ZENABLE,1u},{D3DRS_ZFUNC,DWORD(D3DCMP_EQUAL)},
          {D3DRS_ALPHABLENDENABLE,1u},{D3DRS_BLENDOP,DWORD(D3DBLENDOP_REVSUBTRACT)},
@@ -104,8 +104,9 @@ HRESULT Lighting::blendReceivers(IDirect3DDevice9* d, IDirect3DSurface9* color,
 
 // Runs inside the camera replay's state block. Keep LU's skinning and placement,
 // substituting only the final projection constants on the shadow draw.
-HRESULT Lighting::projectShadows(IDirect3DDevice9* d, IDirect3DSurface9* color,
-                             IDirect3DSurface9* depth, bool isolated, bool multisampled) {
+HRESULT ShadowPass::render(const LightingFrame& frame,IDirect3DPixelShader9* coverageShader,bool multisampled) {
+    auto& [d,color,depth,geometry,t,shadowSettings,mode]=frame;
+    const bool isolated=mode==AoView::shadow;
     auto& states=geometry.states;
     const auto& draws=geometry.draws;
     const auto& view=geometry.view;
@@ -173,7 +174,7 @@ HRESULT Lighting::projectShadows(IDirect3DDevice9* d, IDirect3DSurface9* color,
         FAILED(hr=api->SetRenderState(d,D3DRS_SLOPESCALEDEPTHBIAS,std::bit_cast<DWORD>(.35f))) ||
         FAILED(hr=api->SetRenderState(d,D3DRS_CLIPPING,TRUE)) ||
         FAILED(hr=api->SetRenderState(d,D3DRS_FILLMODE,D3DFILL_SOLID)) ||
-        FAILED(hr=api->SetPixelShader(d,covered.get())) ||
+        FAILED(hr=api->SetPixelShader(d,coverageShader)) ||
         FAILED(hr=api->Clear(d,0,nullptr,D3DCLEAR_ZBUFFER,0,1,0))) return hr;
     for (size_t i=0;i<states.size();++i) {
         const auto& s=states[i];
@@ -215,13 +216,13 @@ HRESULT Lighting::projectShadows(IDirect3DDevice9* d, IDirect3DSurface9* color,
     if (multisampled && !isolated) {
         const BYTE* programs[]{ReceiverPlain,ReceiverNormal,ReceiverVertex,ReceiverCutout,ReceiverUnlit,ReceiverUnlitTexture};
         static_assert(std::size(programs)==std::tuple_size_v<decltype(receiverShaders)>);
-        bool ready=t.shadowMask.surface || SUCCEEDED(create_texture_target(d,width,height,t.shadowMask));
+        bool ready=shadowMask.surface || SUCCEEDED(create_texture_target(d,width,height,shadowMask));
         for (size_t i=0;ready && i<receiverShaders.size();++i)
             ready=receiverShaders[i] || SUCCEEDED(create_pixel_shader(d,
                 reinterpret_cast<const DWORD*>(programs[i]),receiverShaders[i]));
         if (ready) {
             settings[29]=1;
-            hr=draw_pixel_pass(d,t.shadowMask.surface.get(),width,height,shader.get(),t.depth.texture.get(),
+            hr=draw_pixel_pass(d,shadowMask.surface.get(),width,height,shader.get(),t.depth.texture.get(),
                                D3DTEXF_POINT,settings,t.coverage.texture.get(),false,extra);
             if (FAILED(hr)) return hr;
             XMFLOAT3 light;
@@ -229,7 +230,7 @@ HRESULT Lighting::projectShadows(IDirect3DDevice9* d, IDirect3DSurface9* color,
             float constants[]{settings[24],settings[25],settings[18],settings[19],
                               light.x,light.y,light.z,settings[23],
                               v._11,v._21,v._31,0, v._12,v._22,v._32,0, v._13,v._23,v._33,0};
-            return blendReceivers(d,color,depth,constants);
+            return blendReceivers(frame,constants);
         }
     }
     return draw_pixel_pass(d,color,width,height,shader.get(),t.depth.texture.get(),
