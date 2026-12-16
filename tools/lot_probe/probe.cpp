@@ -46,7 +46,7 @@ struct BufferData {
     unsigned indices,indexBytes;
     const void* ib;
 };
-struct Capture { void* context; lot::Report report; lot::Stats* stats; bool hash; lot::PathReport paths; };
+struct Capture { void* context; lot::Report report; lot::Stats* stats; bool hash; lot::PathReport paths; lot::TransformReport transforms=nullptr; };
 static DWORD clientThread;
 
 static void inspectMesh(NiGeometry* mesh,LWOGameObject* owner,Capture& capture,const lot::Node* leaf) {
@@ -74,6 +74,17 @@ static void walk(NiAVObject* object,unsigned depth,unsigned& remaining,
                  LWOGameObject* owner,ULONGLONG tick,Capture* capture=nullptr,const lot::Node* parent=nullptr) {
     if (!object || !remaining || depth>64) return;
     --remaining;
+    if (capture && capture->transforms) {
+        auto& w=object->m_kWorld;
+        lot::Transform t{};
+        memcpy(t.rotation,w.m_Rotate.m_pEntry,sizeof t.rotation);
+        t.position[0]=w.m_Translate.x;
+        t.position[1]=w.m_Translate.y;
+        t.position[2]=w.m_Translate.z;
+        t.scale=w.m_fScale;
+        if (!capture->transforms(capture->context,owner->GetObjectID(),owner->templateId,
+                object->m_kName.m_kHandle,depth==0,t)) return;
+    }
     auto type=getType(object);
     bool named=capture && capture->paths;
     lot::Node entry{parent,named ? object->m_kName.m_kHandle : nullptr,false};
@@ -92,7 +103,7 @@ static void walk(NiAVObject* object,unsigned depth,unsigned& remaining,
         }
         return;
     }
-    if (!geometry) return;
+    if (!geometry || (capture && capture->transforms)) return;
     auto mesh=static_cast<NiGeometry*>(object);
     if (capture) { inspectMesh(mesh,owner,*capture,&entry); return; }
     unsigned count=mesh->GetVertexCount();
@@ -212,15 +223,18 @@ static int visitLive(Capture& capture) {
     return 0;
 }
 
-static int visit(void* context,lot::Report report,lot::Stats* stats,bool hash,lot::PathReport paths=nullptr) {
-    if (!getType || !manager || !objectMap || !renderType || (!report && !paths) || !stats) return 1;
+static int visit(void* context,lot::Report report,lot::Stats* stats,bool hash,lot::PathReport paths=nullptr,lot::TransformReport transforms=nullptr) {
+    if (!getType || !manager || !objectMap || !renderType || (!report && !paths && !transforms) || !stats) return 1;
     if (GetCurrentThreadId()!=clientThread) return 6;
-    Capture capture{context,report,stats,hash,paths};
+    Capture capture{context,report,stats,hash,paths,transforms};
     __try { return visitLive(capture); }
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION ?
              EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) { return 7; }
 }
 
+extern "C" __declspec(dllexport) int __cdecl VisitLotTransforms(void* context,lot::TransformReport callback,lot::Stats* stats) {
+    return visit(context,nullptr,stats,false,nullptr,callback);
+}
 extern "C" __declspec(dllexport) int __cdecl VisitLotBuffers(void* context,lot::Report report,lot::Stats* stats) {
     return visit(context,report,stats,true);
 }

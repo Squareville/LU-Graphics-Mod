@@ -12,6 +12,10 @@ struct Binding {
     unsigned stride;
     uint64_t hash;
 };
+struct Transform { float rotation[3][3], position[3], scale; };
+// Return false at the root to skip descendants of unrelated LOTs.
+using TransformReport=bool (__cdecl*)(void*,uint64_t,int,const char*,bool,const Transform&);
+using VisitTransforms=int (__cdecl*)(void*,TransformReport,struct Stats*);
 struct Stats {
     unsigned objects,roots,meshes,data,streams,faults;
 };
