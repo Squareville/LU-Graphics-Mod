@@ -911,7 +911,7 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
 
 // Exercise the production hash policy with the original rigid brick shader pair.
 // CMake verifies the FXO digest. No game shader bytes are shipped with the mod.
-void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool debug, const wchar_t* basic, bool ao, int mask, int bench) {
+void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool debug, const wchar_t* basic, bool ao, int mask, int bench, bool gameplay) {
     auto* api = d->lpVtbl;
     FILE* file = nullptr;
     require(!_wfopen_s(&file, path, L"rb"), "open world effect");
@@ -1305,7 +1305,28 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
         if (points) {
             DWORD rgb=row[width/2]&0xffffff;
             std::printf("point view %d rgb %06lx\n",mask-17,rgb);
-            if (mask==27) require(!rgb,"culled light still contributes coverage");
+            if (mask==36 || mask==38) require(std::abs(int(rgb&255)-26)<=2,"area diffuse");
+            else if (mask==37 || mask==42) require(!rgb,"area back face or range");
+            else if (mask==39) require((rgb&255)>100 && (rgb&255)<128,"area specular");
+            else if (mask==40 || mask==44) require(rgb==0x404040,"area coverage");
+            else if (mask==43) require((rgb&255)>140 && (rgb&255)<200,"area composite");
+            else if (mask==45) require((rgb&255)>0 && (rgb&255)<25,"offset panel");
+            else if (mask==34 || mask==35) {
+                if (gameplay) require((rgb&255)>153,"gameplay light missing");
+                else require(rgb==0xae1515,"equipment light leaked into character select");
+            }
+            else if (mask==28 || mask==32) require(std::abs(int(rgb&255)-220)<=3,"inner diffuse or specular cone");
+            else if (mask==29) require(std::abs(int(rgb&255)-110)<=6,"penumbra midpoint");
+            else if (mask==30 || mask==31) require(!rgb,"outside cone or facing away");
+            else if (mask==33 || mask==41) {
+                unsigned whitePixels=0;
+                for (UINT y=0;y<height;++y) {
+                    auto line=reinterpret_cast<const DWORD*>(static_cast<BYTE*>(lock.pBits)+lock.Pitch*y);
+                    for (UINT x=0;x<width;++x) if ((line[x]&0xffffff)==0xffffff) ++whitePixels;
+                }
+                require(whitePixels>0,"missing light guides");
+            }
+            else if (mask==27) require(!rgb,"culled light still contributes coverage");
             else if (mask==26) require(std::abs(int(rgb&255)-110)<=2,"light fade midpoint");
             else if (mask==25) require((rgb&255)>153,"point lighting stack");
             else if (mask==17) require((rgb&255)>((rgb>>8)&255) && (rgb&255)>153,"blue light missing on red floor");
@@ -1751,7 +1772,14 @@ void negative_controls(IDirect3DDevice9* device) {
 
 int wmain(int argc, wchar_t** argv) {
     require(argc == 3 || argc >= 6, "usage: fixture adapter.dll samples");
-    if (argc==10 && _wtoi(argv[8])>=17) require(LoadLibraryW(argv[9])!=nullptr,"light mock");
+    void (__cdecl* lightScene)(int)=nullptr;
+    if (argc==10 && _wtoi(argv[8])>=17) {
+        auto provider=LoadLibraryW(argv[9]);
+        require(provider!=nullptr,"light mock");
+        auto fn=GetProcAddress(provider,"SetFrontend");
+        require(fn!=nullptr,"light scene switch");
+        memcpy(&lightScene,&fn,sizeof lightScene);
+    }
     const auto module = LoadLibraryW(argv[1]);
     require(module != nullptr, "adapter load failed");
     const auto create = reinterpret_cast<IDirect3D9* (WINAPI*)(UINT)>(GetProcAddress(module, "Direct3DCreate9"));
@@ -1828,7 +1856,9 @@ int wmain(int argc, wchar_t** argv) {
             if(timeShadows) return 0;
             continue;
         }
-        if (argc >= 6) test_bloom(device, argv[3], _wtoi(argv[4]) != 0, debug, argc >= 7 ? argv[6] : nullptr, argc >= 8 && _wtoi(argv[7]) != 0, argc >= 9 ? _wtoi(argv[8]) : 0, bench);
+        // Exercise character select -> gameplay -> character select with the same attached item.
+        if (lightScene) lightScene((_wtoi(argv[8])==34 || _wtoi(argv[8])==35) && generation!=1);
+        if (argc >= 6) test_bloom(device, argv[3], _wtoi(argv[4]) != 0, debug, argc >= 7 ? argv[6] : nullptr, argc >= 8 && _wtoi(argv[7]) != 0, argc >= 9 ? _wtoi(argv[8]) : 0, bench, generation==1);
         if (bench) return 0;
         if (debug) continue;
         for (unsigned i = 0; i < 5; ++i) frame(device, samples, generation, i);

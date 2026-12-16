@@ -74,19 +74,26 @@ apply. Particles, blended and alpha-tested draws are excluded.
 Basic_NoLighting_VertColor also matches GrayBubble_Ghost. Color from overlapping
 effects can affect the resolved brightness. Debug and normal rendering share the brightness gate.
 
-## Point lights
+## Point lights, spotlights and area lights
 
 On 2026-12-15 the owner requested “Attach a blue point light to the Knight rank 3 greatsword”
 and “Whether a light excludes unlit shaders should be something the light itself decides”.
 The owner approved one namespace for nodes and emitters with “yes sounds good, go ahead and do it”.
 
 Install the updated LotProbe and place LU-Lights.ini and LU-Emitters.tsv beside
-LU-Graphics.ini. Set Enabled=1 under [PointLights] in LU-Graphics.ini and restart.
+LU-Graphics.ini. Set Enabled=1 under [Lights] in LU-Graphics.ini and restart.
 The shipped default is off. Each section of LU-Lights.ini defines one light per
 matching live render object. Multiple sections can use the same target.
 
+On 2026-12-15 the owner asked to “disable our lights when in the front-end/character select”.
+All local lights and their debug views are gameplay-only.
+When LotProbe reports the front end, the renderer skips them even if equipped
+items still have live transforms. Entering gameplay restores the current light
+and debug settings. If the scene is unknown, the renderer keeps gameplay behavior.
+
 ```ini
 [KnightGreatsword3]
+Type=Point
 Target=7393/knight_lvl3_sword
 Color=48,128,255
 Intensity=2.0
@@ -94,7 +101,66 @@ Range=12
 DrawDistance=160
 Radius=0.5
 AffectUnlit=1
+
+[SpaceMarauderBlaster1]
+Type=Spot
+Target=7520/blaster_loc
+Direction=-0.999249,-0.038737,0
+Color=255,48,210
+Intensity=24
+Range=30
+Radius=0.5
+InnerAngle=30
+OuterAngle=50
+DrawDistance=160
+AffectUnlit=1
+
 ```
+
+On 2026-12-15 the owner requested “let's add a purple-pink spot light, cranked up a little”
+and “We do not need a PointLights backwards-compatible alias”. Rename the old
+section to [Lights] when upgrading. Type defaults to Point.
+
+For Type=Spot, Direction is a nonzero vector in attachment space (default 0,0,1).
+The renderer rotates it with the selected node or emitter and normalizes it.
+InnerAngle and OuterAngle are full cone widths in degrees, defaulting to 30 and 50.
+Use 0 <= InnerAngle < OuterAngle <= 180. Both diffuse and specular stay at full
+angular strength inside the inner cone and fade smoothly in cosine space to zero
+at the outer edge. Omit all three cone fields for point lights.
+
+On 2026-12-15 the owner confirmed “WindowLight is just the name of that light, and Area is its type.”
+The section name is arbitrary. On 2026-12-15 the owner requested “Go ahead and add the Red Blocks light to LU-Lights.ini so I can test it in game.”
+The shipped panel sits under the ceiling above the Red Blocks vendor racks in Nimbus Station.
+
+```ini
+[RedBlocksVendor]
+Type=Area
+Target=4897/S01__Walkway_32
+Offset=-113.286636,8.915568,39.883587
+Direction=0,-1,0
+Up=-0.238342,0,-0.971181
+Width=3.98
+Height=11.14
+Color=255,255,255
+Intensity=0.5
+Range=14
+DrawDistance=160
+TwoSided=0
+AffectUnlit=0
+```
+
+Type=Area emits from a rectangle centered at Offset. Direction (default +Z)
+is the local face normal. Up (default +Y) sets the height axis. The renderer
+projects Up onto the panel plane and normalizes both axes. Choose nonzero,
+nonparallel vectors. Positive Width and Height are required full dimensions
+in world units. Both axes follow the node or emitter rotation. A panel keeps
+its dimensions when the attachment scales. Omit Radius and cone angles.
+TwoSided=0 lights only the face pointing along Direction. Set it to 1 for both.
+
+Range fades from the nearest point on the rectangle. DrawDistance still uses
+the center. Intensity controls brightness per unit area, so larger panels can
+deliver more light. Start low and increase while checking the combined view.
+The emitter itself is invisible. It adds no shadow, projected image or visible beam.
 
 Use a bare LOT for the root or LOT/name for a case-insensitive NIF node
 or attached VFX emitter. An ambiguous name skips that light on that object.
@@ -120,7 +186,7 @@ attachment errors. Ctrl+Y cycles the views below. Debug selects the startup view
 | Debug | View |
 | --- | --- |
 | 0 | Normal scene |
-| 1 | Origin cross and range circles |
+| 1 | Point range circles, spotlight cones or panel outlines with emission arrows |
 | 2 | Diffuse only |
 | 3 | Specular only |
 | 4 | Combined light contribution |
@@ -129,10 +195,18 @@ attachment errors. Ctrl+Y cycles the views below. Debug selects the startup view
 The depth-equal replay adds light before GTAO and SSR. It uses authored
 plastic colors and normals where available, with the shaded scene color
 as a diffuse approximation for other materials. Plain surfaces reconstruct
-normals from scene depth. Specular uses Blinn-Phong, the plastic highlight
+normals from scene depth. Point and spot specular use Blinn-Phong, the plastic highlight
 default exponent, and the material's specular response including mapped RGB
-where supported. The light has no shadow map. There is one geometry replay
-per visible light, so start with a few nearby lights.
+where supported. Rectangles integrate diffuse and GGX specular using linearly transformed
+cosines (LTC) with a spherical-cap approximation for horizon clipping. They use
+the same gloss masks and read Roughness, PolishedMetal and BrushedMetal from
+[SSR] even when reflections are off. The two 64×64 lookup tables are embedded
+in the DLL and uploaded only on demand. Ship third_party/ltc/LICENSE and
+third_party/ltc/SOURCE.txt with the DLL. See [Heitz, Dupuy, Hill and Neubelt,
+Real-Time Polygonal-Light Shading with Linearly Transformed Cosines (2016)](https://eheitzresearch.wordpress.com/415-2/)
+and the [reference data](https://github.com/selfshadow/ltc_code/tree/31e5e96b54f98f33098f8503003119ba2231a1c6/fit/results).
+Local lights have no shadow maps. There is one geometry replay
+per visible light. Frustum culling skips invisible lights and a scissor rectangle limits shading to projected bounds.
 
 To rebuild the emitter catalog, run
 `python tools/build_emitters.py <cdclient.sqlite> <client-res-directory>`

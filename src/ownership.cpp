@@ -234,7 +234,7 @@ void inspectPixel(Gtao& frame,IDirect3DDevice9* d,IDirect3DSurface9* color,POINT
         for (int n:{o.first,o.second}) if (n) {
             auto& info=catalog->objects.at(n);
             result+=" | LOT "+std::to_string(n)+" "+info.name+" | "+info.asset;
-            if (auto lights=frame.shadowSettings.points.catalog) result+=lights->describe(n);
+            if (auto lights=frame.shadowSettings.lights.catalog) result+=lights->describe(n);
         }
         if (o.more) result+=" | more owners";
         if (o.first && !o.second && !o.conflict)

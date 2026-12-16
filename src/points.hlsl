@@ -9,6 +9,8 @@ float4 Source : register(c6);   // view-space position and inverse squared range
 float4 Power : register(c7);    // color times intensity, squared source radius
 float4 Screen : register(c8);
 float4 Projection : register(c9); // depth coefficients, debug mode, unused
+float4 Cone : register(c10); // direction and cosine of outer half-angle
+float4 Penumbra : register(c11); // inverse cosine interval, zero for points
 sampler2D Paint : register(s0);
 sampler2D Detail : register(s1);
 sampler2D Depth : register(s2);
@@ -20,19 +22,30 @@ float3 Position(float3 p) {
     return View(p)+float3(AxisX.w,AxisY.w,AxisZ.w);
 }
 float3 Unit(float3 v) { return v*rsqrt(max(dot(v,v),1e-10)); }
+#ifdef AREA
+#include "area.hlsli"
+#else
 float4 Shade(float3 p,float3 normal,float3 albedo,float3 spec) {
     float3 delta=Source.xyz-p;
     float d2=dot(delta,delta);
     float fade=saturate(1-d2*Source.w);
     clip(fade-1e-7);
+    float3 L=Unit(delta);
+    float angular=1;
+    if (Penumbra.x>0) {
+        float t=saturate((dot(-L,Cone.xyz)-Cone.w)*Penumbra.x);
+        clip(t-1e-7);
+        angular=t*t*(3-2*t);
+    }
     if (Projection.z==5) return float4(.25,.25,.25,0);
-    float3 N=Unit(normal), L=Unit(delta), H=Unit(L-Unit(p));
+    float3 N=Unit(normal), H=Unit(L-Unit(p));
     float3 diffuse=Projection.z==3 ? 0 : albedo;
     float3 highlight=Projection.z==2 ? 0 : spec*Material.z*pow(saturate(dot(N,H)),Material.w);
-    float attenuation=fade*fade/max(d2,Power.w);
+    float attenuation=angular*fade*fade/max(d2,Power.w);
     float fog=saturate(p.z*Material.x+Material.y);
     return float4((diffuse+highlight)*Power.rgb*(saturate(dot(N,L))*attenuation*fog),0);
 }
+#endif
 float2 UV(float2 pixel) { return (pixel+.5)*Screen.xy; }
 float3 At(float2 uv) {
     float depth=tex2Dlod(Depth,float4(uv,0,0)).r;

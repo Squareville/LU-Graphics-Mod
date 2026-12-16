@@ -246,7 +246,7 @@ void Gtao::record(IDirect3DDevice9* d, std::string_view ps, std::string_view vs,
             (vs=="b8347a87037a69d9436408175a54eea8fa9fa1d4615f0ca1a730ca9521e2ed11" ||
              vs=="ec6dc279294504ca389a209809034cacae12f14a03b47a20d202890df3d8e8ef");
         DWORD func=0,ref=0;
-        if ((!shadows && !classifyDraws && !shadowSettings.points.active()) || (!flair && !basic) ||
+        if ((!shadows && !classifyDraws && !shadowSettings.lights.active()) || (!flair && !basic) ||
             FAILED(api->GetRenderState(d,D3DRS_ALPHAFUNC,&func)) || func!=D3DCMP_GREATEREQUAL ||
             FAILED(api->GetRenderState(d,D3DRS_ALPHAREF,&ref)) || ref!=127) return;
     } else if (flair) return;
@@ -270,7 +270,7 @@ void Gtao::record(IDirect3DDevice9* d, std::string_view ps, std::string_view vs,
     auto& state = states.emplace_back();
     state.cutout=alpha!=0;
     if (!state.capture(d,*m,needRim,shadowSettings.specular.enabled || shadowSettings.specular.debug,
-                       shadowSettings.ssr.enabled || shadowSettings.ssr.debug,shadowSettings.points.active())) { states.pop_back(); return; }
+                       shadowSettings.ssr.enabled || shadowSettings.ssr.debug,shadowSettings.lights.active())) { states.pop_back(); return; }
     state.pointRim=state.rim;
     if (state.cutout) state.control[0]=1;
     state.equipment=m->caster==Caster::item;
@@ -294,7 +294,7 @@ void Gtao::record(IDirect3DDevice9* d, std::string_view ps, std::string_view vs,
         }
     }
     draws.push_back(std::move(draw));
-    receivers |= m->receiver || state.cutout || shadowSettings.points.active();
+    receivers |= m->receiver || state.cutout || shadowSettings.lights.active();
 } catch (const std::bad_alloc&) { failed = true; }
 
 HRESULT Gtao::prepare(IDirect3DDevice9* d, const D3DSURFACE_DESC& desc, bool onlyShadow) {
@@ -418,7 +418,7 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
     const bool reflect=shadowSettings.ssr.debug || (shadowSettings.ssr.enabled &&
         (shadowSettings.ssr.strength>0 || shadowSettings.ssr.grazing>0) &&
         std::any_of(states.begin(),states.end(),[](auto& s){return s.reflection>0;}));
-    bool highlightOnly=mode==AoView::specular || (mode==AoView::bypass && !shadows && !reflect && !shadowSettings.points.active());
+    bool highlightOnly=mode==AoView::specular || (mode==AoView::bypass && !shadows && !reflect && !shadowSettings.lights.active());
     auto hr = highlightOnly ? S_OK : classify ? (casterDebug ? S_OK :
         create_pixel_shader(d,reinterpret_cast<const DWORD*>(CasterDebug),casterDebug)) : prepare(d,desc,onlyShadow && !reflect);
     if (FAILED(hr)) return hr;
@@ -530,9 +530,9 @@ HRESULT Gtao::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSur
             status=addSpecular(d,color,depth,false);
             if (FAILED(status)) return status;
         }
-        if (shadowSettings.points.active()) {
-            status=addPoints(d,color,depth);
-            if (FAILED(status) || mode==AoView::points) return status;
+        if (shadowSettings.lights.active()) {
+            status=addLocalLights(d,color,depth);
+            if (FAILED(status) || mode==AoView::lights) return status;
         }
         if (onlyShadow && !reflect) return S_OK;
         const float params[]{projection._33,projection._43,1/projection._11,1/projection._22,

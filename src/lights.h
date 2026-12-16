@@ -9,16 +9,25 @@
 
 namespace lu {
 using XYZ=std::array<float,3>;
-struct PointLight {
+enum class LightType { point, spot, area };
+struct LocalLight {
     XYZ position{},color{};
     float intensity=1, range=12, radius=.5f, drawDistance=0;
     float cameraFade(const XYZ& viewPosition) const;
-    bool unlit=false;
+    LightType type=LightType::point;
+    bool unlit=false,twoSided=false;
+    XYZ up{0,1,0};
+    float width=0,height=0;
+    XYZ direction{0,0,1};
+    float innerAngle=30,outerAngle=50;
+    float innerCos=0,outerCos=0;
+    // Support along a unit vector with the given cosine to the beam.
+    float extent(float cosine) const;
 };
 struct Attachment {
     int lot{};
     std::string name;
-    PointLight light;
+    LocalLight light;
 };
 struct Emitter {
     std::string name,bone;
@@ -32,10 +41,10 @@ struct LightCatalog {
     void warn(const std::string&);
     bool load(const wchar_t*);
     bool reload();
-    std::vector<PointLight> resolve(lot::VisitTransforms);
+    std::vector<LocalLight> resolve(lot::VisitTransforms);
     std::string describe(int) const;
 };
-struct PointSettings {
+struct LightSettings {
     LightCatalog* catalog=nullptr;
     bool enabled=false;
     unsigned debug=0;

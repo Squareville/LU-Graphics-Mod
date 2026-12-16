@@ -79,8 +79,9 @@ struct Gtao {
     std::array<Com<IDirect3DPixelShader9>,7> reflectionMasks;
     Com<IDirect3DPixelShader9> reduceDepth, traceRays, blurReflection, composeReflection;
     HRESULT reflectScene(IDirect3DDevice9*,IDirect3DSurface9*,IDirect3DSurface9*);
-    std::array<Com<IDirect3DPixelShader9>,12> pointShaders;
-    HRESULT addPoints(IDirect3DDevice9*,IDirect3DSurface9*,IDirect3DSurface9*);
+    std::array<Com<IDirect3DPixelShader9>,12> pointShaders,areaShaders;
+    Com<IDirect3DTexture9> ltc[2];
+    HRESULT addLocalLights(IDirect3DDevice9*,IDirect3DSurface9*,IDirect3DSurface9*);
     ShadowSettings shadowSettings;
     bool pickDown=false;
     std::vector<std::pair<BufferKey,size_t>> bindings;

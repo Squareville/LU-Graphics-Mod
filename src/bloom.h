@@ -5,9 +5,9 @@
 
 namespace lu {
 // Optional, device-local state. All entry points run on the client render thread.
-enum class AoView { normal, isolated, bypass, applied, coverage, fresnel, shadow, normals, casters, bounce, specular, reflection, points };
+enum class AoView { normal, isolated, bypass, applied, coverage, fresnel, shadow, normals, casters, bounce, specular, reflection, lights };
 inline bool diagnostic(AoView mode) {
-    return mode == AoView::points || mode == AoView::reflection || mode == AoView::specular || mode == AoView::bounce || mode == AoView::isolated || mode == AoView::applied || mode == AoView::coverage || mode == AoView::fresnel || mode == AoView::shadow || mode == AoView::normals || mode == AoView::casters;
+    return mode == AoView::lights || mode == AoView::reflection || mode == AoView::specular || mode == AoView::bounce || mode == AoView::isolated || mode == AoView::applied || mode == AoView::coverage || mode == AoView::fresnel || mode == AoView::shadow || mode == AoView::normals || mode == AoView::casters;
 }
 struct Catalog;
 struct SpecularSettings {
@@ -20,7 +20,7 @@ struct ReflectionSettings {
     float strength=.25f, grazing=.75f, plastic=.25f, polished=.10f, brushed=.55f, distance=40;
 };
 struct ShadowSettings {
-    PointSettings points;
+    LightSettings lights;
     ReflectionSettings ssr;
     SpecularSettings specular;
     Categories groups;

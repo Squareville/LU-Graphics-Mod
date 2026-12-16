@@ -1,6 +1,8 @@
 #include "lights.h"
 #include <algorithm>
 #include <cmath>
+#include <numbers>
+#include <limits>
 #include <cctype>
 #include <fstream>
 #include <sstream>
@@ -38,11 +40,30 @@ XYZ world(const lot::Transform& t,XYZ local) {
     }
     return p;
 }
+bool normalize(XYZ& a) {
+    float length=std::hypot(a[0],a[1],a[2]);
+    if (!std::isfinite(length) || length<=0) return false;
+    for (auto& v:a) v/=length;
+    return true;
+}
+XYZ rotate(const lot::Transform& t,XYZ local) {
+    XYZ v{};
+    for (int i=0;i<3;++i) for(int j=0;j<3;++j) v[i]+=t.rotation[i][j]*local[j];
+    return v;
+}
+bool orient(XYZ normal,XYZ& up) {
+    if (!normalize(up)) return false;
+    float projection=0;
+    for (int i=0;i<3;++i) projection+=normal[i]*up[i];
+    if (std::abs(projection)>=1.f-std::numeric_limits<float>::epsilon()) return false;
+    for (int i=0;i<3;++i) up[i]-=normal[i]*projection;
+    return normalize(up);
+}
 struct Match {
     const Attachment* rule;
     uint64_t object;
     unsigned count=0;
-    XYZ position{};
+    XYZ position{},direction{},up{};
 };
 struct Collector {
     LightCatalog& catalog;
@@ -56,13 +77,17 @@ struct Collector {
         for (auto& rule:rules->second) {
             auto& key=rule.name;
             descend|=!key.empty();
-            auto record=[&](XYZ offset) {
+            auto record=[&](XYZ offset,XYZ direction,XYZ up) {
                 auto it=std::find_if(c.matches.rbegin(),c.matches.rend(),[&](auto& m){
                     return m.object==object && m.rule==&rule;
                 });
-                if (it==c.matches.rend()) c.matches.push_back({&rule,object,1,world(t,offset)});
+                if (it==c.matches.rend()) c.matches.push_back({&rule,object,1,world(t,offset),rotate(t,direction),rotate(t,up)});
                 else {
-                    if (!it->count) it->position=world(t,offset);
+                    if (!it->count) {
+                        it->position=world(t,offset);
+                        it->direction=rotate(t,direction);
+                        it->up=rotate(t,up);
+                    }
                     ++it->count;
                 }
             };
@@ -71,23 +96,37 @@ struct Collector {
             if (root && !key.empty() && std::none_of(c.matches.begin(),c.matches.end(),
                     [&](auto& m){ return m.object==object && m.rule==&rule; }))
                 c.matches.push_back({&rule,object});
-            if (key.empty() ? root : node && !_stricmp(node,key.c_str())) record(rule.light.position);
+            if (key.empty() ? root : node && !_stricmp(node,key.c_str())) record(rule.light.position,rule.light.direction,rule.light.up);
             if (key.empty() || fx==c.catalog.emitters.end()) continue;
             for (auto& e:fx->second) {
                 if (!same(key,e.name) || !(e.bone.empty() ? root : node && !_stricmp(node,e.bone.c_str()))) continue;
-                XYZ offset{};
+                XYZ offset{},direction{},up{};
                 for (int i=0;i<3;++i) {
                     offset[i]=e.matrix[12+i];
-                    for (int j=0;j<3;++j) offset[i]+=rule.light.position[j]*e.matrix[4*j+i];
+                    for (int j=0;j<3;++j) {
+                        offset[i]+=rule.light.position[j]*e.matrix[4*j+i];
+                        direction[i]+=rule.light.direction[j]*e.matrix[4*j+i];
+                        up[i]+=rule.light.up[j]*e.matrix[4*j+i];
+                    }
                 }
-                record(offset);
+                record(offset,direction,up);
             }
         }
         return descend;
     }
 };
 }
-float PointLight::cameraFade(const XYZ& viewPosition) const {
+float LocalLight::extent(float cosine) const {
+    // A range-limited cone is a spherical sector. If the support direction
+    // falls outside it, the furthest point is on the outer rim or the apex.
+    // Enclose the panel and its influence with a sphere for conservative culling.
+    if (type==LightType::area) return range+.5f*std::hypot(width,height);
+    if (type!=LightType::spot || cosine>=outerCos) return range;
+    cosine=std::clamp(cosine,-1.f,1.f);
+    float rim=cosine*outerCos+std::sqrt((1-cosine*cosine)*(1-outerCos*outerCos));
+    return range*std::max(0.f,rim);
+}
+float LocalLight::cameraFade(const XYZ& viewPosition) const {
     if (drawDistance==0) return 1;
     auto [x,y,z]=viewPosition;
     float distance=std::hypot(x,y,z);
@@ -130,6 +169,25 @@ bool LightCatalog::reload() {
         if (section.empty()) return;
         if (item.lot<=0 || !fields.contains("color") || item.light.radius<=0 ||
             item.light.range<=0 || item.light.drawDistance<0 || item.light.intensity<0) throw std::invalid_argument("invalid light");
+        auto& light=item.light;
+        if (light.type!=LightType::point && !normalize(light.direction))
+            throw std::invalid_argument("invalid direction");
+        if (light.type==LightType::area) {
+            if (light.width<=0 || light.height<=0 || !orient(light.direction,light.up) ||
+                !std::isfinite(light.extent(1)) || fields.contains("radius"))
+                throw std::invalid_argument("area needs positive Width/Height, independent Up and Direction, and no Radius");
+        } else if (fields.contains("width") || fields.contains("height") || fields.contains("up") || fields.contains("twosided"))
+            throw std::invalid_argument("rectangle fields require Type=Area");
+        if (light.type==LightType::spot) {
+            if (light.innerAngle<0 || light.outerAngle>180)
+                throw std::invalid_argument("invalid spotlight direction or angle");
+            constexpr float radians=std::numbers::pi_v<float>/360;
+            light.innerCos=std::cos(light.innerAngle*radians);
+            light.outerCos=std::cos(light.outerAngle*radians);
+            if (light.outerAngle<=light.innerAngle || light.innerCos<=light.outerCos)
+                throw std::invalid_argument("expected 0 <= InnerAngle < OuterAngle <= 180");
+        } else if ((light.type==LightType::point && fields.contains("direction")) || fields.contains("innerangle") || fields.contains("outerangle"))
+            throw std::invalid_argument("cone fields require Type=Spot");
         next[item.lot].push_back(item);
     };
     try {
@@ -161,7 +219,18 @@ bool LightCatalog::reload() {
                     item.name=trim(value.substr(slash+1));
                     if (item.name.empty()) throw std::invalid_argument("node");
                 }
-            } else if (key=="offset") light.position=vector3(value);
+            } else if (key=="type") {
+                if (same(value,"area")) light.type=LightType::area;
+                else if (same(value,"spot")) light.type=LightType::spot;
+                else if (!same(value,"point")) throw std::invalid_argument("unknown light type");
+            } else if (key=="up") light.up=vector3(value);
+            else if (key=="width") light.width=number(value);
+            else if (key=="height") light.height=number(value);
+            else if (key=="twosided" && (value=="0" || value=="1")) light.twoSided=value=="1";
+            else if (key=="direction") light.direction=vector3(value);
+            else if (key=="innerangle") light.innerAngle=number(value);
+            else if (key=="outerangle") light.outerAngle=number(value);
+            else if (key=="offset") light.position=vector3(value);
             else if (key=="color") {
                 light.color=vector3(value);
                 for (auto& v:light.color) {
@@ -184,8 +253,8 @@ bool LightCatalog::reload() {
     rules.swap(next);
     return true;
 }
-std::vector<PointLight> LightCatalog::resolve(lot::VisitTransforms visit) {
-    std::vector<PointLight> lights;
+std::vector<LocalLight> LightCatalog::resolve(lot::VisitTransforms visit) {
+    std::vector<LocalLight> lights;
     if (rules.empty()) return lights;
     Collector collector{*this,{}};
     lot::Stats stats{};
@@ -202,6 +271,14 @@ std::vector<PointLight> LightCatalog::resolve(lot::VisitTransforms visit) {
         if (!std::all_of(match.position.begin(),match.position.end(),[](float f){return std::isfinite(f);})) continue;
         auto light=match.rule->light;
         light.position=match.position;
+        if (light.type!=LightType::point) {
+            light.direction=match.direction;
+            if (!normalize(light.direction)) continue;
+        }
+        if (light.type==LightType::area) {
+            light.up=match.up;
+            if (!orient(light.direction,light.up)) continue;
+        }
         lights.push_back(light);
     }
     return lights;

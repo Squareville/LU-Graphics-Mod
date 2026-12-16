@@ -26,16 +26,16 @@ D3DMULTISAMPLE_TYPE ReadSettings(bool& bloom, bool& debug, bool& gtao, int& aoDe
     const auto strength=GetPrivateProfileIntW(L"GTAO",L"ColorBleed",0,path);
     bleed=gtao && strength<=100 ? strength*.01f : 0.f;
     aoDebug = !gtao ? 0 : bleed>0 && !wcscmp(value,L"3") ? 3 : !wcscmp(value, L"1") ? 1 : !wcscmp(value, L"2") ? 2 : 0;
-    auto& points=shadows.points;
-    points.enabled=GetPrivateProfileIntW(L"PointLights",L"Enabled",0,path)==1;
-    if (points.enabled) {
+    auto& localLights=shadows.lights;
+    localLights.enabled=GetPrivateProfileIntW(L"Lights",L"Enabled",0,path)==1;
+    if (localLights.enabled) {
         static lu::LightCatalog lights;
         try {
             lights.load(path);
-            points.catalog=&lights;
-            auto debugMode=GetPrivateProfileIntW(L"PointLights",L"Debug",0,path);
-            points.debug=debugMode<=5 ? debugMode : 0;
-        } catch (...) { points={}; }
+            localLights.catalog=&lights;
+            auto debugMode=GetPrivateProfileIntW(L"Lights",L"Debug",0,path);
+            localLights.debug=debugMode<=5 ? debugMode : 0;
+        } catch (...) { localLights={}; }
     }
     auto& ssr=shadows.ssr;
     ssr.enabled=GetPrivateProfileIntW(L"SSR",L"Enabled",0,path)==1;
@@ -156,7 +156,7 @@ struct DeviceProxy {
     bool keyReflection=false, keyReflectionView=false;
     bool keyLight=false, keyLightView=false;
     bool keySpecular=false, keyHighlight=false;
-    lu::AoView aoView = shadows.points.debug ? lu::AoView::points : shadows.ssr.debug ? lu::AoView::reflection : factory->shadows.specular.debug ? lu::AoView::specular : factory->aoDebug==3 ? lu::AoView::bounce : factory->shadowDebug==4 ? lu::AoView::normals : factory->shadowDebug==3 ? lu::AoView::shadow : factory->shadowDebug==1 ? lu::AoView::casters :
+    lu::AoView aoView = shadows.lights.debug ? lu::AoView::lights : shadows.ssr.debug ? lu::AoView::reflection : factory->shadows.specular.debug ? lu::AoView::specular : factory->aoDebug==3 ? lu::AoView::bounce : factory->shadowDebug==4 ? lu::AoView::normals : factory->shadowDebug==3 ? lu::AoView::shadow : factory->shadowDebug==1 ? lu::AoView::casters :
         factory->shadowDebug==2 ? lu::AoView::normal : factory->aoDebug == 2 ? lu::AoView::fresnel : factory->aoDebug ? lu::AoView::isolated : lu::AoView::normal;
     bool f8 = false, f9 = false, f10 = false, f11 = false;
     lu::Bloom* bloom = nullptr;
@@ -258,8 +258,8 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* iface, const RECT* src, cons
     }
     if (!proxy->vanilla) {
         using lu::AoView;
-        if (proxy->factory->shadows.points.enabled) {
-            auto& lights=proxy->shadows.points;
+        if (proxy->factory->shadows.lights.enabled) {
+            auto& lights=proxy->shadows.lights;
             if (pressed('L',proxy->keyLight)) {
                 if (lu::keyDown(VK_SHIFT)) {
                     try { lights.catalog->reload(); } catch (...) {}
@@ -271,8 +271,8 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* iface, const RECT* src, cons
             }
             if (pressed('Y',proxy->keyLightView)) {
                 proxy->showEmission=false;
-                lights.debug=proxy->aoView==AoView::points ? (lights.debug+1)%6 : 1;
-                proxy->aoView=lights.debug ? AoView::points : AoView::normal;
+                lights.debug=proxy->aoView==AoView::lights ? (lights.debug+1)%6 : 1;
+                proxy->aoView=lights.debug ? AoView::lights : AoView::normal;
             }
         }
         if (proxy->factory->shadows.ssr.enabled) {
@@ -391,8 +391,8 @@ HRESULT STDMETHODCALLTYPE Clear(IDirect3DDevice9* iface, DWORD count, const D3DR
     if (proxy->bloom) lu::before_clear(proxy->bloom, native, flags);
     const auto status = native->lpVtbl->Clear(native, count, rects, flags, color, z, stencil);
     if (SUCCEEDED(status) && proxy->available) {
-        if (proxy->factory->shadows.points.enabled || proxy->factory->shadows.ssr.enabled || proxy->factory->shadows.specular.enabled || proxy->factory->bloom || proxy->factory->gtao || proxy->factory->shadows.enabled || proxy->factory->shadowDebug) {
-            if (!proxy->bloom) proxy->bloom = lu::create_bloom(proxy->factory->bloom, proxy->factory->shadows.points.enabled || proxy->factory->shadows.ssr.enabled || proxy->factory->shadows.specular.enabled || proxy->factory->gtao || proxy->factory->shadows.enabled || proxy->factory->shadowDebug);
+        if (proxy->factory->shadows.lights.enabled || proxy->factory->shadows.ssr.enabled || proxy->factory->shadows.specular.enabled || proxy->factory->bloom || proxy->factory->gtao || proxy->factory->shadows.enabled || proxy->factory->shadowDebug) {
+            if (!proxy->bloom) proxy->bloom = lu::create_bloom(proxy->factory->bloom, proxy->factory->shadows.lights.enabled || proxy->factory->shadows.ssr.enabled || proxy->factory->shadows.specular.enabled || proxy->factory->gtao || proxy->factory->shadows.enabled || proxy->factory->shadowDebug);
             if (proxy->checkCapture && proxy->bloom) {
                 proxy->checkCapture=false;
                 proxy->capture(true);
@@ -402,8 +402,15 @@ HRESULT STDMETHODCALLTYPE Clear(IDirect3DDevice9* iface, DWORD count, const D3DR
         if (flags & (D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER)) lu::cancel_bloom(proxy->bloom);
         if ((proxy->bloom || proxy->factory->samples != D3DMULTISAMPLE_NONE) &&
             proxy->msaa.clear(native, proxy->factory->samples, count, rects, flags, color, z, stencil) && proxy->bloom) {
+            auto settings=proxy->shadows;
+            auto view=proxy->aoView;
+            // Hidden equipment can still expose transforms in character select.
+            if (settings.lights.active() && lu::frontendActive()==1) {
+                settings.lights={};
+                if (view==lu::AoView::lights) view=lu::AoView::normal;
+            }
             lu::begin_bloom(proxy->bloom, native, proxy->msaa, proxy->showEmission,
-                !proxy->factory->gtao && proxy->aoView==lu::AoView::normal ? lu::AoView::bypass : proxy->aoView, proxy->shadows,
+                !proxy->factory->gtao && view==lu::AoView::normal ? lu::AoView::bypass : view, settings,
                 proxy->bleedEnabled || proxy->aoView==lu::AoView::bounce ? proxy->factory->bleed : 0.f, proxy->factory->aoStrength);
         }
     }
@@ -639,7 +646,7 @@ extern "C" IDirect3D9* WINAPI LuDirect3DCreate9(UINT sdk_version) {
     static float bleed=0, aoStrength=.5f;
     static int aoDebug = 0, shadowDebug = 0;
     static const auto samples = ReadSettings(bloom, debug, gtao, aoDebug, shadowDebug, shadows, bleed, aoStrength);
-    if (!native || (!bloom && !gtao && !shadows.points.enabled && !shadows.ssr.enabled && !shadows.specular.enabled && !shadows.enabled && !shadowDebug && samples == D3DMULTISAMPLE_NONE)) return native;
+    if (!native || (!bloom && !gtao && !shadows.lights.enabled && !shadows.ssr.enabled && !shadows.specular.enabled && !shadows.enabled && !shadowDebug && samples == D3DMULTISAMPLE_NONE)) return native;
     auto* proxy = new (std::nothrow) FactoryProxy{{&factory_table}, native, samples, bloom, debug, gtao, aoDebug, shadowDebug, shadows, bleed, aoStrength};
     return proxy ? &proxy->iface : native;
 }
