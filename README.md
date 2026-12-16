@@ -1,7 +1,6 @@
 # LU Graphics
 
 A graphics mod for the original 32-bit LEGO Universe client on Windows.
-Tested on Wonderland 1.10.64.
 
 [Releases](https://github.com/Squareville/LU-Graphics-Mod/releases) · [Installation](INSTALL.txt)
 
@@ -9,7 +8,6 @@ Use the instructions included with your ZIP.
 
 All effects start enabled, including 4× MSAA, bloom, directional shadows,
 local lights, screen-space reflections, ambient specular and GTAO with color bleed.
-Wonderland includes Lucurate and TrampolinePatcher, which local lights require.
 
 ## In game
 
