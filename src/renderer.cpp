@@ -8,7 +8,7 @@
 
 namespace lu {
 struct Renderer {
-    AoView aoView = AoView::normal;
+    ViewSelection view;
     bool bloomEnabled=false, showEmission=false, lightingDone=false;
     Bloom bloom;
     std::unique_ptr<Lighting> lighting;
@@ -20,14 +20,14 @@ struct Renderer {
 
     bool needsLightingDraws() const {
         if (lightingDone || !lighting || showEmission) return false;
-        const auto& effects=lighting->shadowSettings;
-        return aoView!=AoView::bypass || lighting->shadows || effects.ssr.enabled ||
+        const auto& effects=lighting->settings;
+        return view.mode!=RenderView::skipGtao || effects.shadows.enabled || effects.ssr.enabled ||
                effects.specular.enabled || effects.lights.enabled;
     }
 
     // Lighting can finish before transparency while bloom keeps the scene open.
     bool pending() const {
-        return lightingDone || bloom.pending() || (lighting && lighting->geometry.pending(aoView==AoView::casters));
+        return lightingDone || bloom.pending() || (lighting && lighting->geometry.pending(view.mode==RenderView::casters));
     }
 };
 
@@ -83,16 +83,11 @@ void present_frame(Renderer* frame,IDirect3DDevice9* device) {
 }
 
 void begin_scene(Renderer* frame, IDirect3DDevice9* d, const Msaa& aa,
-                 const Settings& defaults, const Controls& controls) {
-    auto shadows=controls.shadows;
-    auto aoView=controls.aoView;
+                 const Controls& controls) {
     // Hidden equipment can still expose transforms in character select.
-    if (shadows.lights.active() && frontendActive()==1) {
-        shadows.lights={};
-        if (aoView==AoView::lights) aoView=AoView::normal;
-    }
-    if (!defaults.gtao && aoView==AoView::normal) aoView=AoView::bypass;
-    const float bleed=controls.bleedEnabled || aoView==AoView::bounce ? defaults.bleed : 0.f;
+    const bool checkFrontend=controls.lighting.lights.enabled || controls.view.mode==RenderView::lights;
+    const auto scene=controls.forScene(checkFrontend && frontendActive()==1);
+    const auto mode=scene.view.mode;
     auto* api=d->lpVtbl;
     IDirect3DSurface9* rt=nullptr;
     if (FAILED(api->GetRenderTarget(d,0,&rt)) || !rt) return;
@@ -106,32 +101,22 @@ void begin_scene(Renderer* frame, IDirect3DDevice9* d, const Msaa& aa,
         auto& lighting=*frame->lighting;
         // The full scene clear above established zero stencil. Only borrow
         // our own multisampled D24S8 while that invariant still holds.
-        lighting.shadow.stencilAvailable = depth==aa.depth.get() && aoView!=AoView::shadow;
-        lighting.gtao.bleed = bleed;
-        lighting.gtao.strength = defaults.aoStrength;
-        lighting.shadowSettings = shadows;
-        auto& lights=lighting.shadowSettings.lights;
-        if (aoView!=AoView::lights) lights.debug=0;
-        if (diagnostic(aoView)) lights.enabled=false;
-        if (aoView!=AoView::reflection) lighting.shadowSettings.ssr.debug=0;
-        if (diagnostic(aoView)) lighting.shadowSettings.ssr.enabled=false;
-        lighting.shadowSettings.specular.debug=aoView==AoView::specular;
-        lighting.shadows = !controls.showEmission &&
-            (aoView==AoView::shadow || (shadows.enabled && (!diagnostic(aoView) || aoView==AoView::bounce)));
+        lighting.shadow.stencilAvailable = depth==aa.depth.get() && mode!=RenderView::shadow;
+        lighting.settings=scene.effects;
+        const auto& effects=lighting.settings;
         auto& geometry=lighting.geometry;
         geometry.width=desc.Width;
         geometry.height=desc.Height;
-        geometry.catalog=shadows.catalog;
-        const auto& effects=lighting.shadowSettings;
+        geometry.catalog=effects.shadows.catalog;
         geometry.options={
-            .rim=aoView==AoView::normal || aoView==AoView::fresnel,
-            .specular=effects.specular.enabled || effects.specular.debug,
-            .reflections=effects.ssr.enabled || effects.ssr.debug,
-            .lights=effects.lights.active(),
-            .casters=lighting.shadows || aoView==AoView::casters
+            .rim=mode==RenderView::normal || mode==RenderView::fresnel,
+            .specular=effects.specular.enabled || mode==RenderView::specular,
+            .reflections=effects.ssr.enabled,
+            .lights=effects.lights.enabled,
+            .casters=effects.shadows.enabled || mode==RenderView::casters
         };
     }
-    frame->aoView = aoView;
+    frame->view=scene.view;
     frame->showEmission = controls.showEmission;
     frame->scene = std::move(target);
 }
@@ -167,9 +152,9 @@ static void finish_lighting(Renderer* frame, IDirect3DDevice9* d) {
     if (!frame->lighting || frame->lightingDone) return;
     frame->lighting->shadow.report={};
     HRESULT replay=E_PENDING;
-    if (frame->lighting->geometry.pending(frame->aoView==AoView::casters) && !frame->showEmission)
-        replay=frame->lighting->render(d,frame->scene.get(),frame->depth.get(),frame->aoView);
-    if (frame->trace.sampling) frame->trace.shadowPass(*frame->lighting,frame->aoView,replay);
+    if (frame->lighting->geometry.pending(frame->view.mode==RenderView::casters) && !frame->showEmission)
+        replay=frame->lighting->render(d,frame->scene.get(),frame->depth.get(),frame->view);
+    if (frame->trace.sampling) frame->trace.shadowPass(*frame->lighting,frame->view.mode,replay);
     frame->lightingDone=true;
     frame->lighting->geometry.clear();
 }
@@ -184,7 +169,7 @@ void finish_scene(Renderer* frame, IDirect3DDevice9* d) {
 // Match the original minifig/dropshadow.dds base mip exactly, excluding
 // the two UI variants. Unreadable or changed data stays visible.
 bool circle_shadow(Renderer* frame, IDirect3DDevice9* d) {
-    if (!frame || !frame->scene || frame->showEmission || diagnostic(frame->aoView)) return false;
+    if (!frame || !frame->scene || frame->showEmission || diagnostic(frame->view.mode)) return false;
     auto* api=d->lpVtbl;
     for (auto [key,expected] : {std::pair{D3DRS_ALPHABLENDENABLE,1u},{D3DRS_ZENABLE,1u},
                                {D3DRS_ZWRITEENABLE,0u},{D3DRS_STENCILENABLE,0u}}) {
@@ -219,7 +204,7 @@ void before_draw(Renderer* frame, IDirect3DDevice9* d) {
     IDirect3DPixelShader9* ps = nullptr;
     auto* api = d->lpVtbl;
     // Query actual state, including changes made via state blocks.
-    if (!frame->lightingDone && frame->lighting && frame->lighting->shadows && frame->lighting->shadow.stencilAvailable) {
+    if (!frame->lightingDone && frame->lighting && frame->lighting->settings.shadows.enabled && frame->lighting->shadow.stencilAvailable) {
         DWORD enabled=0;
         if (FAILED(api->GetRenderState(d,D3DRS_STENCILENABLE,&enabled)) || enabled)
             frame->lighting->shadow.stencilAvailable=false;
@@ -243,7 +228,7 @@ void before_draw(Renderer* frame, IDirect3DDevice9* d) {
     constexpr std::string_view sky="5dcc443b46f8b7a58124edc43c27ac437a5cae5021612fba9ada6288b2cdd777";
     DWORD blend=0,write=0;
     if (z==D3DZB_TRUE && !frame->lightingDone && frame->lighting && frame->lighting->geometry.pending() &&
-        !frame->showEmission && !diagnostic(frame->aoView) && frame->pixel!=sky &&
+        !frame->showEmission && !diagnostic(frame->view.mode) && frame->pixel!=sky &&
         SUCCEEDED(api->GetRenderState(d,D3DRS_ALPHABLENDENABLE,&blend)) && blend &&
         SUCCEEDED(api->GetRenderState(d,D3DRS_ZWRITEENABLE,&write)) && !write)
         finish_lighting(frame,d);
@@ -261,7 +246,7 @@ void record_indexed(Renderer* frame, IDirect3DDevice9* d, D3DPRIMITIVETYPE type,
             frame->lighting->geometry.record(d,frame->pixel,vertex,{{},type,base,min,vertices,start,count});
         }
     }
-    if (frame->bloomEnabled && !diagnostic(frame->aoView) &&
+    if (frame->bloomEnabled && !diagnostic(frame->view.mode) &&
         !frame->bloom.record(d,frame->pixel,vertex,frame->vertices,{{},type,base,min,vertices,start,count}))
         cancel_scene(frame);
 } catch (const std::bad_alloc&) { cancel_scene(frame); }

@@ -47,8 +47,6 @@ struct LightCatalog {
 struct LightSettings {
     LightCatalog* catalog=nullptr;
     bool enabled=false;
-    unsigned debug=0;
-    bool active() const { return enabled || debug; }
 };
 lot::VisitTransforms transformProvider();
 }

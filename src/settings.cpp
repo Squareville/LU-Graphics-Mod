@@ -19,11 +19,11 @@ static D3DMULTISAMPLE_TYPE readSettings(Settings& config) {
         return .01f*option(section,key,fallback,0,100);
     };
     config.bloom=enabled(L"Bloom");
-    config.gtao=enabled(L"GTAO");
-    config.aoStrength=percent(L"GTAO",L"Strength",70);
-    config.bleed=config.gtao ? percent(L"GTAO",L"ColorBleed",100) : 0.f;
+    config.lighting.gtao.enabled=enabled(L"GTAO");
+    config.lighting.gtao.strength=percent(L"GTAO",L"Strength",70);
+    config.lighting.gtao.colorBleed=config.lighting.gtao.enabled ? percent(L"GTAO",L"ColorBleed",100) : 0.f;
 
-    auto& lights=config.shadows.lights;
+    auto& lights=config.lighting.lights;
     lights.enabled=enabled(L"Lights");
     if (lights.enabled) {
         static LightCatalog catalog;
@@ -32,7 +32,7 @@ static D3DMULTISAMPLE_TYPE readSettings(Settings& config) {
             lights.catalog=&catalog;
         } catch (...) { lights={}; }
     }
-    auto& ssr=config.shadows.ssr;
+    auto& ssr=config.lighting.ssr;
     ssr.enabled=enabled(L"SSR");
     ssr.fullResolution=option(L"SSR",L"FullResolution",0,0,1)==1;
     ssr.strength=percent(L"SSR",L"Strength",50);
@@ -42,31 +42,34 @@ static D3DMULTISAMPLE_TYPE readSettings(Settings& config) {
     ssr.brushed=percent(L"SSR",L"BrushedMetal",55);
     ssr.distance=float(option(L"SSR",L"MaxDistance",40,1,1024));
     ssr.quality=option(L"SSR",L"Quality",2,1,3);
-    auto& spec=config.shadows.specular;
+    auto& spec=config.lighting.specular;
     spec.enabled=enabled(L"AmbientSpecular");
     spec.exponent=float(option(L"AmbientSpecular",L"Exponent",96,1,1024));
     spec.strength=percent(L"AmbientSpecular",L"Strength",25);
-    config.shadows.enabled=enabled(L"Shadows");
+    auto& shadows=config.lighting.shadows;
+    shadows.enabled=enabled(L"Shadows");
 
     auto preview=[&](const wchar_t* key,UINT limit) {
         auto v=GetPrivateProfileIntW(L"Debug",key,0,dev);
         return v<=limit ? v : 0u;
     };
     config.debug.hotkeys=GetPrivateProfileIntW(L"Debug",L"Hotkeys",1,dev)==1;
-    config.shadows.inspectorHotkey=config.debug.hotkeys;
+    shadows.inspectorHotkey=config.debug.hotkeys;
     config.debug.capture=GetPrivateProfileIntW(L"Logging",L"Capture",0,dev)==1;
-    config.debug.hideCircles=!config.shadows.enabled && preview(L"HideCircles",1);
-    const auto ao=config.gtao ? preview(L"GTAO",config.bleed>0 ? 3 : 2) : 0u;
+    config.debug.hideCircles=!shadows.enabled && preview(L"HideCircles",1);
+    const auto ao=config.lighting.gtao.enabled ? preview(L"GTAO",config.lighting.gtao.colorBleed>0 ? 3 : 2) : 0u;
     const auto shadow=preview(L"Shadows",3);
-    if (lights.enabled && (lights.debug=preview(L"Lights",5))!=0) config.debug.view=AoView::lights;
-    else if (ssr.enabled && (ssr.debug=preview(L"SSR",6))!=0) config.debug.view=AoView::reflection;
-    else if (spec.enabled && preview(L"AmbientSpecular",1)) config.debug.view=AoView::specular;
-    else if (shadow==1) config.debug.view=AoView::casters;
-    else if (shadow==2 && config.shadows.enabled) config.debug.view=AoView::shadow;
-    else if (shadow==3) config.debug.view=AoView::normals;
-    else if (ao==1) config.debug.view=AoView::isolated;
-    else if (ao==2) config.debug.view=AoView::fresnel;
-    else if (ao==3) config.debug.view=AoView::bounce;
+    const auto lightView=lights.enabled ? preview(L"Lights",ViewSelection::lightCount) : 0u;
+    const auto ssrView=ssr.enabled ? preview(L"SSR",ViewSelection::ssrCount) : 0u;
+    if (lightView) config.debug.view={RenderView::lights,lightView};
+    else if (ssrView) config.debug.view={RenderView::ssr,ssrView};
+    else if (spec.enabled && preview(L"AmbientSpecular",1)) config.debug.view.mode=RenderView::specular;
+    else if (shadow==1) config.debug.view.mode=RenderView::casters;
+    else if (shadow==2 && shadows.enabled) config.debug.view.mode=RenderView::shadow;
+    else if (shadow==3) config.debug.view.mode=RenderView::normals;
+    else if (ao==1) config.debug.view.mode=RenderView::gtaoOnly;
+    else if (ao==2) config.debug.view.mode=RenderView::fresnel;
+    else if (ao==3) config.debug.view.mode=RenderView::colorBleed;
     else config.debug.emission=config.bloom && preview(L"Bloom",1);
 
     auto distance=[&](const wchar_t* key,float fallback) {
@@ -81,22 +84,22 @@ static D3DMULTISAMPLE_TYPE readSettings(Settings& config) {
         }
         return result ? float(result) : fallback;
     };
-    config.shadows.distance=distance(L"Distance",config.shadows.distance);
-    config.shadows.frontendDistance=distance(L"FrontendDistance",config.shadows.frontendDistance);
+    shadows.distance=distance(L"Distance",shadows.distance);
+    shadows.frontendDistance=distance(L"FrontendDistance",shadows.frontendDistance);
     wchar_t casterPath[MAX_PATH+std::size(L"ShadowCasters.ini")]{};
     wcsncpy_s(casterPath,path,file-path);
     if (wcscat_s(casterPath,L"ShadowCasters.ini")) return D3DMULTISAMPLE_NONE;
     auto caster=[&](const wchar_t* name) {
         return GetPrivateProfileIntW(L"ShadowCasters",name,1,casterPath)==1;
     };
-    config.shadows.groups={caster(L"Characters"),caster(L"Smashables"),caster(L"Vehicles"),caster(L"Misc")};
-    if (config.shadows.enabled || config.debug.hotkeys || config.debug.view==AoView::casters) {
+    shadows.groups={caster(L"Characters"),caster(L"Smashables"),caster(L"Vehicles"),caster(L"Misc")};
+    if (shadows.enabled || config.debug.hotkeys || config.debug.view.mode==RenderView::casters) {
         static Catalog catalog;
-        try { catalog.load(casterPath); config.shadows.catalog=&catalog; }
-        catch (const std::bad_alloc&) { config.shadows.catalog=nullptr; }
+        try { catalog.load(casterPath); shadows.catalog=&catalog; }
+        catch (const std::bad_alloc&) { shadows.catalog=nullptr; }
     }
     GetPrivateProfileStringW(L"Shadows", L"Filter", L"PCSS", value, 16, path);
-    config.shadows.pcss = _wcsicmp(value,L"PCF") != 0;
+    shadows.pcss = _wcsicmp(value,L"PCF") != 0;
     GetPrivateProfileStringW(L"MSAA", L"Samples", L"4", value, 16, path);
     if (!wcscmp(value, L"4")) return D3DMULTISAMPLE_4_SAMPLES;
     if (!wcscmp(value, L"2")) return D3DMULTISAMPLE_2_SAMPLES;

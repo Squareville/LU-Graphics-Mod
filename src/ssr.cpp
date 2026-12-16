@@ -75,14 +75,14 @@ bool stockMinifigGloss(IDirect3DBaseTexture9* texture) {
 }
 
 HRESULT ReflectionPass::render(const LightingFrame& frame) {
-    auto& [d,color,depth,geometry,t,shadowSettings,mode]=frame;
+    auto& [d,color,depth,geometry,t,effects,selection]=frame;
     auto& states=geometry.states;
     const auto& draws=geometry.draws;
     const auto& view=geometry.view;
     const auto& projection=geometry.projection;
     const auto& width=geometry.width;
     const auto& height=geometry.height;
-    const auto& cfg=shadowSettings.ssr;
+    const auto& cfg=effects.ssr;
     auto* api=d->lpVtbl;
     if (!ensure(d,ReduceDepth,reduceDepth) || !ensure(d,TraceRays,traceRays) ||
         !ensure(d,BlurReflection,blurReflection) || !ensure(d,ComposeReflection,composeReflection)) return E_FAIL;
@@ -132,7 +132,7 @@ HRESULT ReflectionPass::render(const LightingFrame& frame) {
     const float stride=cfg.fullResolution ? 1.f : 2.f;
     auto first=[&](UINT extent) { return cfg.fullResolution || extent%2 ? 0.f : 1.f; };
     float params[]{1/projection._11,1/projection._22,-projection._43/projection._33,cfg.distance,
-        1.f/width,1.f/height,1.f/hit.width,1.f/hit.height,cfg.strength,float(16<<cfg.quality),float(cfg.debug),0,
+        1.f/width,1.f/height,1.f/hit.width,1.f/hit.height,cfg.strength,float(16<<cfg.quality),float(selection.index),0,
         stride,stride,first(width),first(height)};
     // 2x2 through 128x128 cells in native pixels, even at half trace resolution.
     // Separate targets keep the last row and column at odd dimensions.
@@ -155,7 +155,7 @@ HRESULT ReflectionPass::render(const LightingFrame& frame) {
     auto& scratch=targets.reflectionScratch;
     if (!scratch.surface && FAILED(create_texture_target(d,hit.width,hit.height,scratch,D3DFMT_A8R8G8B8)))
         return E_FAIL;
-    for (int axis=0;axis<2 && cfg.debug!=6;++axis) {
+    for (int axis=0;axis<2 && selection.index!=6;++axis) {
         params[11]=float(axis);
         IDirect3DTexture9* source[]{(axis ? scratch : hit).texture.get(),distance.texture.get()};
         if (FAILED(hr=draw_pixel_pass(d,(axis ? hit : scratch).surface.get(),hit.width,hit.height,
@@ -165,6 +165,6 @@ HRESULT ReflectionPass::render(const LightingFrame& frame) {
     params[11]=cfg.grazing;
     IDirect3DTexture9* inputs[]{hit.texture.get(),distance.texture.get(),t.depth.texture.get()};
     return draw_pixel_pass(d,color,width,height,composeReflection.get(),t.linear.texture.get(),D3DTEXF_POINT,
-        params,t.raw.texture.get(),true,inputs,false,nullptr,depth,cfg.debug!=0,true);
+        params,t.raw.texture.get(),true,inputs,false,nullptr,depth,selection.index!=0,true);
 }
 } // namespace lu

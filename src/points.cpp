@@ -194,14 +194,14 @@ HRESULT guides(IDirect3DDevice9* d,const std::vector<LocalLight>& lights,const D
 }
 }
 HRESULT LocalLightPass::render(const LightingFrame& frame) {
-    auto& [d,color,depth,geometry,t,shadowSettings,mode]=frame;
+    auto& [d,color,depth,geometry,t,effects,selection]=frame;
     auto& states=geometry.states;
     const auto& draws=geometry.draws;
     const auto& view=geometry.view;
     const auto& projection=geometry.projection;
     const auto& width=geometry.width;
     const auto& height=geometry.height;
-    auto& cfg=shadowSettings.lights;
+    auto& cfg=effects.lights;
     auto api=d->lpVtbl;
     if (!cfg.catalog) return S_OK;
     auto lights=cfg.catalog->resolve(transformProvider());
@@ -223,7 +223,7 @@ HRESULT LocalLightPass::render(const LightingFrame& frame) {
     std::erase_if(lights,[&](const auto& light) {
         return light.intensity<=0 || outside(light,projection);
     });
-    if (lights.empty() && !cfg.debug) return S_OK;
+    if (lights.empty() && !selection.index) return S_OK;
     if (FAILED(api->SetDepthStencilSurface(d,nullptr)) || FAILED(api->SetRenderTarget(d,0,color)) ||
         FAILED(api->SetDepthStencilSurface(d,depth))) return E_FAIL;
     for (auto [k,v]:{std::pair{D3DRS_ZENABLE,1u},{D3DRS_ZWRITEENABLE,0u},{D3DRS_STENCILENABLE,0u},
@@ -233,12 +233,12 @@ HRESULT LocalLightPass::render(const LightingFrame& frame) {
         {D3DRS_ALPHABLENDENABLE,1u},{D3DRS_SEPARATEALPHABLENDENABLE,0u},
         {D3DRS_SRCBLEND,D3DBLEND_ONE},{D3DRS_DESTBLEND,D3DBLEND_ONE},{D3DRS_BLENDOP,D3DBLENDOP_ADD}})
         if (FAILED(api->SetRenderState(d,k,v))) return E_FAIL;
-    if (cfg.debug==1) return guides(d,lights,projection,width,height);
+    if (selection.index==1) return guides(d,lights,projection,width,height);
     const bool hasArea=std::any_of(lights.begin(),lights.end(),[](auto& l){return l.type==LightType::area;});
     if (hasArea && (FAILED(bindTable(d,ltc[0],4,matrixData)) || FAILED(bindTable(d,ltc[1],5,magnitudeData))))
         return E_FAIL;
     if (FAILED(frame.resolveScene())) return E_FAIL;
-    if (cfg.debug && FAILED(api->Clear(d,0,nullptr,D3DCLEAR_TARGET,0,1,0))) return E_FAIL;
+    if (selection.index && FAILED(api->Clear(d,0,nullptr,D3DCLEAR_TARGET,0,1,0))) return E_FAIL;
     for (DWORD slot:{2u,3u}) {
         if (FAILED(api->SetTexture(d,slot,reinterpret_cast<IDirect3DBaseTexture9*>(slot==2 ? t.depth.texture.get() : t.scene.texture.get())))) return E_FAIL;
         for (auto [k,v]:{std::pair{D3DSAMP_ADDRESSU,D3DTADDRESS_CLAMP},{D3DSAMP_ADDRESSV,D3DTADDRESS_CLAMP}})
@@ -251,7 +251,7 @@ HRESULT LocalLightPass::render(const LightingFrame& frame) {
     const float axes[]{view._11,view._21,view._31,view._41,view._12,view._22,view._32,view._42,
                        view._13,view._23,view._33,view._43};
     const float screen[]{1.f/width,1.f/height,1/projection._11,1/projection._22,
-                         projection._33,projection._43,float(cfg.debug),0};
+                         projection._33,projection._43,float(selection.index),0};
     if (FAILED(api->SetPixelShaderConstantF(d,1,axes,3)) || FAILED(api->SetPixelShaderConstantF(d,8,screen,2))) return E_FAIL;
     for (auto& light:lights) {
         auto [x,y,z]=light.position;
@@ -290,7 +290,7 @@ HRESULT LocalLightPass::render(const LightingFrame& frame) {
             // Match the default plastic highlight without coupling lights to ambient tuning.
             float material[]{s.fog[0],s.fog[1],spec,SpecularSettings{}.exponent};
             if (area) {
-                const auto& finish=shadowSettings.ssr;
+                const auto& finish=effects.ssr;
                 material[3]=m.metal==Metal::none ? finish.plastic : m.metal==Metal::brushed4 ? finish.brushed : finish.polished;
             }
             auto& draw=draws[i];

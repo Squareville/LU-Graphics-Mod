@@ -9,8 +9,8 @@ namespace {
 // Add only on the original opaque depth samples, after sunlight shadows and
 // before GTAO. No extra render target or depth resolve is required.
 HRESULT SpecularPass::render(const LightingFrame& frame) {
-    auto& [d,color,depth,geometry,t,shadowSettings,mode]=frame;
-    const bool debug=mode==AoView::specular;
+    auto& [d,color,depth,geometry,t,effects,selection]=frame;
+    const bool debug=selection.mode==RenderView::specular;
     auto& states=geometry.states;
     const auto& draws=geometry.draws;
     const auto& view=geometry.view;
@@ -18,7 +18,7 @@ HRESULT SpecularPass::render(const LightingFrame& frame) {
     const auto& width=geometry.width;
     const auto& height=geometry.height;
     auto* api=d->lpVtbl;
-    const auto& settings=shadowSettings.specular;
+    const auto& settings=effects.specular;
     if (!debug && (!settings.enabled || !settings.strength)) return S_OK;
     if (!specularShader && FAILED(create_pixel_shader(d,reinterpret_cast<const DWORD*>(AmbientHighlight),specularShader))) return E_FAIL;
     if (FAILED(api->SetDepthStencilSurface(d,nullptr)) || FAILED(api->SetRenderTarget(d,0,color)) ||

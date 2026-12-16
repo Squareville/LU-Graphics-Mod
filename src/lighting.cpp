@@ -44,7 +44,8 @@ HRESULT Lighting::prepareTargets(IDirect3DDevice9* d,const D3DSURFACE_DESC& desc
     return S_OK;
 }
 
-HRESULT Lighting::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSurface9* depth, AoView mode) {
+HRESULT Lighting::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3DSurface9* depth, ViewSelection selection) {
+    const auto mode=selection.mode;
     auto& states=geometry.states;
     auto* api = d->lpVtbl;
     D3DSURFACE_DESC desc{}, ds{};
@@ -59,15 +60,15 @@ HRESULT Lighting::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3
         return D3DERR_NOTAVAILABLE;
     }
     idle_frames = 0;
-    const bool skipAmbient = mode==AoView::normals || mode==AoView::shadow || mode==AoView::bypass;
-    const bool classify = mode==AoView::casters;
-    const bool reflect=shadowSettings.ssr.debug || (shadowSettings.ssr.enabled &&
-        (shadowSettings.ssr.strength>0 || shadowSettings.ssr.grazing>0) &&
+    const bool skipAmbient = mode==RenderView::normals || mode==RenderView::shadow || mode==RenderView::skipGtao;
+    const bool classify = mode==RenderView::casters;
+    const bool reflect=mode==RenderView::ssr || (settings.ssr.enabled &&
+        (settings.ssr.strength>0 || settings.ssr.grazing>0) &&
         std::any_of(states.begin(),states.end(),[](auto& s){return s.reflection>0;}));
-    const bool highlightOnly=mode==AoView::specular || (mode==AoView::bypass && !shadows && !reflect && !shadowSettings.lights.active());
-    LightingFrame frame{d,color,depth,geometry,targets,shadowSettings,mode};
+    const bool highlightOnly=mode==RenderView::specular || (mode==RenderView::skipGtao && !settings.shadows.enabled && !reflect && !settings.lights.enabled);
+    LightingFrame frame{d,color,depth,geometry,targets,settings,selection};
     const bool coverageOnly=skipAmbient && !reflect;
-    const bool runGtao=!skipAmbient && !(reflect && mode==AoView::reflection);
+    const bool runGtao=!skipAmbient && mode!=RenderView::ssr;
     HRESULT hr;
     if (!highlightOnly) {
         if (FAILED(hr=surfaces.prepare(frame,classify,coverageOnly))) return hr;
@@ -81,26 +82,26 @@ HRESULT Lighting::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3
     Com<IDirect3DStateBlock9> saved(block);
     const auto run = [&]() -> HRESULT {
         if (highlightOnly) return specular.render(frame);
-        geometry.classify(shadowSettings.groups);
+        geometry.classify(settings.shadows.groups);
         if (classify) return surfaces.inspect(frame);
 
         bool mrt=false;
         HRESULT status=surfaces.render(frame,skipAmbient,mrt);
-        if (FAILED(status) || mode==AoView::normals) return status;
-        if (shadows) {
+        if (FAILED(status) || mode==RenderView::normals) return status;
+        if (settings.shadows.enabled) {
             shadow.report.result=shadow.render(frame,surfaces.covered.get(),desc.MultiSampleType!=D3DMULTISAMPLE_NONE);
-            if (skipAmbient && mode!=AoView::bypass) return shadow.report.result;
+            if (skipAmbient && mode!=RenderView::skipGtao) return shadow.report.result;
         }
-        if ((mode==AoView::normal || mode==AoView::bypass) && shadowSettings.specular.enabled) {
+        if ((mode==RenderView::normal || mode==RenderView::skipGtao) && settings.specular.enabled) {
             if (FAILED(status=specular.render(frame))) return status;
         }
-        if (shadowSettings.lights.active()) {
+        if (settings.lights.enabled) {
             status=local.render(frame);
-            if (FAILED(status) || mode==AoView::lights) return status;
+            if (FAILED(status) || mode==RenderView::lights) return status;
         }
         if (coverageOnly) return S_OK;
         const bool bounce=runGtao && gtao.resolveBounce(frame);
-        if (mode==AoView::bounce && !bounce) return D3DERR_NOTAVAILABLE;
+        if (mode==RenderView::colorBleed && !bounce) return D3DERR_NOTAVAILABLE;
         if (FAILED(status=surfaces.linearDepth(frame))) return status;
         if (runGtao && FAILED(status=gtao.render(frame,mrt,bounce))) return status;
         return reflect ? reflections.render(frame) : status;

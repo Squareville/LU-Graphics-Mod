@@ -6,7 +6,7 @@ struct Renderer;
 struct Controls;
 Renderer* create_renderer(const Settings&) noexcept;
 void destroy_renderer(Renderer*);
-void begin_scene(Renderer*, IDirect3DDevice9*, const Msaa&, const Settings&, const Controls&);
+void begin_scene(Renderer*, IDirect3DDevice9*, const Msaa&, const Controls&);
 void before_clear(Renderer*, IDirect3DDevice9*, DWORD);
 void change_target(Renderer*, IDirect3DDevice9*, DWORD, IDirect3DSurface9*);
 void change_depth(Renderer*, IDirect3DDevice9*, IDirect3DSurface9*);

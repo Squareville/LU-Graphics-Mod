@@ -55,7 +55,7 @@ HRESULT allocateMap(IDirect3DDevice9* d, TextureTarget& map, TextureTarget& colo
 // The camera replay has already captured material state and the fullscreen
 // pass has set the point sampler, RGB write mask and disabled depth writes.
 HRESULT ShadowPass::blendReceivers(const LightingFrame& frame,const float* constants) {
-    auto& [d,color,depth,geometry,t,shadowSettings,mode]=frame;
+    auto& [d,color,depth,geometry,t,effects,selection]=frame;
     auto& states=geometry.states;
     const auto& draws=geometry.draws;
     auto* api=d->lpVtbl;
@@ -105,8 +105,8 @@ HRESULT ShadowPass::blendReceivers(const LightingFrame& frame,const float* const
 // Runs inside the camera replay's state block. Keep LU's skinning and placement,
 // substituting only the final projection constants on the shadow draw.
 HRESULT ShadowPass::render(const LightingFrame& frame,IDirect3DPixelShader9* coverageShader,bool multisampled) {
-    auto& [d,color,depth,geometry,t,shadowSettings,mode]=frame;
-    const bool isolated=mode==AoView::shadow;
+    auto& [d,color,depth,geometry,t,effects,selection]=frame;
+    const bool isolated=selection.mode==RenderView::shadow;
     auto& states=geometry.states;
     const auto& draws=geometry.draws;
     const auto& view=geometry.view;
@@ -135,8 +135,8 @@ HRESULT ShadowPass::render(const LightingFrame& frame,IDirect3DPixelShader9* cov
     report.sun[1]=XMVectorGetY(sun);
     report.sun[2]=XMVectorGetZ(sun);
     HRESULT hr;
-    auto& shader=shadowSettings.pcss ? softShadowShader : shadowShader;
-    auto* program=shadowSettings.pcss ? SoftShadowVisibility : ShadowVisibility;
+    auto& shader=effects.shadows.pcss ? softShadowShader : shadowShader;
+    auto* program=effects.shadows.pcss ? SoftShadowVisibility : ShadowVisibility;
     if (!shader && FAILED(hr=create_pixel_shader(d,reinterpret_cast<const DWORD*>(program),shader))) return hr;
     if (FAILED(hr=allocateMap(d,shadowMap,shadowColor))) return hr;
 
@@ -149,7 +149,7 @@ HRESULT ShadowPass::render(const LightingFrame& frame,IDirect3DPixelShader9* cov
     // Snap the world-space center to the light's texel grid, then work
     // relative to the eye to avoid cancellation at large world coordinates.
     const int scene=frontendActive();
-    const float extent=shadowSettings.coverage(scene);
+    const float extent=effects.shadows.coverage(scene);
     const float range=2.f*extent;
     traceCoverage(scene,extent);
     float step=extent/sizePx;
@@ -211,7 +211,7 @@ HRESULT ShadowPass::render(const LightingFrame& frame,IDirect3DPixelShader9* cov
     settings[25]=1.f/height;
     settings[26]=multisampled ? .5f : 0.f;
     settings[27]=step; // world units per shadow texel
-    settings[28]=shadowSettings.receiverPlane ? 1.f : 0.f;
+    settings[28]=effects.shadows.receiverPlane ? 1.f : 0.f;
     IDirect3DTexture9* extra[]{shadowMap.texture.get()};
     if (multisampled && !isolated) {
         const BYTE* programs[]{ReceiverPlain,ReceiverNormal,ReceiverVertex,ReceiverCutout,ReceiverUnlit,ReceiverUnlitTexture};

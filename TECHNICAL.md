@@ -18,6 +18,13 @@ requested color and depth samples, rendering stays native. See INSTALL.txt for r
 
 ## Settings and diagnostics
 
+On 2026-12-16 the owner approved the settings cleanup with “Go ahead”.
+LightingSettings groups GTAO, directional shadows, ambient specular, SSR and
+local lights as peers. ViewSelection stores the render view and the numbered
+SSR or light preview. The renderer derives a copy for each scene so debug
+views and character select leave gameplay toggles intact. Numeric render
+view IDs in draw traces retain their existing values.
+
 On 2026-12-16 the owner requested “No mode. I don't want this kind of mode anymore.”
 and “just simple standardized comments that show the options you have, like Filter PCF/PCSS”.
 Use [Graphics.ini](Graphics.ini) for effects and [ShadowCasters.ini](ShadowCasters.ini)

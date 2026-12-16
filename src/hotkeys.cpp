@@ -14,6 +14,28 @@ bool inspectorPressed(bool enabled, bool& previous) {
     return ctrlPressed('P',enabled,previous);
 }
 
+// Derive a temporary copy so a preview or character select cannot change
+// the toggles that should resume on the next normal gameplay frame.
+SceneLighting Controls::forScene(bool frontend) const {
+    SceneLighting scene{lighting,view};
+    auto& effects=scene.effects;
+    if (frontend) {
+        effects.lights={};
+        if (scene.view.mode==RenderView::lights) scene.view={};
+    }
+    auto& mode=scene.view.mode;
+    if (!effects.gtao.enabled && mode==RenderView::normal) mode=RenderView::skipGtao;
+    if (!bleedEnabled && mode!=RenderView::colorBleed) effects.gtao.colorBleed=0;
+    if (diagnostic(mode)) {
+        effects.lights.enabled=mode==RenderView::lights;
+        effects.ssr.enabled=mode==RenderView::ssr;
+        effects.shadows.enabled=mode==RenderView::shadow ||
+            (mode==RenderView::colorBleed && effects.shadows.enabled);
+    }
+    if (showEmission) effects.shadows.enabled=false;
+    return scene;
+}
+
 TraceAction Controls::update(const Settings& defaults) {
     const bool focused=gameFocused();
     auto pressed=[&](int key) { return ctrlPressed(key,focused,held[key]); };
@@ -24,101 +46,99 @@ TraceAction Controls::update(const Settings& defaults) {
     if (vanilla || !defaults.debug.hotkeys) return TraceAction::none;
     TraceAction action=TraceAction::none;
 
-    if (defaults.shadows.lights.enabled) {
-        auto& lights=shadows.lights;
+    if (defaults.lighting.lights.enabled) {
+        auto& lights=lighting.lights;
         if (pressed('L')) {
             if (keyDown(VK_SHIFT)) {
                 try { lights.catalog->reload(); } catch (...) {}
             } else {
                 showEmission=false;
-                aoView=AoView::normal;
+                view={RenderView::normal};
                 lights.enabled=!lights.enabled;
             }
         }
         if (pressed('Y')) {
             showEmission=false;
-            lights.debug=aoView==AoView::lights ? (lights.debug+1)%6 : 1;
-            aoView=lights.debug ? AoView::lights : AoView::normal;
+            view.cycle(RenderView::lights,ViewSelection::lightCount);
         }
     }
-    if (defaults.shadows.ssr.enabled) {
-        auto& ssr=shadows.ssr;
+    if (defaults.lighting.ssr.enabled) {
+        auto& ssr=lighting.ssr;
         if (pressed('R')) {
             showEmission=false;
-            aoView=AoView::normal;
+            view={RenderView::normal};
             ssr.enabled=!ssr.enabled;
         }
         if (pressed('T')) {
             showEmission=false;
-            ssr.debug=aoView==AoView::reflection ? (ssr.debug+1)%7 : 1;
-            aoView=ssr.debug ? AoView::reflection : AoView::normal;
+            view.cycle(RenderView::ssr,ViewSelection::ssrCount);
         }
     }
-    if (defaults.shadows.specular.enabled) {
+    if (defaults.lighting.specular.enabled) {
         if (pressed('J')) {
             showEmission=false;
-            aoView=aoView==AoView::specular ? AoView::normal : AoView::specular;
+            view={view.mode==RenderView::specular ? RenderView::normal : RenderView::specular};
         }
         if (pressed('K')) {
             showEmission=false;
-            aoView=AoView::normal;
-            shadows.specular.enabled=!shadows.specular.enabled;
+            view={RenderView::normal};
+            lighting.specular.enabled=!lighting.specular.enabled;
         }
     }
-    if (defaults.bleed>0) {
+    if (defaults.lighting.gtao.colorBleed>0) {
         if (pressed('B')) {
             showEmission=false;
-            aoView=AoView::normal;
+            view={RenderView::normal};
             bleedEnabled=!bleedEnabled;
         }
         if (pressed('I')) {
             showEmission=false;
-            aoView=aoView==AoView::bounce ? AoView::normal : AoView::bounce;
+            view={view.mode==RenderView::colorBleed ? RenderView::normal : RenderView::colorBleed};
         }
     }
     if (pressed(VK_F12)) action=TraceAction::start;
     if (pressed(VK_F1))
-        shadows.receiverPlane=!shadows.receiverPlane;
+        lighting.shadows.receiverPlane=!lighting.shadows.receiverPlane;
     if (pressed(VK_F2)) {
         showEmission=false;
         hideCircle=false;
-        aoView=aoView==AoView::normals ? AoView::normal : AoView::normals;
+        view={view.mode==RenderView::normals ? RenderView::normal : RenderView::normals};
     }
     if (pressed(VK_F4))
-        shadows.pcss=!shadows.pcss;
-    if (shadows.enabled && pressed(VK_F5)) {
+        lighting.shadows.pcss=!lighting.shadows.pcss;
+    if (lighting.shadows.enabled && pressed(VK_F5)) {
         showEmission=false;
         hideCircle=false;
-        aoView=aoView==AoView::shadow ? AoView::normal : AoView::shadow;
+        view={view.mode==RenderView::shadow ? RenderView::normal : RenderView::shadow};
     }
     if (pressed(VK_F7)) {
         showEmission=false;
         hideCircle=false;
-        aoView=aoView==AoView::casters ? AoView::normal : AoView::casters;
+        view={view.mode==RenderView::casters ? RenderView::normal : RenderView::casters};
     }
     if (pressed(VK_F6)) {
         showEmission=false;
-        aoView=AoView::normal;
-        if (defaults.shadows.enabled) shadows.enabled=!shadows.enabled;
+        view={RenderView::normal};
+        if (defaults.lighting.shadows.enabled) lighting.shadows.enabled=!lighting.shadows.enabled;
         else hideCircle=!hideCircle;
     }
-    if (defaults.gtao && pressed(VK_F8)) {
+    if (defaults.lighting.gtao.enabled && pressed(VK_F8)) {
         showEmission = false;
-        aoView = aoView == AoView::applied ? AoView::coverage :
-                        aoView == AoView::coverage ? AoView::fresnel :
-                        aoView == AoView::fresnel ? AoView::normal : AoView::applied;
+        view={view.mode == RenderView::gtaoApplied ? RenderView::coverage :
+                        view.mode == RenderView::coverage ? RenderView::fresnel :
+                        view.mode == RenderView::fresnel ? RenderView::normal : RenderView::gtaoApplied};
     }
     if (defaults.bloom && pressed(VK_F9)) {
         showEmission = !showEmission;
-        aoView = AoView::normal;
+        view={RenderView::normal};
     }
-    if (defaults.gtao && pressed(VK_F10)) {
+    if (defaults.lighting.gtao.enabled && pressed(VK_F10)) {
         showEmission = false;
-        aoView = aoView == AoView::isolated ? AoView::normal : AoView::isolated;
+        view={view.mode == RenderView::gtaoOnly ? RenderView::normal : RenderView::gtaoOnly};
     }
-    if (defaults.gtao && pressed(VK_F11)) {
+    if (defaults.lighting.gtao.enabled && pressed(VK_F11)) {
         showEmission = false;
-        aoView = aoView == AoView::bypass ? AoView::normal : AoView::bypass;
+        view={view.mode == RenderView::skipGtao ? RenderView::normal : RenderView::skipGtao};
     }
     return action;
 }

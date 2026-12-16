@@ -19,8 +19,8 @@ struct LightingFrame {
     IDirect3DSurface9* depth;
     GeometryReplay& geometry;
     LightingTargets& targets;
-    const ShadowSettings& settings;
-    AoView mode;
+    const LightingSettings& settings;
+    ViewSelection selection;
 
     HRESULT resolveScene() const;
 };
@@ -67,7 +67,6 @@ struct GtaoPass {
     TextureTarget visibility;
     Com<IDirect3DPixelShader9> normals, horizons, denoise, compose;
     Com<IDirect3DPixelShader9> bounce, filterBounce, surfaceBounce;
-    float bleed=0, strength=.5f;
     HRESULT prepare(const LightingFrame&);
     bool resolveBounce(const LightingFrame&);
     HRESULT render(const LightingFrame&,bool mrt,bool useBounce);

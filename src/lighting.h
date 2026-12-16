@@ -4,8 +4,7 @@
 namespace lu {
 struct Lighting {
     GeometryReplay geometry;
-    ShadowSettings shadowSettings;
-    bool shadows=false;
+    LightingSettings settings;
     SurfacePass surfaces;
     ShadowPass shadow;
     SpecularPass specular;
@@ -14,7 +13,7 @@ struct Lighting {
     ReflectionPass reflections;
 
     void present();
-    HRESULT render(IDirect3DDevice9*,IDirect3DSurface9*,IDirect3DSurface9*,AoView);
+    HRESULT render(IDirect3DDevice9*,IDirect3DSurface9*,IDirect3DSurface9*,ViewSelection);
 private:
     LightingTargets targets;
     unsigned idle_frames=0;

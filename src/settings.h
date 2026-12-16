@@ -4,24 +4,42 @@
 #include "lights.h"
 
 namespace lu {
-enum class AoView { normal, isolated, bypass, applied, coverage, fresnel, shadow, normals, casters, bounce, specular, reflection, lights };
-inline bool diagnostic(AoView mode) {
-    return mode == AoView::lights || mode == AoView::reflection || mode == AoView::specular || mode == AoView::bounce || mode == AoView::isolated || mode == AoView::applied || mode == AoView::coverage || mode == AoView::fresnel || mode == AoView::shadow || mode == AoView::normals || mode == AoView::casters;
+// Values are part of the draw trace format.
+enum class RenderView {
+    normal=0, gtaoOnly=1, skipGtao=2, gtaoApplied=3, coverage=4, fresnel=5,
+    shadow=6, normals=7, casters=8, colorBleed=9, specular=10, ssr=11, lights=12
+};
+
+constexpr bool diagnostic(RenderView mode) {
+    return mode!=RenderView::normal && mode!=RenderView::skipGtao;
 }
+
+struct ViewSelection {
+    RenderView mode=RenderView::normal;
+    unsigned index=0;
+    static constexpr unsigned ssrCount=6, lightCount=5;
+
+    void cycle(RenderView next,unsigned count) {
+        index=mode==next ? (index+1)%(count+1) : 1;
+        mode=index ? next : RenderView::normal;
+    }
+};
+
+struct GtaoSettings {
+    bool enabled=false;
+    float strength=.5f, colorBleed=0;
+};
 struct Catalog;
 struct SpecularSettings {
-    bool enabled=false, debug=false;
+    bool enabled=false;
     float strength=.25f, exponent=96;
 };
 struct ReflectionSettings {
     bool enabled=false, fullResolution=false;
-    int debug=0, quality=2;
+    int quality=2;
     float strength=.50f, grazing=.50f, plastic=.40f, polished=.10f, brushed=.55f, distance=40;
 };
 struct ShadowSettings {
-    LightSettings lights;
-    ReflectionSettings ssr;
-    SpecularSettings specular;
     Categories groups;
     const Catalog* catalog=nullptr;
     bool enabled = false;
@@ -32,25 +50,32 @@ struct ShadowSettings {
     float coverage(int frontend) const { return frontend==1 ? frontendDistance : distance; }
 };
 
+struct LightingSettings {
+    GtaoSettings gtao;
+    ShadowSettings shadows;
+    SpecularSettings specular;
+    ReflectionSettings ssr;
+    LightSettings lights;
+
+    bool enabled() const {
+        return gtao.enabled || shadows.enabled || specular.enabled || ssr.enabled || lights.enabled;
+    }
+};
+
 struct Diagnostics {
     bool hotkeys=true, capture=false, emission=false, hideCircles=false;
-    AoView view=AoView::normal;
+    ViewSelection view;
     bool tracingAllowed() const { return capture || hotkeys; }
-    bool needsReplay() const { return capture || hideCircles || view!=AoView::normal; }
+    bool needsReplay() const { return capture || hideCircles || view.mode!=RenderView::normal; }
 };
 
 struct Settings {
     D3DMULTISAMPLE_TYPE samples=D3DMULTISAMPLE_NONE;
     bool bloom=false;
     Diagnostics debug;
-    bool gtao=false;
-    ShadowSettings shadows;
-    float bleed=0, aoStrength=.5f;
+    LightingSettings lighting;
 
-    bool needsReplay() const {
-        return gtao || shadows.enabled || shadows.lights.enabled || shadows.ssr.enabled ||
-               shadows.specular.enabled || debug.needsReplay();
-    }
+    bool needsReplay() const { return lighting.enabled() || debug.needsReplay(); }
     bool active() const { return bloom || needsReplay() || samples!=D3DMULTISAMPLE_NONE; }
 };
 

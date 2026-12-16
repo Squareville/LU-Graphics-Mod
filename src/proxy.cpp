@@ -128,7 +128,7 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* iface, const RECT* src, cons
     const auto trace=proxy->controls.update(*proxy->factory->defaults);
     if (trace==lu::TraceAction::stop) lu::stop_trace(proxy->renderer);
     if (trace==lu::TraceAction::start) proxy->capture();
-    const bool inspecting=!proxy->controls.vanilla && proxy->controls.aoView==lu::AoView::casters;
+    const bool inspecting=!proxy->controls.vanilla && proxy->controls.view.mode==lu::RenderView::casters;
     if (inspecting && !proxy->inspectedWindow) {
         D3DDEVICE_CREATION_PARAMETERS cp{};
         if (SUCCEEDED(native->lpVtbl->GetCreationParameters(native,&cp)) &&
@@ -174,7 +174,7 @@ HRESULT STDMETHODCALLTYPE Clear(IDirect3DDevice9* iface, DWORD count, const D3DR
         if (flags & (D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER)) lu::cancel_scene(proxy->renderer);
         if ((proxy->renderer || defaults.samples != D3DMULTISAMPLE_NONE) &&
             proxy->msaa.clear(native, defaults.samples, count, rects, flags, color, z, stencil) && proxy->renderer) {
-            lu::begin_scene(proxy->renderer,native,proxy->msaa,defaults,proxy->controls);
+            lu::begin_scene(proxy->renderer,native,proxy->msaa,proxy->controls);
         }
     }
     return status;
@@ -262,7 +262,7 @@ struct CircleGuard {
     IDirect3DDevice9* d;
     DWORD color=0;
     explicit CircleGuard(DeviceProxy* proxy) : d(proxy->native) {
-        if ((!proxy->controls.hideCircle && !proxy->controls.shadows.enabled) || !lu::circle_shadow(proxy->renderer,d)) return;
+        if ((!proxy->controls.hideCircle && !proxy->controls.lighting.shadows.enabled) || !lu::circle_shadow(proxy->renderer,d)) return;
         DWORD mask=0;
         if (SUCCEEDED(d->lpVtbl->GetRenderState(d,D3DRS_COLORWRITEENABLE,&mask)) && mask &&
             SUCCEEDED(d->lpVtbl->SetRenderState(d,D3DRS_COLORWRITEENABLE,0))) color=mask;

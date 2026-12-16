@@ -5,17 +5,23 @@
 namespace lu {
 enum class TraceAction { none, start, stop };
 
+struct SceneLighting {
+    LightingSettings effects;
+    ViewSelection view;
+};
+
 struct Controls {
     explicit Controls(const Settings& defaults)
         : showEmission(defaults.debug.emission), hideCircle(defaults.debug.hideCircles),
-          shadows(defaults.shadows), aoView(defaults.debug.view) {}
+          lighting(defaults.lighting), view(defaults.debug.view) {}
 
     bool vanilla=false, showEmission, hideCircle;
-    ShadowSettings shadows;
+    LightingSettings lighting;
     bool bleedEnabled=true;
-    AoView aoView;
+    ViewSelection view;
     std::array<bool,256> held{};
 
+    SceneLighting forScene(bool frontend) const;
     TraceAction update(const Settings& defaults);
 };
 

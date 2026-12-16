@@ -26,22 +26,22 @@ HRESULT GtaoPass::prepare(const LightingFrame& frame) {
 
 bool GtaoPass::resolveBounce(const LightingFrame& frame) {
     auto* d=frame.device;
-    const auto mode=frame.mode;
+    const auto& selection=frame.selection;
     // Resolve the shaded, pre-AO scene once. Fall back to scalar visibility
     // if this device cannot allocate or sample the optional bounce path.
-    const bool preview=mode==AoView::bounce;
+    const bool preview=selection.mode==RenderView::colorBleed;
     const auto ensure=[&](const BYTE* code,auto& shader) {
         return shader || SUCCEEDED(create_pixel_shader(d,reinterpret_cast<const DWORD*>(code),shader));
     };
-    return bleed>0 && (mode==AoView::normal || preview) &&
+    return frame.settings.gtao.colorBleed>0 && (selection.mode==RenderView::normal || preview) &&
         ensure(IntegrateBounce,bounce) && ensure(DenoiseBounce,filterBounce) &&
         ensure(SurfaceBounce,surfaceBounce) &&
         SUCCEEDED(frame.resolveScene());
 }
 
 HRESULT GtaoPass::render(const LightingFrame& frame,bool mrt,bool useBounce) {
-    auto& [d,color,depth,geometry,t,shadowSettings,mode]=frame;
-    const bool isolated=mode==AoView::isolated, preview=mode==AoView::bounce;
+    auto& [d,color,depth,geometry,t,effects,selection]=frame;
+    const bool isolated=selection.mode==RenderView::gtaoOnly, preview=selection.mode==RenderView::colorBleed;
     const auto& projection=geometry.projection;
     const auto w=geometry.width, h=geometry.height;
     HRESULT status;
@@ -60,13 +60,13 @@ HRESULT GtaoPass::render(const LightingFrame& frame,bool mrt,bool useBounce) {
     if (FAILED(status = draw_pixel_pass(d,visibility.surface.get(),w,h,useBounce ? filterBounce.get() : denoise.get(),
         t.linear.texture.get(),D3DTEXF_POINT,params,t.raw.texture.get(),false,{},useBounce))) return status;
 
-    const float settings[]{strength,mode==AoView::applied ? 1.f : mode==AoView::coverage ? 2.f :
-        mode==AoView::fresnel ? 3.f : 0.f,1.f/w,1.f/h, mrt ? 1.f : 0.f,preview ? 1.f : bleed,0,0};
+    const float settings[]{effects.gtao.strength,selection.mode==RenderView::gtaoApplied ? 1.f : selection.mode==RenderView::coverage ? 2.f :
+        selection.mode==RenderView::fresnel ? 3.f : 0.f,1.f/w,1.f/h, mrt ? 1.f : 0.f,preview ? 1.f : effects.gtao.colorBleed,0,0};
     IDirect3DTexture9* const extra[]{t.depth.texture.get(),t.rim.texture.get()};
     if (!preview) {
         status=draw_pixel_pass(d,color,w,h,compose.get(),visibility.texture.get(),
             D3DTEXF_POINT,settings,t.coverage.texture.get(),false,extra,false,nullptr,
-            diagnostic(mode) ? nullptr : depth);
+            diagnostic(selection.mode) ? nullptr : depth);
         if (FAILED(status)) return status;
     }
     if (useBounce) status=draw_pixel_pass(d,color,w,h,surfaceBounce.get(),visibility.texture.get(),

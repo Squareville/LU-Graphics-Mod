@@ -45,7 +45,7 @@ HRESULT SurfacePass::prepare(const LightingFrame& frame,bool classify,bool cover
 }
 
 HRESULT SurfacePass::inspect(const LightingFrame& frame) {
-    auto& [d,color,depth,geometry,t,shadowSettings,mode]=frame;
+    auto& [d,color,depth,geometry,t,effects,selection]=frame;
     auto* api=d->lpVtbl;
     const auto w=geometry.width, h=geometry.height;
     auto& states=geometry.states;
@@ -80,7 +80,7 @@ HRESULT SurfacePass::inspect(const LightingFrame& frame) {
             return state.apply(d,i ? &states[i-1] : nullptr);
         });
     };
-    const bool pick=inspectorPressed(shadowSettings.inspectorHotkey,pickDown);
+    const bool pick=inspectorPressed(effects.shadows.inspectorHotkey,pickDown);
     D3DDEVICE_CREATION_PARAMETERS cp{};
     RECT area{};
     POINT pt{};
@@ -89,20 +89,20 @@ HRESULT SurfacePass::inspect(const LightingFrame& frame) {
         GetClientRect(cp.hFocusWindow,&area) && PtInRect(&area,pt)) {
         pt.x=LONG(uint64_t(pt.x)*w/area.right);
         pt.y=LONG(uint64_t(pt.y)*h/area.bottom);
-        if (SUCCEEDED(replay(true))) inspectPixel(geometry,d,color,pt,shadowSettings.lights.catalog);
+        if (SUCCEEDED(replay(true))) inspectPixel(geometry,d,color,pt,effects.lights.catalog);
     }
     return replay(false);
 }
 
 HRESULT SurfacePass::render(const LightingFrame& frame,bool skipAmbient,bool& mrt) {
-    auto& [d,color,depth,geometry,t,shadowSettings,mode]=frame;
+    auto& [d,color,depth,geometry,t,effects,selection]=frame;
     auto* api=d->lpVtbl;
     const auto w=geometry.width, h=geometry.height;
     auto& states=geometry.states;
     const auto& draws=geometry.draws;
     HRESULT status;
     const auto& view=geometry.view;
-    const bool isolated=mode==AoView::isolated;
+    const bool isolated=selection.mode==RenderView::gtaoOnly;
     const float axes[]{view._11,view._21,view._31,0, view._12,view._22,view._32,0, view._13,view._23,view._33,view._43};
     if (FAILED(status=api->SetDepthStencilSurface(d,nullptr)) ||
         FAILED(status=api->SetRenderTarget(d,0,t.coverage.surface.get())) ||
@@ -112,7 +112,7 @@ HRESULT SurfacePass::render(const LightingFrame& frame,bool skipAmbient,bool& mr
          {D3DRS_ALPHATESTENABLE,0u},{D3DRS_FOGENABLE,0u},{D3DRS_ALPHABLENDENABLE,0u},
          {D3DRS_STENCILENABLE,0u},{D3DRS_CLIPPLANEENABLE,0u},{D3DRS_MULTISAMPLEMASK,~0u}})
         if (FAILED(status=api->SetRenderState(d,key,value))) return status;
-    mrt = !skipAmbient && !isolated && mode!=AoView::coverage && mode!=AoView::applied &&
+    mrt = !skipAmbient && !isolated && selection.mode!=RenderView::coverage && selection.mode!=RenderView::gtaoApplied &&
         SUCCEEDED(api->SetRenderTarget(d,1,t.rim.surface.get()));
     if (mrt && FAILED(api->SetRenderState(d,D3DRS_COLORWRITEENABLE1,7))) return E_FAIL;
     status=draw_depth_equal_replay(d,t.coverage,draws,[&](size_t i) {
@@ -128,7 +128,7 @@ HRESULT SurfacePass::render(const LightingFrame& frame,bool skipAmbient,bool& mr
     },true);
     if (mrt && FAILED(api->SetRenderTarget(d,1,nullptr))) return E_FAIL;
     if (FAILED(status)) return status;
-    if (mode==AoView::normals) {
+    if (selection.mode==RenderView::normals) {
         if (!normalDebug && FAILED(status=create_pixel_shader(d,
             reinterpret_cast<const DWORD*>(ShadowNormals),normalDebug))) return status;
         return draw_pixel_pass(d,color,w,h,normalDebug.get(),t.coverage.texture.get(),D3DTEXF_POINT);
