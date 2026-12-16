@@ -143,6 +143,12 @@ keep contact detail. At 1080p the spatial filter caps its standard deviation
 at 3 pixels for 25% plastic. Both blur and upsampling favor matching receivers
 and weight valid hits by the squared ratio of shorter to longer ray length.
 Misses carry zero confidence so reflection silhouettes can still soften.
+
+On 2026-12-15 the owner requested “Commit cleanly here and then let's proceed with spatial filtering.”
+Each blur pass samples every texel within its radius, up to 12 trace pixels
+on either side. The outer pair gains weight continuously as the radius grows.
+Each sample passes the receiver and hit checks before its color contributes.
+
 On 2026-12-15 the owner chose “Full resolution and 35% roughness” for a local trial.
 FullResolution=1 traces and filters one reflection per scene pixel and skips
 upsampling. Quality still controls the step budget. The sample INI retains

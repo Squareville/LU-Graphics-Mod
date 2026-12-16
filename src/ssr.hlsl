@@ -182,7 +182,7 @@ float Agreement(float a,float b) {
 }
 float Sigma(float roughness,float travel,float z) {
     // Project the reflection cone back to the receiver. Limit the spatial
-    // filter to the previous wide-kernel budget. Source mips handle the rest.
+    // filter to the previous wide-kernel budget. HitColor handles the source footprint.
     return min(roughness/(90*Pixel.w),roughness*travel/(8*z*Camera.y*Pixel.w));
 }
 // Filter premultiplied radiance and confidence together. A missed ray on
@@ -198,11 +198,16 @@ float4 BlurReflection(float2 uv:TEXCOORD0):COLOR0 {
     float2 axis=Settings.w==0 ? float2(Pixel.z,0) : float2(0,Pixel.w);
     float travel=tex2Dlod(Distance,float4(uv,0,0)).r;
     float sigma=Sigma(m.a,travel,z);
-    float stepPx=clamp(floor((travel>0 ? sigma : m.a/(90*Pixel.w))*.5+.5),1,3);
+    // Preserve the old 4..12 texel reach. Evaluate adjacent texels separately
+    // so depth and normal rejection happen before interpolation. Fractional
+    // support fades in the outer pair without resampling the inner taps.
+    float maxSigma=m.a/(90*Pixel.w);
+    float support=clamp(2*(travel>0 ? sigma : maxSigma),4,12);
+    int limit=int(ceil(support));
     float weights=1;
-    [loop] for(int i=-4;i<=4;++i) {
+    [loop] for(int i=-limit;i<=limit;++i) {
         if (i==0) continue;
-        float2 at=uv+axis*(i*stepPx);
+        float2 at=uv+axis*i;
         float2 q=Snap(at);
         float4 other=tex2Dlod(Mask,float4(q,0,0));
         float depth=tex2Dlod(LinearZ,float4(q,0,0)).r;
@@ -210,8 +215,9 @@ float4 BlurReflection(float2 uv:TEXCOORD0):COLOR0 {
         float3 offset=float3((q-.5)*proj,1)*depth-p;
         float error=min(abs(depth-z),abs(dot(n,offset)));
         // On a miss use the donor's radius, so sharp contacts stay sharp.
-        float radius=travel>0 ? sigma : neighbor>0 ? Sigma(m.a,neighbor,z) : m.a/(90*Pixel.w);
-        float w=exp(-.5*i*i*stepPx*stepPx/max(radius*radius,1e-6));
+        float radius=travel>0 ? sigma : neighbor>0 ? Sigma(m.a,neighbor,z) : maxSigma;
+        float w=exp(-.5*i*i/max(radius*radius,1e-6));
+        w*=saturate(support+1-abs(float(i)));
         w*=Agreement(travel,neighbor);
         w*=saturate(1-error/(.02*z))*saturate(10*(dot(n,Decode(other.xy))-.9));
         w*=(other.b>0 && depth>0 && other.a==m.a);
