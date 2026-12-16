@@ -1,10 +1,8 @@
 # LU Graphics
 
-A graphics mod for the original 32-bit LEGO Universe client on Windows.
+A graphics mod for the original 32-bit LEGO Universe client on Windows with Lucurate installed.
 
 [Releases](https://github.com/Squareville/LU-Graphics-Mod/releases) · [Installation](INSTALL.txt)
-
-Use the instructions included with your ZIP.
 
 All effects start enabled, including 4× MSAA, bloom, directional shadows,
 local lights, screen-space reflections, ambient specular and GTAO with color bleed.

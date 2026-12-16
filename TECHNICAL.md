@@ -343,7 +343,7 @@ their overlay alpha controls tint. Where LU uses darkSampler alpha for
 reflections, it still scales the material response from 35% to 100%.
 On 2026-12-15 the owner approved texture identification with “Ok go ahead”.
 The loose minifig_ks.dds and the distinct 512×512 DXT5 map captured on
-Wonderland minifigs use full plastic weight for SSR. The mod matches the
+minifigs use full plastic weight for SSR. The mod matches the
 base mip by SHA-256 and caches the result on the texture. Other maps,
 including cape_cloth_gloss.dds, retain their alpha response. Ctrl+F12 records
 matches in stockMinifigGloss and the first observation of each map in
@@ -478,7 +478,6 @@ The horizon pass uses a 1.3 view-unit radius for both occlusion and color bleed,
 with the existing 96-pixel cap, four angular slices and five samples per side. A depth-aware 5x5 filter smooths the result.
 
 On 2026-12-15 the owner reported "I feel like the GTAO is still not strong enough, and the color bleed isn't strong enough either".
-An earlier Wonderland trial used `Strength=80` and `ColorBleed=75` under `[GTAO]`.
 Strength controls darkening independently from bounce. It accepts 0 to 100
 and defaults to 70. Restart after editing. Use `Enabled=0` to disable both passes.
 
@@ -519,7 +518,7 @@ and multiple vertex streams. Those objects cannot cast contact shadows.
 
 On 2026-12-15 the project owner requested “Make sure you disable the gtao debug and do a clean commit.”
 On 2026-12-16 the owner requested “color bleed on pls”. The package ships with
-GTAO enabled, ColorBleed=100 to match Wonderland, and normal color rendering.
+GTAO enabled, ColorBleed=100, and normal color rendering.
 
 ### Surface normals
 
@@ -804,15 +803,13 @@ callback to read the owner's object ID and templateId (LOT), the render
 component ID, and the node translation if one exists. No game pointers are
 retained. The graphics proxy can still run without the provider.
 
-For Wonderland 1.10.64 with Lucurate and TrampolinePatcher already installed,
-build with MSVC Win32 using [Squareville's SDK](https://github.com/Squareville/lucurate-sdk/tree/ade4e51608494f3390e277b32fd2f28a27b56bba).
+Build for client 1.10.64 with MSVC Win32 using [Squareville's SDK](https://github.com/Squareville/lucurate-sdk/tree/ade4e51608494f3390e277b32fd2f28a27b56bba).
 The import definitions match the Lucurate exports used by the companion.
 
 Use the [build commands](#build-and-test) with LU_SDK set to the SDK checkout.
 
-For live ownership, with the client closed, place LUGraphics.dll in
-`Client/mods/LUGraphics/` and append `LUGraphics` after the other entries in
-`Client/lucurateloadorder.luc`. Remove that line to disable it on next launch.
+See [INSTALL.txt](INSTALL.txt) for installation.
+
 On 2026-12-15 the owner requested "disable diagnostic logging by default".
 Set `LogObjects=1` under `[Logging]` in Debug.ini and restart to enable startup diagnostics.
 The default of zero keeps both CSVs closed and preserves live ownership.
@@ -844,7 +841,7 @@ A unique candidate is evidence of matching geometry, not proof of ownership.
 Shared assets, identical prefixes, destroyed objects and buffer reuse can
 confuse the match. These results never change shadow selection.
 
-The first four Wonderland captures on 2026-12-15 matched the launchpad
+The first four captures on 2026-12-15 matched the launchpad
 meshes to LOTs 14249 and 14303 and equipped geometry to 12809 and 7538.
 The small pad matched despite its root offset. Two LOTs (7621 and 7622)
 shared a fingerprint. The hair mesh matched the first 16 positions in
@@ -857,7 +854,7 @@ On 2026-12-15 the owner asked "Let's do it. See if we can get the GPU buffer ref
 
 With the probe loaded, Ctrl+F12 also writes `LU-refs-<pid>-<tick>.csv`.
 Keep the draws, buffers and refs CSVs together and run
-`python tools/LUGraphics/refs.py <draw-csv>`. For Wonderland 1.10.64
+`python tools/LUGraphics/refs.py <draw-csv>`. For client 1.10.64
 Win32, the probe walks live base render component trees during capture.
 On rigid geometry, `NiGeometryData::ext0` points to a descriptor holding
 the index buffer and a stream-zero chip pointing to the vertex buffer.
@@ -1069,9 +1066,10 @@ Squareville/LU-Graphics-Mod owns the source, tests and default configuration for
 the original client. On 2026-12-16 the owner approved the manual package,
 “Alright let's do it, but without the installer”. The client creates its D3D9
 device before Lucurate starts. Keep d3d9.dll beside the executable and place
-the optional Lucurate companion, settings, data and logs in mods/LUGraphics.
-Distribute the mod alone. On 2026-12-16 the owner requested “I want to preserve those” for the
-Wonderland settings. The package starts in normal color with shadow controls
+the Lucurate companion, settings, data and logs in mods/LUGraphics.
+Distribute the mod alone. On 2026-12-16 the owner requested “simple, straightforward
+instructions for installing into a client that has lucurate installed.”
+The package starts in normal color with shadow controls
 active and diagnostic logging off.
 
 On 2026-12-16 the owner asked “can we dramatically simplify our graphics mod readme and install text files?”

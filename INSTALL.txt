@@ -1,14 +1,13 @@
 LU Graphics - Windows alpha
 
-Wonderland includes Lucurate and TrampolinePatcher. Other clients need both
-for local lights. Without Lucurate, skip step 3.
+Start with a 32-bit LEGO Universe client that already has Lucurate installed.
 
 1. Close the game. Open the folder containing legouniverse.exe.
    Back up any existing d3d9.dll before replacing it.
 2. Copy d3d9.dll and the mods folder from the ZIP into that folder.
    Merge the mods folders so you keep your other mods.
-3. Open lucurateloadorder.luc in Notepad. Add this line at the end,
-   after TrampolinePatcher, then save the file.
+3. Open LucurateLoadOrder.luc in Notepad. Add this line at the end
+   and save the file.
 
 LUGraphics
 
