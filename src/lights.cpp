@@ -159,59 +159,55 @@ bool LightCatalog::load(const wchar_t* ini) {
     }
     return reload();
 }
-bool LightCatalog::reload() {
-    warnings.clear();
-    std::ifstream input(directory/"Lights.ini");
-    if (!input) { warn("Could not open Lights.ini"); return false; }
-    decltype(rules) next;
-    std::string line,section;
-    Attachment item;
-    std::set<std::string> fields;
+namespace {
+std::string lower(std::string s) {
+    for (char& ch:s) ch=char(std::tolower((unsigned char)ch));
+    return s;
+}
+struct Field {
+    std::string value;
+    unsigned row;
+};
+using Fields=std::unordered_map<std::string,Field>;
+struct Section {
+    std::string name;
+    unsigned row;
+    Fields fields;
+};
+
+std::vector<Section> readSections(const std::filesystem::path& path) {
+    std::ifstream input(path);
+    if (!input) throw std::runtime_error("cannot open file");
+    std::vector<Section> sections;
+    std::string line;
     unsigned row=0;
-    auto finish=[&] {
-        if (section.empty()) return;
-        if (item.lot<=0 || !fields.contains("color") || item.light.radius<=0 ||
-            item.light.range<=0 || item.light.drawDistance<0 || item.light.intensity<0) throw std::invalid_argument("invalid light");
-        auto& light=item.light;
-        if (light.type!=LightType::point && !normalize(light.direction))
-            throw std::invalid_argument("invalid direction");
-        if (light.type==LightType::area) {
-            if (light.width<=0 || light.height<=0 || !orient(light.direction,light.up) ||
-                !std::isfinite(light.extent(1)) || fields.contains("radius"))
-                throw std::invalid_argument("area needs positive Width/Height, independent Up and Direction, and no Radius");
-        } else if (fields.contains("width") || fields.contains("height") || fields.contains("up") || fields.contains("twosided"))
-            throw std::invalid_argument("rectangle fields require Type=Area");
-        if (light.type==LightType::spot) {
-            if (light.innerAngle<0 || light.outerAngle>180)
-                throw std::invalid_argument("invalid spotlight direction or angle");
-            constexpr float radians=std::numbers::pi_v<float>/360;
-            light.innerCos=std::cos(light.innerAngle*radians);
-            light.outerCos=std::cos(light.outerAngle*radians);
-            if (light.outerAngle<=light.innerAngle || light.innerCos<=light.outerCos)
-                throw std::invalid_argument("expected 0 <= InnerAngle < OuterAngle <= 180");
-        } else if ((light.type==LightType::point && fields.contains("direction")) || fields.contains("innerangle") || fields.contains("outerangle"))
-            throw std::invalid_argument("cone fields require Type=Spot");
-        next[item.lot].push_back(item);
-    };
-    try {
-        while (std::getline(input,line)) {
-            ++row;
-            line=trim(line.substr(0,line.find(';')));
-            if (line.empty() || line.front()=='#') continue;
-            if (line.front()=='[' && line.back()==']') {
-                finish();
-                section=trim(line.substr(1,line.size()-2));
-                fields.clear();
-                item={};
-                if (section.empty()) throw std::invalid_argument("section");
-                continue;
-            }
-            auto sep=line.find('=');
-            if (section.empty() || sep==line.npos) throw std::invalid_argument("assignment");
-            auto key=trim(line.substr(0,sep)), value=trim(line.substr(sep+1));
-            for (char& ch:key) ch=char(std::tolower((unsigned char)ch));
-            if (!fields.insert(key).second) throw std::invalid_argument("duplicate key");
-            auto& light=item.light;
+    while (std::getline(input,line)) {
+        ++row;
+        line=trim(line.substr(0,line.find(';')));
+        if (line.empty() || line.front()=='#') continue;
+        if (line.front()=='[' && line.back()==']') {
+            auto name=trim(line.substr(1,line.size()-2));
+            if (name.empty()) throw std::invalid_argument("empty section at line "+std::to_string(row));
+            sections.push_back({name,row,{}});
+            continue;
+        }
+        auto sep=line.find('=');
+        if (sections.empty() || sep==line.npos)
+            throw std::invalid_argument("expected assignment at line "+std::to_string(row));
+        auto key=lower(trim(line.substr(0,sep)));
+        if (!sections.back().fields.emplace(key,Field{trim(line.substr(sep+1)),row}).second)
+            throw std::invalid_argument("duplicate "+key+" at line "+std::to_string(row));
+    }
+    if (input.bad()) throw std::runtime_error("read error");
+    return sections;
+}
+
+Attachment parseLight(const Fields& fields,bool preset) {
+    Attachment item;
+    auto& light=item.light;
+    for (const auto& [key,field]:fields) {
+        const auto& value=field.value;
+        try {
             if (key=="target") {
                 auto slash=value.find('/');
                 size_t end;
@@ -247,11 +243,79 @@ bool LightCatalog::reload() {
             else if (key=="affectunlit" && (value=="0" || value=="1")) light.unlit=value=="1";
             else if (key=="affectterrain" && (value=="0" || value=="1")) light.affectTerrain=value=="1";
             else throw std::invalid_argument("unknown key or bad switch");
+        } catch (const std::exception& e) {
+            throw std::invalid_argument(key+" at line "+std::to_string(field.row)+": "+e.what());
         }
-        finish();
-        if (input.bad()) throw std::runtime_error("read error");
+    }
+    if ((!preset && item.lot<=0) || !fields.contains("color") || item.light.radius<=0 ||
+        item.light.range<=0 || item.light.drawDistance<0 || item.light.intensity<0) throw std::invalid_argument("invalid light");
+    if (light.type!=LightType::point && !normalize(light.direction))
+        throw std::invalid_argument("invalid direction");
+    if (light.type==LightType::area) {
+        if (light.width<=0 || light.height<=0 || !orient(light.direction,light.up) ||
+            !std::isfinite(light.extent(1)) || fields.contains("radius"))
+            throw std::invalid_argument("area needs positive Width/Height, independent Up and Direction, and no Radius");
+    } else if (fields.contains("width") || fields.contains("height") || fields.contains("up") || fields.contains("twosided"))
+        throw std::invalid_argument("rectangle fields require Type=Area");
+    if (light.type==LightType::spot) {
+        if (light.innerAngle<0 || light.outerAngle>180)
+            throw std::invalid_argument("invalid spotlight direction or angle");
+        constexpr float radians=std::numbers::pi_v<float>/360;
+        light.innerCos=std::cos(light.innerAngle*radians);
+        light.outerCos=std::cos(light.outerAngle*radians);
+        if (light.outerAngle<=light.innerAngle || light.innerCos<=light.outerCos)
+            throw std::invalid_argument("expected 0 <= InnerAngle < OuterAngle <= 180");
+    } else if ((light.type==LightType::point && fields.contains("direction")) || fields.contains("innerangle") || fields.contains("outerangle"))
+        throw std::invalid_argument("cone fields require Type=Spot");
+    return item;
+}
+
+// Only referenced presets are opened. Keep raw fields until after merging so
+// local overrides are independent of key order and vectors normalize once.
+struct PresetCache {
+    std::filesystem::path directory;
+    std::unordered_map<std::string,Fields> loaded;
+
+    const Fields& get(const std::string& name) {
+        auto id=lower(name);
+        if (auto it=loaded.find(id);it!=loaded.end()) return it->second;
+        if (id.empty() || id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")!=id.npos)
+            throw std::invalid_argument("expected a preset name without a path or extension");
+        auto path=directory/(name+".ini");
+        try {
+            auto sections=readSections(path);
+            if (sections.size()!=1 || !same(sections.front().name,"Preset"))
+                throw std::invalid_argument("expected one [Preset] section");
+            auto& fields=sections.front().fields;
+            if (fields.contains("preset") || fields.contains("target"))
+                throw std::invalid_argument("Preset and Target belong in Lights.ini");
+            parseLight(fields,true);
+            return loaded.emplace(id,std::move(fields)).first->second;
+        } catch (const std::exception& e) {
+            throw std::invalid_argument("Presets/"+name+".ini: "+e.what());
+        }
+    }
+};
+}
+
+bool LightCatalog::reload() {
+    warnings.clear();
+    decltype(rules) next;
+    PresetCache presets{directory/"Presets",{}};
+    std::string context="Lights.ini";
+    try {
+        for (auto& section:readSections(directory/"Lights.ini")) {
+            context="Lights.ini line "+std::to_string(section.row)+" ["+section.name+"]";
+            auto& fields=section.fields;
+            if (auto ref=fields.extract("preset");ref) {
+                const auto& inherited=presets.get(ref.mapped().value);
+                fields.insert(inherited.begin(),inherited.end());
+            }
+            auto item=parseLight(fields,false);
+            next[item.lot].push_back(std::move(item));
+        }
     } catch (const std::exception& e) {
-        warn("Lights.ini line "+std::to_string(row)+" ["+section+"] "+e.what());
+        warn(context+": "+e.what());
         return false;
     }
     rules.swap(next);

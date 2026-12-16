@@ -122,4 +122,35 @@ int wmain(int argc,wchar_t** argv) {
         check(!c.reload() && c.resolve(visit).size()==2,"invalid panel preserves last good lights");
     }
     check(c.resolve(nullptr).empty(),"missing provider");
+
+    std::filesystem::create_directories("Presets");
+    const auto preset="Presets/Shared.ini";
+    std::ofstream(preset)<<"[Preset]\nType=Spot\nColor=255,0,0\nIntensity=2\nRange=8\n"
+                             "Direction=0,0,2\nAffectTerrain=0\n";
+    std::ofstream("Lights.ini")<<"[a]\nTarget=7393\nIntensity=3\nPreset=Shared\nAffectTerrain=1\n"
+                                   "[b]\nPreset=shared\nTarget=7393\nOffset=1,0,0\nColor=0,0,255\n";
+    check(c.reload(),"load shared spot preset");
+    auto placed=c.rules.at(7393);
+    check(placed.size()==2 && placed[0].light.type==lu::LightType::spot &&
+          placed[0].light.intensity==3 && placed[0].light.color[0]==1 && placed[0].light.affectTerrain &&
+          placed[1].light.intensity==2 && placed[1].light.color[2]==1 && !placed[1].light.affectTerrain &&
+          placed[1].light.direction==lu::XYZ{0,0,1} && placed[1].light.position[0]==1,
+          "independent overrides before and after preset");
+    std::ofstream(preset)<<"[Preset]\nColor=255,255,255\nRange=16\n";
+    check(c.reload() && c.rules.at(7393)[0].light.range==16 && c.rules.at(7393)[1].light.range==16,
+          "reread presets on reload");
+    for (auto invalid:{"[Preset]\nPreset=Shared\nColor=1,1,1\n","[Preset]\nTarget=9\nColor=1,1,1\n",
+                      "[Preset]\nColor=1,1,1\nRange=-1\n","[Wrong]\nColor=1,1,1\n",
+                      "[Preset]\nColor=1,1,1\n[Preset]\nColor=0,0,0\n","[Preset]\nColor=1,1,1\nCOLOR=2,2,2\n"}) {
+        std::ofstream(preset)<<invalid;
+        check(!c.reload() && c.rules.at(7393)[1].light.range==16 &&
+              c.warnings.begin()->find("Shared.ini")!=std::string::npos,"bad preset preserves last good lights");
+    }
+    std::ofstream(preset)<<"[Preset]\nType=Point\nColor=1,2,3\n";
+    for (auto invalid:{"Preset=Missing","Preset=../Shared","Preset=","Preset=Shared\nInnerAngle=25",
+                       "Preset=Shared\nPreset=Shared"}) {
+        std::ofstream("Lights.ini")<<"[a]\nTarget=1\nColor=1,2,3\n[b]\nTarget=2\n"<<invalid<<"\n";
+        check(!c.reload() && c.rules.size()==1 && c.rules.at(7393).size()==2,
+              "bad placement preserves last good lights");
+    }
 }

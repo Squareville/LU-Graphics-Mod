@@ -99,6 +99,34 @@ Keep Lights.ini and Data/Emitters.tsv under mods/LUGraphics with Graphics.ini. S
 Each section of Lights.ini defines one light per
 matching live render object. Multiple sections can use the same target.
 
+### Reusable light presets
+
+On 2026-12-16 the owner suggested “I would consider making each light preset its own file”.
+Each shared light has one INI under `mods/LUGraphics/Presets/`. Use a single
+`[Preset]` section and the same settings as an inline light, including Color.
+Keep Target in Lights.ini. Presets cannot reference other presets.
+
+For example, [NimbusPathLight.ini](Presets/NimbusPathLight.ini) defines the
+shared path bulb. This placement in Lights.ini changes the intensity for just
+one bulb.
+
+```ini
+[BrickAnnexGround01]
+Preset=NimbusPathLight
+Target=7309/S72__Glow
+Offset=-47.031,17.214,17.502
+Intensity=1.1
+```
+
+Use the filename without its extension. Names are case-insensitive and accept
+letters A-Z, digits, underscores and hyphens. Local fields override shared values
+regardless of key order. Omit Preset for a standalone light. Edit
+[NimbusLamppost.ini](Presets/NimbusLamppost.ini) to adjust all matching posts.
+Ctrl+Shift+L reloads placements and referenced files together. If one fails,
+the previous lights stay active. Check `Logs/LU-Lights.log` for the error.
+
+### Placement and targeting
+
 On 2026-12-15 the owner asked to “disable our lights when in the front-end/character select”.
 All local lights and their debug views are gameplay-only.
 When LUGraphics reports the front end, the renderer skips them even if equipped
@@ -198,9 +226,7 @@ through 128, smoothly reaches half power at 144, and skips the light's
 geometry replay at 160 and beyond. Range stays fixed throughout the fade.
 Omit DrawDistance or set it to 0 for unlimited draw distance.
 
-Ctrl+L toggles lighting. Ctrl+Shift+L rereads Lights.ini. A malformed file
-leaves the previous rules active. Check Logs/LU-Lights.log for configuration and
-attachment errors. Ctrl+Y cycles the views below. Lights in Debug.ini selects the startup view.
+Ctrl+L toggles lighting. Ctrl+Y cycles the views below. Lights in Debug.ini selects the startup view.
 
 | Lights | View |
 | --- | --- |
