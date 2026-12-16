@@ -1,0 +1,84 @@
+# Build and test
+
+[Documentation](README.md)
+
+Build for client 1.10.64 with MSVC Win32 using [Squareville's SDK](https://github.com/Squareville/lucurate-sdk/tree/ade4e51608494f3390e277b32fd2f28a27b56bba).
+The import definitions match the Lucurate exports used by the companion.
+
+From the repository root in PowerShell, with Visual Studio 2022 C++ and a Windows SDK,
+run each command after the previous one succeeds. Tests require a D3D9 device
+supporting 2x and 4x. Close the client before copying a release.
+
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A Win32 -DLU_SDK="C:/path/to/lucurate-sdk"
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+cpack --config build/CPackConfig.cmake -C Release -B build
+```
+
+The fixture shares device setup across feature files in `tests/`. Use
+`ctest --test-dir build -C Release --print-labels` to list available groups.
+Run one group with `ctest --test-dir build -C Release -L ssr --output-on-failure`.
+The original test names still work with `-R`.
+
+For positive bloom coverage, pass `-DLU_WORLD_FXO="C:/path/to/res/shaders/precompile/legopplighting.fxo"`
+to the configure command before building. The optional tests read the verified stock
+effect locally. They check emitted color, occlusion, zero emission, unchanged UI
+and target rebinds at each sample setting with bloom off and on. With the
+stock basicshaders.fxo alongside the world effect they also check dim, bright
+and intermediate unlit red surfaces in debug and normal rendering.
+
+For optional synthetic 4K timings, append `--bench`, `--dense` or `--plastic` to a
+configured emission fixture command from `ctest --test-dir build -C Release -N -V`.
+The dense variant adds 1024 small indexed draws. The plastic variant also varies pigment and binds a cubemap. Compare the 4, ao4 and
+mask4 cases on the same machine. These times include presentation and one
+readback per 20 timed frames. The final RGB checksum is computed outside the timed region.
+
+The fixture runs in isolated configuration directories. It checks edge coverage,
+depth occlusion, render state, target changes and recovery after a rejected reset.
+CPack checks the staged file list and creates build/LU-Graphics-dev-win32.zip.
+It includes the companion, runtime settings, data and third-party notices.
+Generate build/Objects.tsv first to include the optional ownership catalog.
+For a renderer-only build, leave LU_SDK empty and skip CPack.
+
+## MSAA probes
+
+### Multisampled MRT compatibility
+
+Build the optional Win32 probe with `cmake --build build --config Release --target mrt_probe`
+and run `build/Release/mrt_probe.exe`. It uses the system D3D9 runtime directly.
+A nonzero result means at least one combination failed. This diagnostic stays
+outside the default build, regression suite and client package.
+
+On the tested RTX 4080, indexed draws with one color surface worked at 1x,
+2x and 4x. Two through four targets worked at 1x only. Both ps_2_0 and
+ps_3_0 failed the multisampled MRT readbacks, including matched RGBA8
+surfaces. The proposed scene layout (X8R8G8B8, R32F, two A8R8G8B8 targets
+and D24S8 depth) returned black inside the triangle at 2x and 4x.
+The mod retains its current GTAO path.
+
+### Multisampled shadow receivers
+
+Run `build/Release/mrt_probe.exe --receivers` after building the optional probe.
+It replays two indexed triangles against D24S8 depth with EQUAL, then reads back
+a single target containing coverage, octahedral normal and clamped light cosine.
+A nonzero exit indicates at least one format failed linear capture or replay.
+
+On the RTX 4080 at both 2x and 4x, a half-covered pixel resolved to 188/255
+in RGBA8 red and 127/255 in alpha. FP16 preserved half coverage. Decoding the
+averaged FP16 normal gave a light cosine of 0.71 versus 0.50 when averaged
+after lighting. Even applying that average cosine to resolved brightness gave
+134/255 versus 115/255 for individually shaded faces. Depth-equal blending
+before resolve matched within one code value in both formats. This synthetic
+test uses a constant shadow and distinct depths. It does not exercise PCSS,
+coplanar draws or game performance. The camera depth capture remains single-sampled.
+
+## Distribution
+
+Distribute the mod alone. The client creates its D3D9 device before Lucurate starts. Keep d3d9.dll beside the executable and place
+the Lucurate companion, settings, data and logs in mods/LUGraphics.
+
+The package starts in normal color with shadow controls
+active and diagnostic logging off.
+
+See [INSTALL.txt](../INSTALL.txt) for installation.

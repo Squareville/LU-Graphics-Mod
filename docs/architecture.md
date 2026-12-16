@@ -1,0 +1,76 @@
+# Rendering architecture
+
+[Documentation](README.md)
+
+The client loads the 32-bit Direct3D 9 proxy beside `legouniverse.exe` automatically.
+
+The proxy owns configuration and device lifetime. MSAA substitutes paired targets for a full primary scene clear and resolves before UI rendering.
+
+The settings module reads startup defaults once. Each device keeps its own hotkey state and view overrides. The proxy applies trace requests
+at the frame boundary, while the inspector checks Ctrl+P during picking.
+
+The supplied [Graphics.ini](../Graphics.ini) enables all effects, including category-based directional shadows.
+
+Set `Samples` under `[MSAA]` to 0 (native), 2 or 4 and restart. Missing MSAA settings
+default to 4. Unrecognized values disable MSAA. If the adapter cannot support the
+requested color and depth samples, rendering stays native. See [INSTALL.txt](../INSTALL.txt) for removal. Installing another d3d9.dll in the same folder would replace it.
+
+## Settings
+
+LightingSettings groups GTAO, directional shadows, ambient specular, SSR and
+local lights as peers. ViewSelection stores the render view and the numbered
+SSR or light preview. The renderer derives a copy for each scene so debug
+views and character select leave gameplay toggles intact. Numeric render
+view IDs in draw traces retain their existing values.
+
+Use [Graphics.ini](../Graphics.ini) for effects and [ShadowCasters.ini](../ShadowCasters.ini)
+for exclusions and caster groups. All switches use 0 or 1. The built-in effect
+defaults match the shipped settings.
+
+## Frame coordination
+
+Each device owns a renderer. It tracks scene color and depth, shares shader identities across lighting, emission and tracing, and handles
+scene boundaries. A frame can contain multiple scenes.
+
+Lighting can finish before the first transparent draw. Bloom continues
+collecting emitters until the scene closes. Cancelling a scene clears both
+queues without publishing a partial replay. Device reset releases the renderer
+and its cached shader references.
+
+## Shared geometry replay
+
+The renderer selects capture options when the scene opens. GeometryReplay records compatible indexed draws, their material and binding
+state, and the camera used for replay. Shadows, ambient specular, local lights,
+SSR and GTAO share that capture. The caster inspector can replay a scene with
+no receivers. An incomplete capture is discarded for every pass that uses it.
+
+## Lighting passes
+
+The lighting coordinator saves and restores device state. It runs surface replay, directional shadows, ambient specular, local lights,
+GTAO with optional color bleed, then SSR. Debug views can exit early.
+
+Each pass owns its shaders and private textures. Shadows borrow the surface
+coverage shader for depth draws. The passes share a scene copy which they
+refresh at their own point in the frame. SSR reuses the raw visibility target
+after GTAO finishes. Resizing or reaching the existing 120-frame idle limit
+releases screen-sized textures together.
+
+## World render targets
+
+MSAA and lighting share the same full scene clear check. In addition to the
+backbuffer, a full-resolution X8R8G8B8 render texture matching the backbuffer
+with matching single-sample D24S8 depth can hold the world. The viewport and
+clear must cover the entire target. Smaller auxiliary textures stay native.
+On Nimbus Rock the mod finishes lighting and resolves into this texture
+before LU switches targets. The next full backbuffer clear in the same frame
+using that depth buffer starts LU’s own composite and skips the effects.
+This is a render-state heuristic. It does not depend on zone IDs.
+
+## Object ownership
+
+The LUGraphics companion uses the Lucurate SDK's render component startup
+callback to read the owner's object ID and templateId (LOT), the render
+component ID, and the node translation if one exists. No game pointers are
+retained. The graphics proxy can still run without the provider.
+
+See [object diagnostics](diagnostics.md#object-ownership) for logging and mesh matching.
