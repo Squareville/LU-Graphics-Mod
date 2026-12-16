@@ -260,7 +260,16 @@ On 2026-12-15 the owner approved texture identification with “Ok go ahead”.
 The loose minifig_ks.dds and the distinct 512×512 DXT5 map captured on
 Wonderland minifigs use full plastic weight for SSR. The mod matches the
 base mip by SHA-256 and caches the result on the texture. Other maps,
-including cape_cloth_gloss.dds, retain their alpha response. Ctrl+F12 records matches in stockMinifigGloss\nand the first observation of each map in glossInfo (size, format, pool, usage and SHA-256).
+including cape_cloth_gloss.dds, retain their alpha response. Ctrl+F12 records
+matches in stockMinifigGloss and the first observation of each map in
+glossInfo (size, format, pool, usage and SHA-256). The draw trace also
+records shader eligibility, material scale, fog state and ssrWeight.
+This weight is a material probe before per-pixel masking and fog attenuation.
+
+Starbase 3001 uses equal linear fog distances of 1000. Lighting replay
+treats equal positive endpoints as a hard cutoff. Surfaces closer than
+the cutoff remain eligible for SSR. Reversed ranges are still rejected.
+
 Specular RGB remains independent. The 22 metallic pairs use normals in TEXCOORD2, 3 or 4.
 The metallic finish is inferred from the noise sampler. The client supplies
 no explicit finish label. The original cubemap remains visible on a miss.

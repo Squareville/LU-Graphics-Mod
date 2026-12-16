@@ -1,6 +1,7 @@
 #include "msaa.h"
 #include "trace_vertices.h"
 #include "gtao.h"
+#include <bit>
 #include <cstdio>
 #include <initializer_list>
 #include <cstdlib>
@@ -1026,6 +1027,7 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
         }
         const bool ssr=mask>=8 && !points;
         const bool highlight=mask>=5 && !ssr && !points;
+        const bool fogMask=mask==10 && (scene==6 || scene==8 || scene==9);
         const bool dual=mask==10 && scene==3;
         const bool minifigMap=mask==10 && scene<2;
         const bool mapped=minifigMap || dual || ((highlight || mask==10) && scene==2);
@@ -1035,7 +1037,8 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
         const bool contact=plastic && scene==3;
         const bool pavement=(plastic || mask==13) && scene==4;
         if (ssr) {
-            if (!pavement && !contact && !grazing && (mask==11 ? scene>2 : mask==10 ? !mapped : scene!=0)) continue;
+            const bool materialScene=mask==11 ? scene<=2 : mask==10 ? mapped || fogMask : scene==0;
+            if (!pavement && !contact && !grazing && !materialScene) continue;
             if (dual) {
                 // Stock two-UV plastic. Reverse UV0 to catch accidental reuse for gloss.
                 DWORD mv[296]{},mp[469]{};
@@ -1093,6 +1096,16 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
         check(api->CreateStateBlock(d,D3DSBT_ALL,&held), "save AO test");
         Com<IDirect3DStateBlock9> restore(held);
         check(api->SetTransform(d,D3DTS_PROJECTION,&projection), "perspective");
+        if (fogMask) {
+            // Starbase 3001 sets both linear fog distances to 1000. Also
+            // exercise a cutoff in front of the receiver and a reversed range.
+            float end=scene==6 ? 1000.f : .25f;
+            float start=scene==9 ? 1000.f : end;
+            check(api->SetRenderState(d,D3DRS_FOGENABLE,TRUE),"enable fog");
+            check(api->SetRenderState(d,D3DRS_FOGTABLEMODE,D3DFOG_LINEAR),"linear fog");
+            check(api->SetRenderState(d,D3DRS_FOGSTART,std::bit_cast<DWORD>(start)),"fog start");
+            check(api->SetRenderState(d,D3DRS_FOGEND,std::bit_cast<DWORD>(end)),"fog end");
+        }
         if (mask==11 && scene) {
             // Pinned polished and noise-mapped metallic shader pairs.
             std::wstring metal(path);
@@ -1344,7 +1357,9 @@ void test_bloom(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool deb
             auto redAt=[&](UINT percent){return (row[width*percent/100]>>16)&255;};
             std::printf("SSR %d left=%lu middle=%lu reflected=%lu edge=%lu tail=%lu far=%lu\n",
                 mask,redAt(42),flat,redAt(58),redAt(60),redAt(61),redAt(70));
-            if (mask==16) {
+            if (fogMask) {
+                require(redAt(58)==(scene==6 ? 255u : 0u),"SSR mask with equal or reversed fog distances");
+            } else if (mask==16) {
                 unsigned hits=0,misses=0;
                 for (UINT x=width*52/100;x<width*70/100;++x) {
                     if ((row[x]&0xff00)==0xff00) ++hits;

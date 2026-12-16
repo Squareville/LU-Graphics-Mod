@@ -2,6 +2,7 @@
 #include "gtao.h"
 #include "trace_vertices.h"
 #include "../tools/lot_probe/bindings.h"
+#include <bit>
 #include <cstdio>
 #include <unordered_map>
 #include <unordered_set>
@@ -60,7 +61,8 @@ public:
         if (swprintf_s(path,L"%sLU-draws-%lu-%llu.csv",dir,GetCurrentProcessId(),start)<0 ||
             _wfopen_s(&file,path,L"wbx")) return;
         fputs("frame,ms,draw,scene,kind,type,base,min,vertices,start,primitives,vb,ib,offset,stride,vbUsage,ibUsage,"
-              "texture0,texture1,depth,write,zfunc,alphaTest,alphaFunc,alphaRef,blend,src,dst,cull,ps,vs,category,x,y,z,stockMinifigGloss,glossInfo\n",file);
+              "texture0,texture1,depth,write,zfunc,alphaTest,alphaFunc,alphaRef,blend,src,dst,cull,ps,vs,category,x,y,z,stockMinifigGloss,glossInfo,"
+              "reflective,materialScale,fogEnabled,fogTable,fogVertex,fogStart,fogEnd,fogDensity,ssrWeight\n",file);
         if (swprintf_s(path,L"%sLU-targets-%lu-%llu.csv",dir,GetCurrentProcessId(),start)>=0 &&
             !_wfopen_s(&targets,path,L"wbx"))
             fputs("frame,ms,draw,event,slot,surface,texture,width,height,format,samples,backbuffer,"
@@ -216,7 +218,25 @@ public:
         float xyz[3]{};
         if (m && modelOrigin(d,m->clip,xyz)) fprintf(file,",%.6g,%.6g,%.6g",xyz[0],xyz[1],xyz[2]);
         else fputs(",,,",file);
-        fprintf(file,",%d,%s\n",int(stockGloss),info);
+        fprintf(file,",%d,%s,%d",int(stockGloss),info,int(m && m->reflective()));
+        float scale[4]{1};
+        if (m && (m->terrain<0 || SUCCEEDED(api->GetPixelShaderConstantF(d,m->terrain,scale,1))))
+            fprintf(file,",%.9g",scale[0]);
+        else fputc(',',file);
+        for (auto key : {D3DRS_FOGENABLE,D3DRS_FOGTABLEMODE,D3DRS_FOGVERTEXMODE,
+                         D3DRS_FOGSTART,D3DRS_FOGEND,D3DRS_FOGDENSITY}) {
+            DWORD value=0;
+            if (FAILED(api->GetRenderState(d,key,&value))) fputc(',',file);
+            else if (key==D3DRS_FOGSTART || key==D3DRS_FOGEND || key==D3DRS_FOGDENSITY)
+                fprintf(file,",%.9g",std::bit_cast<float>(value));
+            else fprintf(file,",%lu",value);
+        }
+        AoState probe{};
+        if (m && m->reflective()) {
+            probe.material=m;
+            probe.captureLighting(d,false,false,true,false);
+        }
+        fprintf(file,",%.9g\n",probe.reflection);
     }
 };
 }

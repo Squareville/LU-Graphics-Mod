@@ -85,9 +85,17 @@ void AoState::captureLighting(IDirect3DDevice9* d,bool needRim,bool specular,boo
             FAILED(api->GetRenderState(d,D3DRS_FOGSTART,&start)) ||
             FAILED(api->GetRenderState(d,D3DRS_FOGEND,&end))) return;
         float a=std::bit_cast<float>(start), b=std::bit_cast<float>(end);
-        if (!std::isfinite(a) || !std::isfinite(b) || b<=a) return;
-        fog[0]=-1.f/(b-a);
-        fog[1]=b/(b-a);
+        if (!std::isfinite(a) || !std::isfinite(b) || b<a) return;
+        // Starbase 3001 uses 1000 for both endpoints. Represent a hard
+        // cutoff with one float step so the existing linear shaders work.
+        if (a==b) {
+            if (b<=0) return;
+            a=std::nextafter(b,0.f);
+        }
+        float slope=-1.f/(b-a), intercept=b/(b-a);
+        if (!std::isfinite(slope) || !std::isfinite(intercept)) return;
+        fog[0]=slope;
+        fog[1]=intercept;
     }
     float scale[4]{1};
     if (m.terrain>=0 && FAILED(api->GetPixelShaderConstantF(d,m.terrain,scale,1))) return;

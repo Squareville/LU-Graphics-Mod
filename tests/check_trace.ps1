@@ -10,6 +10,9 @@ if($LASTEXITCODE){throw 'Fixture failed'}
 $file=Get-ChildItem $dir -Filter 'LU-draws-*.csv' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if(!$file -or @(Get-ChildItem $dir -Filter 'LU-draws-*.csv').Count -le $before){ throw 'missing trace' }
 $rows=Import-Csv $file.FullName
+if($view -eq 10 -and !($rows | Where-Object { $_.reflective -eq '1' -and $_.fogEnabled -eq '0' -and $_.ssrWeight -eq '1' })){
+    throw 'Missing reflective material probe in the draw trace'
+}
 $passes=Import-Csv ($file.FullName.Replace('LU-draws-','LU-shadows-'))
 if($view -eq 10 -and !($passes | Where-Object { $_.found -eq '1' -and [int]$_.selected -gt 0 -and $_.shadowHR -eq '00000000' -and $_.ready -eq '1' })){ throw 'missing shadow result' }
 if($view -eq 2 -and ($passes | Where-Object { $_.ready -eq '1' })){ throw 'disabled shadows marked ready' }
