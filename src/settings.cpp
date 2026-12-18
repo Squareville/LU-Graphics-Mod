@@ -18,7 +18,13 @@ static D3DMULTISAMPLE_TYPE readSettings(Settings& config) {
     auto percent=[&](const wchar_t* section,const wchar_t* key,UINT fallback) {
         return .01f*option(section,key,fallback,0,100);
     };
-    config.bloom=enabled(L"Bloom");
+    auto scale=[&](const wchar_t* section,const wchar_t* key,UINT low) {
+        return .01f*option(section,key,100,low,200);
+    };
+    config.bloom.enabled=enabled(L"Bloom");
+    config.bloom.radius=scale(L"Bloom",L"Radius",1);
+    config.bloom.intensity=scale(L"Bloom",L"Intensity",0);
+    config.lighting.gtao.radius*=scale(L"GTAO",L"Radius",1);
     config.lighting.gtao.enabled=enabled(L"GTAO");
     config.lighting.gtao.strength=percent(L"GTAO",L"Strength",70);
     config.lighting.gtao.colorBleed=config.lighting.gtao.enabled ? percent(L"GTAO",L"ColorBleed",100) : 0.f;
@@ -70,7 +76,7 @@ static D3DMULTISAMPLE_TYPE readSettings(Settings& config) {
     else if (ao==1) config.debug.view.mode=RenderView::gtaoOnly;
     else if (ao==2) config.debug.view.mode=RenderView::fresnel;
     else if (ao==3) config.debug.view.mode=RenderView::colorBleed;
-    else config.debug.emission=config.bloom && preview(L"Bloom",1);
+    else config.debug.emission=config.bloom.enabled && preview(L"Bloom",1);
 
     auto distance=[&](const wchar_t* key,float fallback) {
         wchar_t text[32]{};

@@ -1,6 +1,6 @@
 # The check number selects the expected result in materialTest.
 function(material_case feature mode expected check)
-    cmake_parse_arguments(CASE "BLOOM;GTAO;EMISSION" "BLEED;AO_VIEW;SPEC_VIEW;SSR_VIEW;SETTINGS" "" ${ARGN})
+    cmake_parse_arguments(CASE "BLOOM;GTAO;EMISSION" "BLEED;AO_VIEW;SPEC_VIEW;SSR_VIEW;SETTINGS;HALO" "" ${ARGN})
     if(CASE_UNPARSED_ARGUMENTS OR CASE_KEYWORDS_MISSING_VALUES)
         message(FATAL_ERROR "Invalid material case ${mode}")
     endif()
@@ -25,7 +25,7 @@ function(material_case feature mode expected check)
             set(samples invalid)
         endif()
         fixture_settings("${dir}"
-            "[MSAA]\nSamples=${samples}\n[Bloom]\nEnabled=${CASE_BLOOM}\n[GTAO]\nEnabled=${CASE_GTAO}\nStrength=50\nColorBleed=${CASE_BLEED}\n${CASE_SETTINGS}"
+            "[MSAA]\nSamples=${samples}\n[Bloom]\nEnabled=${CASE_BLOOM}\n${CASE_HALO}[GTAO]\nEnabled=${CASE_GTAO}\nStrength=50\nColorBleed=${CASE_BLEED}\n${CASE_SETTINGS}"
             "Bloom=${CASE_EMISSION}\nGTAO=${CASE_AO_VIEW}\nAmbientSpecular=${CASE_SPEC_VIEW}\nSSR=${CASE_SSR_VIEW}\n")
     endif()
     if(NOT CASE_EMISSION)
@@ -52,6 +52,8 @@ material_case(msaa invalid 0 0)
 material_case(defaults default 4 12 BLOOM)
 material_case(defaults shipped 4 12 BLOOM)
 
+material_case("bloom;gtao" tuned 0 -1 BLOOM GTAO HALO "Radius=150\nIntensity=50\n" SETTINGS "Radius=1\n")
+material_case("bloom;gtao" out-of-range 0 0 BLOOM GTAO HALO "Radius=201\nIntensity=201\n" SETTINGS "Radius=0\n")
 material_series(bloom bloom 0 BLOOM)
 material_series(bloom debug 0 BLOOM EMISSION)
 material_series(gtao ao 0 GTAO)

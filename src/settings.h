@@ -25,9 +25,13 @@ struct ViewSelection {
     }
 };
 
+struct BloomSettings {
+    bool enabled=false;
+    float radius=1, intensity=1;
+};
 struct GtaoSettings {
     bool enabled=false;
-    float strength=.5f, colorBleed=0;
+    float strength=.5f, colorBleed=0, radius=1.3f;
 };
 struct Catalog;
 struct SpecularSettings {
@@ -71,12 +75,12 @@ struct Diagnostics {
 
 struct Settings {
     D3DMULTISAMPLE_TYPE samples=D3DMULTISAMPLE_NONE;
-    bool bloom=false;
+    BloomSettings bloom;
     Diagnostics debug;
     LightingSettings lighting;
 
     bool needsReplay() const { return lighting.enabled() || debug.needsReplay(); }
-    bool active() const { return bloom || needsReplay() || samples!=D3DMULTISAMPLE_NONE; }
+    bool active() const { return bloom.enabled || needsReplay() || samples!=D3DMULTISAMPLE_NONE; }
 };
 
 const Settings& startupSettings();

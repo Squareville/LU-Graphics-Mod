@@ -9,7 +9,7 @@
 namespace lu {
 struct Renderer {
     ViewSelection view;
-    bool bloomEnabled=false, showEmission=false, lightingDone=false;
+    bool showEmission=false, lightingDone=false;
     Bloom bloom;
     std::unique_ptr<Lighting> lighting;
     ShaderCache<IDirect3DPixelShader9> pixels;
@@ -34,7 +34,7 @@ struct Renderer {
 Renderer* create_renderer(const Settings& defaults) noexcept {
     auto* renderer=new (std::nothrow) Renderer;
     if (renderer) {
-        renderer->bloomEnabled=defaults.bloom;
+        renderer->bloom.settings=defaults.bloom;
         if (defaults.needsReplay()) renderer->lighting.reset(new (std::nothrow) Lighting);
     }
     return renderer;
@@ -246,7 +246,7 @@ void record_indexed(Renderer* frame, IDirect3DDevice9* d, D3DPRIMITIVETYPE type,
             frame->lighting->geometry.record(d,frame->pixel,vertex,{{},type,base,min,vertices,start,count});
         }
     }
-    if (frame->bloomEnabled && !diagnostic(frame->view.mode) &&
+    if (frame->bloom.settings.enabled && !diagnostic(frame->view.mode) &&
         !frame->bloom.record(d,frame->pixel,vertex,frame->vertices,{{},type,base,min,vertices,start,count}))
         cancel_scene(frame);
 } catch (const std::bad_alloc&) { cancel_scene(frame); }

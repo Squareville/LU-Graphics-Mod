@@ -65,6 +65,7 @@ float4 DebugEmission(float2 uv : TEXCOORD0) : COLOR0
     return float4(gray.xxx, 1);
 }
 
+float4 BloomGain : register(c0);
 float4 ComposeAuthored(float2 uv : TEXCOORD0) : COLOR0
 {
     float3 stock = tex2D(Scene, uv).rgb;
@@ -72,7 +73,7 @@ float4 ComposeAuthored(float2 uv : TEXCOORD0) : COLOR0
                 + 0.070 * tex2D(NearHalo, uv).rgb
                 + 0.190 * tex2D(MidHalo, uv).rgb
                 + 0.408 * tex2D(FarHalo, uv).rgb;
-    halo *= 1.125;
+    halo *= 1.125 * BloomGain.x;
     // Compress the halo into the remaining headroom without scaling the stock image.
     float room = saturate(1 - max(stock.r, max(stock.g, stock.b)));
     halo *= room / max(room + max(halo.r, max(halo.g, halo.b)), 1e-6);

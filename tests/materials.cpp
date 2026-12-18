@@ -4,6 +4,9 @@ namespace fixture {
 // Exercise the production hash policy with the original rigid brick shader pair.
 // CMake verifies the FXO digest. No game shader bytes are shipped with the mod.
 void materialTest(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool debug, const wchar_t* basic, bool ao, int mask, int bench, bool gameplay) {
+    // The tuned fixture uses a subpixel AO radius and a wider, dimmer halo.
+    const bool tuned=mask==-1;
+    if (tuned) { mask=0; ao=false; }
     auto* api = d->lpVtbl;
     FILE* file = nullptr;
     require(!_wfopen_s(&file, path, L"rb"), "open world effect");
@@ -681,7 +684,10 @@ void materialTest(IDirect3DDevice9* d, const wchar_t* path, bool enabled, bool d
             }
             std::printf("maximum halo step %lu\n",maxStep);
             require(maxStep <= 4, "uneven halo falloff");
-            require(redAt(3) >= 60 && redAt(3) <= 64, "unexpected bloom intensity at the edge");
+            if (tuned) {
+                require(redAt(3)>=33 && redAt(3)<=40,"half bloom intensity");
+                require(redAt(64)>0,"wider bloom radius");
+            } else require(redAt(3) >= 60 && redAt(3) <= 64, "unexpected bloom intensity at the edge");
             std::printf("edge red at 1, 8, 24, 64 pixels: %lu %lu %lu %lu\n",
                         redAt(1), redAt(8), redAt(24), redAt(64));
         }

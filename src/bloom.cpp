@@ -125,7 +125,7 @@ HRESULT qualify_emissive_material(IDirect3DDevice9* device, EmissiveMaterial mat
 }
 
 HRESULT render(IDirect3DDevice9* device, IDirect3DSurface9* color, std::span<const IndexedReplay> draws,
-               std::span<const EmissiveMaterial> materials, BloomWorkspace& work, bool debug) {
+               std::span<const EmissiveMaterial> materials, BloomWorkspace& work, const BloomSettings& settings, bool debug) {
     if (!color || (!debug && draws.empty()) || draws.size() != materials.size()) return E_INVALIDARG;
     auto* api = device->lpVtbl;
     D3DSURFACE_DESC desc{}, ds{};
@@ -213,8 +213,8 @@ HRESULT render(IDirect3DDevice9* device, IDirect3DSurface9* color, std::span<con
             const auto& input = targets.levels[i - 1];
             pass(level, work.decimate.get(), input, pixel(input.width), pixel(input.height));
         }
-        pass(targets.horizontal[i], work.blur.get(), level, pixel(level.width), 0);
-        pass(level, work.blur.get(), targets.horizontal[i], 0, pixel(level.height));
+        pass(targets.horizontal[i], work.blur.get(), level, settings.radius * pixel(level.width), 0);
+        pass(level, work.blur.get(), targets.horizontal[i], 0, settings.radius * pixel(level.height));
     }
     IDirect3DTexture9* const wide[]{targets.levels[1].texture.get(), targets.levels[2].texture.get(),
                                   targets.levels[3].texture.get()};
@@ -223,8 +223,9 @@ HRESULT render(IDirect3DDevice9* device, IDirect3DSurface9* color, std::span<con
         hr = draw_pixel_pass(device, color, desc.Width, desc.Height, work.debug.get(),
             targets.scene.texture.get(), D3DTEXF_POINT, active, targets.levels[0].texture.get());
     }
+    const float gain[]{settings.intensity, 0, 0, 0};
     if (SUCCEEDED(hr) && !debug) hr = draw_pixel_pass(device, targets.output.surface.get(), desc.Width, desc.Height,
-        work.compose.get(), targets.scene.texture.get(), D3DTEXF_LINEAR, {}, targets.levels[0].texture.get(), false, wide);
+        work.compose.get(), targets.scene.texture.get(), D3DTEXF_LINEAR, gain, targets.levels[0].texture.get(), false, wide);
 
     // Keep original samples untouched outside the halo. Do not write scene depth.
     if (SUCCEEDED(hr) && !debug) hr = draw_pixel_pass(device, color, desc.Width, desc.Height,
@@ -380,7 +381,7 @@ void Bloom::finish(IDirect3DDevice9* d, IDirect3DSurface9* scene, bool debug) {
     if (!debug && !pending()) return;
     used=true;
     try {
-        render(d,scene,draws,materials,work,debug);
+        render(d,scene,draws,materials,work,settings,debug);
     } catch (const std::bad_alloc&) {}
 }
 

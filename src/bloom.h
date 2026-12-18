@@ -1,5 +1,6 @@
 #pragma once
 #include "passes.h"
+#include "settings.h"
 #include <string_view>
 #include <vector>
 
@@ -31,6 +32,7 @@ class Bloom {
     bool used=false;
 
 public:
+    BloomSettings settings;
     bool pending() const { return !draws.empty(); }
     void clear() { draws.clear(); materials.clear(); }
     // False means the replay is incomplete and the scene must be discarded.

@@ -46,7 +46,7 @@ HRESULT GtaoPass::render(const LightingFrame& frame,bool mrt,bool useBounce) {
     const auto w=geometry.width, h=geometry.height;
     HRESULT status;
     const float params[]{projection._33,projection._43,1/projection._11,1/projection._22,
-                         1.f/w,1.f/h,1.3f,isolated ? 1.f : 0.f};
+                         1.f/w,1.f/h,effects.gtao.radius,isolated ? 1.f : 0.f};
     IDirect3DTexture9* const inputs[]{t.coverage.texture.get(),t.scene.texture.get()};
     if (FAILED(status=draw_pixel_pass(d,visibility.surface.get(),w,h,normals.get(),t.linear.texture.get(),D3DTEXF_POINT,params)) ||
         FAILED(status = draw_pixel_pass(d,t.raw.surface.get(),w,h,useBounce ? bounce.get() : horizons.get(),t.linear.texture.get(),

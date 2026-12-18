@@ -163,7 +163,7 @@ HRESULT STDMETHODCALLTYPE Clear(IDirect3DDevice9* iface, DWORD count, const D3DR
     const auto status = native->lpVtbl->Clear(native, count, rects, flags, color, z, stencil);
     if (SUCCEEDED(status) && proxy->available) {
         const auto& defaults=*proxy->factory->defaults;
-        if (defaults.bloom || defaults.needsReplay()) {
+        if (defaults.bloom.enabled || defaults.needsReplay()) {
             if (!proxy->renderer) proxy->renderer = lu::create_renderer(defaults);
             if (proxy->checkCapture && proxy->renderer) {
                 proxy->checkCapture=false;

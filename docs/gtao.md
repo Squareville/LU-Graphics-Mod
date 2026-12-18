@@ -11,8 +11,9 @@ diagnostic view bypasses GTAO.
 
 GTAO replays eligible geometry once into a full-resolution INTZ depth buffer and a texture holding surface normals and receive weights.
 
-The horizon pass uses a 1.3 view-unit radius for both occlusion and color bleed,
-with the existing 96-pixel cap, four angular slices and five samples per side. A depth-aware 5x5 filter smooths the result.
+`Radius` under `[GTAO]` scales the sampling distance for both occlusion and color bleed.
+It accepts 1-200 percent. The default of 100 corresponds to 1.3 view units.
+The horizon pass keeps its 96-pixel cap, four angular slices and five samples per side. A depth-aware 5x5 filter smooths the result.
 
 Strength controls darkening independently from bounce. It accepts 0 to 100
 and defaults to 70. Restart after editing. Use `Enabled=0` to disable both passes.

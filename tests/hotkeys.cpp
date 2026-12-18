@@ -22,7 +22,7 @@ int main() {
     defaults.lighting.ssr.enabled=defaults.lighting.lights.enabled=true;
     defaults.lighting.shadows.enabled=true;
     defaults.lighting.gtao.colorBleed=.75f;
-    defaults.bloom=defaults.lighting.gtao.enabled=true;
+    defaults.bloom.enabled=defaults.lighting.gtao.enabled=true;
     Controls controls(defaults);
     auto frame=[&](int k) { key=k; return controls.update(defaults); };
     auto tap=[&](int k) { frame(0); return frame(k); };

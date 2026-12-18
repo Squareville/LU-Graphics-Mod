@@ -128,7 +128,7 @@ TraceAction Controls::update(const Settings& defaults) {
                         view.mode == RenderView::coverage ? RenderView::fresnel :
                         view.mode == RenderView::fresnel ? RenderView::normal : RenderView::gtaoApplied};
     }
-    if (defaults.bloom && pressed(VK_F9)) {
+    if (defaults.bloom.enabled && pressed(VK_F9)) {
         showEmission = !showEmission;
         view={RenderView::normal};
     }
