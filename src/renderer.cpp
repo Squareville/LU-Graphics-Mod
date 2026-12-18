@@ -38,7 +38,7 @@ Renderer* create_renderer(const Settings& defaults) noexcept {
     auto* renderer=new (std::nothrow) Renderer;
     if (renderer) {
         renderer->bloom.settings=defaults.bloom;
-        renderer->camera.vignette=defaults.vignette;
+        renderer->camera.settings=defaults.camera;
         if (defaults.needsReplay()) renderer->lighting.reset(new (std::nothrow) Lighting);
     }
     return renderer;
@@ -83,6 +83,7 @@ void present_frame(Renderer* frame,IDirect3DDevice9* device) {
     if (!frame) return;
     cancel_scene(frame);
     frame->trace.present(device);
+    ++frame->camera.frameIndex;
     frame->bloom.present();
     if (frame->lighting) frame->lighting->present();
 }
@@ -225,7 +226,7 @@ void before_draw(Renderer* frame, IDirect3DDevice9* d) {
     }
     // Publish before projected/UI passes or a transition to a depth-free overlay.
     DWORD z = 0;
-    const bool camera=frame->camera.vignette.active() && !frame->showEmission && !diagnostic(frame->view.mode);
+    const bool camera=frame->camera.settings.active() && !frame->showEmission && !diagnostic(frame->view.mode);
     const bool pending=frame->pending();
     const bool depthKnown=(camera || pending) && SUCCEEDED(api->GetRenderState(d,D3DRS_ZENABLE,&z));
     if (frame->pixel == "c94b7f6336c3c9e78592bd277d8d9e7504d3567525121c2fb4be40adacfa76d8" ||

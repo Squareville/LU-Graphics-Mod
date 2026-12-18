@@ -37,8 +37,11 @@ scene boundaries. A frame can contain multiple scenes.
 Lighting can finish before the first transparent draw. Bloom continues
 collecting emitters until the scene closes. The camera pass runs after bloom
 on scenes with depth-tested draws, before the overlay that closes the scene.
-It resolves scene color once and skips isolated diagnostic views. With no
-active camera effects it allocates no targets and issues no draws.
+It resolves scene color once for chromatic aberration, vignette and film grain,
+in that order. Channel separation increases toward the edges. Grain changes
+once per presented frame and fades toward black and white. At 100% size
+its grid has 1080 rows at any resolution. The pass skips isolated diagnostic
+views and allocates no targets when all three effects are off.
 
 Bokeh replaces the client's fullscreen blur draw after the scene closes.
 The original pixel shader's eight animated UV offsets determine the disk

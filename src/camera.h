@@ -4,7 +4,8 @@
 
 namespace lu {
 struct Camera {
-    VignetteSettings vignette;
+    CameraSettings settings;
+    unsigned frameIndex=0;
     Com<IDirect3DVertexShader9> bokehVS;
     Com<IDirect3DPixelShader9> bokehPS;
     bool drawBokeh(IDirect3DDevice9*,float scale,float& radius);

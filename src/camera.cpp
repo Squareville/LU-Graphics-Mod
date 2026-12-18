@@ -79,8 +79,14 @@ HRESULT Camera::render(IDirect3DDevice9* device, IDirect3DSurface9* color, IDire
     IDirect3DStateBlock9* block=nullptr;
     if (FAILED(hr=api->CreateStateBlock(device,D3DSBT_ALL,&block))) return hr;
     Com<IDirect3DStateBlock9> saved(block);
-    const float params[]={vignette.strength,vignette.radius,vignette.softness,0};
-    hr=draw_pixel_pass(device,color,desc.Width,desc.Height,shader.get(),input.texture.get(),D3DTEXF_POINT,params);
+    // One grain cell per pixel at 1080p and 100% size. Keep the seed
+    // constant across scenes within the same presented frame.
+    const float cells=1080.f/settings.grainSize;
+    const float seed=float((frameIndex*2654435769u)>>16)/65536.f;
+    const float params[]={settings.vignette,settings.radius,settings.softness,settings.aberration,
+                          settings.grain,seed,cells*desc.Width/desc.Height,cells};
+    const auto filter=settings.aberration>0 ? D3DTEXF_LINEAR : D3DTEXF_POINT;
+    hr=draw_pixel_pass(device,color,desc.Width,desc.Height,shader.get(),input.texture.get(),filter,params);
     for (auto status : {api->SetDepthStencilSurface(device,depth),block->lpVtbl->Apply(block),
                         api->SetViewport(device,&view)})
         if (SUCCEEDED(hr) && FAILED(status)) hr=status;

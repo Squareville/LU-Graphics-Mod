@@ -70,10 +70,12 @@ int wmain(int argc, wchar_t** argv) {
     if (bokeh) { bokehTest(device,argv[3],_wtoi(argv[4])); return 0; }
     if (argc==3 && !wcscmp(argv[2],L"reconstruct")) { reconstructionTest(device); return 0; }
     if (argc==3 && !wcscmp(argv[2],L"spatial")) { spatialTest(device); return 0; }
-    if (argc==3 && !wcscmp(argv[2],L"camera")) {
-        cameraTest(device);
+    if (argc==3 && !wcsncmp(argv[2],L"camera",6)) {
+        cameraTest(device,argv[2],1);
+        p.BackBufferWidth*=2;
+        p.BackBufferHeight*=2;
         check(device->lpVtbl->Reset(device,&p),"camera reset");
-        cameraTest(device);
+        cameraTest(device,argv[2],2);
         return 0;
     }
     if (argc==3 && !wcscmp(argv[2],L"trace")) { traceTest(device); return 0; }
