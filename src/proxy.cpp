@@ -1,5 +1,6 @@
 #include "renderer.h"
 #include "hotkeys.h"
+#include "lod.h"
 #include "../shared/mod_paths.h"
 #include <atomic>
 #include <string>
@@ -71,6 +72,7 @@ ULONG STDMETHODCALLTYPE DeviceRelease(IDirect3DDevice9* iface) {
     proxy->native->lpVtbl->Release(proxy->native);
     const ULONG remaining = --proxy->references;
     if (!remaining) {
+        if (proxy->factory->defaults->lodDistance!=100) lu::lod::setDistance(100);
         FactoryRelease(&proxy->factory->iface);
         delete proxy;
     }
@@ -125,7 +127,10 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* iface, const RECT* src, cons
     proxy->msaa.finish(native);
     proxy->msaa.intermediateDepth.reset();
 
-    const auto trace=proxy->controls.update(*proxy->factory->defaults);
+    const auto& defaults=*proxy->factory->defaults;
+    const bool vanilla=proxy->controls.vanilla;
+    const auto trace=proxy->controls.update(defaults);
+    if (vanilla!=proxy->controls.vanilla) lu::lod::setDistance(proxy->controls.lodDistance(defaults));
     if (trace==lu::TraceAction::stop) lu::stop_trace(proxy->renderer);
     if (trace==lu::TraceAction::start) proxy->capture();
     const bool inspecting=!proxy->controls.vanilla && proxy->controls.view.mode==lu::RenderView::casters;
@@ -383,6 +388,7 @@ HRESULT STDMETHODCALLTYPE CreateDevice(IDirect3D9* iface, UINT adapter, D3DDEVTY
     const auto status = native->lpVtbl->CreateDevice(native, adapter, type, window, behavior, parameters, result);
     if (SUCCEEDED(status) && result && *result) {
         if (auto* proxy = new (std::nothrow) DeviceProxy{{&device_table}, *result, factory}) {
+            lu::lod::setDistance(factory->defaults->lodDistance);
             AddRef<FactoryProxy>(iface);
             *result = &proxy->iface;
         }

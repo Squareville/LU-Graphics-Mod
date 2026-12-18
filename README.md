@@ -19,6 +19,8 @@ login and character selection require Lucurate.
 Press **Ctrl+0** to compare with the original graphics. Press it again to switch back.
 
 Edit `mods/lugraphics/graphics.ini` and restart the game to change settings.
+On client 1.10.64, mesh LOD distances default to 400%. Set `Distance=100`
+under `[LOD]` to use the game's normal detail transitions.
 
 [Technical reference](docs/README.md) · [Build and test](docs/development.md)
 

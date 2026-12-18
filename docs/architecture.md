@@ -11,7 +11,7 @@ The proxy owns configuration and device lifetime. MSAA substitutes paired target
 The settings module reads startup defaults once. Each device keeps its own hotkey state and view overrides. The proxy applies trace requests
 at the frame boundary, while the inspector checks Ctrl+P during picking.
 
-The supplied [graphics.ini](../graphics.ini) enables all effects except directional shadows.
+The supplied [graphics.ini](../graphics.ini) leaves directional shadows, vignette, chromatic aberration and film grain off.
 
 Set `Samples` under `[MSAA]` to 0 (native), 2 or 4 and restart. Missing MSAA settings
 default to 4. Unrecognized values disable MSAA. If the adapter cannot support the
@@ -28,6 +28,19 @@ view IDs in draw traces retain their existing values.
 Use [graphics.ini](../graphics.ini) for effects and [shadowcasters.ini](../shadowcasters.ini)
 for exclusions and caster groups. All switches use 0 or 1. The built-in effect
 defaults match the shipped settings.
+
+## Mesh LOD distance
+
+`[LOD]` accepts `Distance` from 10 to 1000 percent, “with 400% as the default” (2026-12-18).
+At 400%, a mesh with transitions at 25 and 50 units switches at 100 and 200.
+The client still controls visibility, fog, terrain detail and animation.
+
+On 1.10.64 the proxy checks the executable timestamp, image size and original
+`NiRangeLODData` selector before installing a process-local wrapper. It passes
+the original selector a private copy of the camera fields with the native skew
+multiplied by `100 / Distance`. At 100% or with Ctrl+0 the original camera
+passes through unchanged. Other builds and existing selector replacements
+keep their own behavior. The mod never edits `lwo.xml` or NIF assets.
 
 ## Frame coordination
 

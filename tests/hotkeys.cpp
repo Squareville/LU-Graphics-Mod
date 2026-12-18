@@ -1,4 +1,5 @@
 #include "hotkeys.h"
+#include "lod.h"
 #include "keyboard.h"
 #include <cstdio>
 
@@ -8,10 +9,31 @@ bool lu::gameFocused() { return focused; }
 bool lu::keyDown(int code) { return code==VK_CONTROL ? ctrl : code==key; }
 
 #define CHECK(expr) do { if (!(expr)) { std::puts(#expr); return 1; } } while (0)
+// Rank 3 Knight gear switches at 25 and 50 units. The client applies
+// the camera's skew to the projected distance before testing each range.
+static int __fastcall knight(void* data,void*,const lu::lod::Camera* camera,const void* node) {
+    if (data!=node || camera->prefix[0x60]!=std::byte{1}) return -1;
+    float distance=*static_cast<const float*>(node)*camera->skew;
+    return distance<25 ? 0 : distance<50 ? 1 : 2;
+}
+
 int main() {
     using namespace lu;
     Settings defaults;
     CHECK(!defaults.active());
+    defaults.lodDistance=400;
+    CHECK(defaults.active() && !defaults.needsRenderer());
+    lod::Camera camera{};
+    camera.prefix[0x60]=std::byte{1};
+    camera.skew=1;
+    auto level=[&](float distance,unsigned percent) {
+        return lod::select(knight,&distance,&camera,&distance,100.f/percent);
+    };
+    CHECK(level(99,400)==0 && level(100,400)==1 && level(199,400)==1 && level(200,400)==2);
+    CHECK(level(25,100)==1 && level(50,100)==2 && level(5,10)==2 && level(249,1000)==0);
+    CHECK(camera.skew==1);
+    camera.skew=2;
+    CHECK(level(50,400)==1 && level(50,400)==1 && camera.skew==2);
     defaults.debug.view.mode=RenderView::casters;
     CHECK(defaults.active() && defaults.needsReplay());
     Controls inspector(defaults);
@@ -37,9 +59,11 @@ int main() {
     CHECK(controls.view.mode==RenderView::normal && !controls.showEmission);
     CHECK(controls.lighting.ssr.enabled && controls.lighting.lights.enabled);
     CHECK(tap(VK_F12)==TraceAction::none);
+    CHECK(controls.lodDistance(defaults)==400);
     CHECK(tap('0')==TraceAction::stop && controls.vanilla);
+    CHECK(controls.lodDistance(defaults)==100);
     tap('0');
-    CHECK(!controls.vanilla);
+    CHECK(!controls.vanilla && controls.lodDistance(defaults)==400);
 
     defaults.debug.hotkeys=true;
     CHECK(defaults.debug.tracingAllowed());

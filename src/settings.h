@@ -81,6 +81,7 @@ struct CameraSettings {
 };
 
 struct Settings {
+    unsigned lodDistance=100;
     CameraSettings camera;
     float bokehRadius=0;
     D3DMULTISAMPLE_TYPE samples=D3DMULTISAMPLE_NONE;
@@ -90,7 +91,7 @@ struct Settings {
 
     bool needsReplay() const { return lighting.enabled() || debug.needsReplay(); }
     bool needsRenderer() const { return bokehRadius>0 || camera.active() || bloom.enabled || needsReplay(); }
-    bool active() const { return needsRenderer() || samples!=D3DMULTISAMPLE_NONE; }
+    bool active() const { return lodDistance!=100 || needsRenderer() || samples!=D3DMULTISAMPLE_NONE; }
 };
 
 const Settings& startupSettings();

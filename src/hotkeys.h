@@ -21,6 +21,7 @@ struct Controls {
     ViewSelection view;
     std::array<bool,256> held{};
 
+    unsigned lodDistance(const Settings& defaults) const { return vanilla ? 100 : defaults.lodDistance; }
     SceneLighting forScene(bool frontend) const;
     TraceAction update(const Settings& defaults);
 };

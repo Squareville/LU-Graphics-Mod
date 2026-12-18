@@ -21,6 +21,7 @@ static D3DMULTISAMPLE_TYPE readSettings(Settings& config) {
     auto scale=[&](const wchar_t* section,const wchar_t* key,UINT low) {
         return .01f*option(section,key,100,low,200);
     };
+    config.lodDistance=option(L"LOD",L"Distance",400,10,1000);
     if (enabled(L"Bokeh",false)) config.bokehRadius=scale(L"Bokeh",L"Radius",1);
     auto& camera=config.camera;
     if (enabled(L"Vignette",false)) camera.vignette=percent(L"Vignette",L"Strength",25);
