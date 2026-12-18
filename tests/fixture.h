@@ -19,6 +19,8 @@ inline void require(bool value, const char* operation) {
 
 void reconstructionTest(IDirect3DDevice9* d);
 void spatialTest(IDirect3DDevice9* d);
+void bokehTest(IDirect3DDevice9*,const wchar_t*,int);
+void cameraTest(IDirect3DDevice9* d);
 void traceTest(IDirect3DDevice9* d);
 void blendLayer(IDirect3DDevice9* d,UINT width,UINT height,DWORD rgba,bool additive=false,
                 IDirect3DPixelShader9* sky=nullptr);

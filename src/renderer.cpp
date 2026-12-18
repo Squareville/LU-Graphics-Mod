@@ -1,7 +1,9 @@
 #include "renderer.h"
 #include "bloom.h"
+#include "camera.h"
 #include "draw_trace.h"
 #include "hotkeys.h"
+#include "fullscreen.h"
 #include "lighting.h"
 #include "shader_cache.h"
 #include <cstring>
@@ -11,6 +13,7 @@ struct Renderer {
     ViewSelection view;
     bool showEmission=false, lightingDone=false;
     Bloom bloom;
+    Camera camera;
     std::unique_ptr<Lighting> lighting;
     ShaderCache<IDirect3DPixelShader9> pixels;
     ShaderCache<IDirect3DVertexShader9> vertices;
@@ -27,7 +30,7 @@ struct Renderer {
 
     // Lighting can finish before transparency while bloom keeps the scene open.
     bool pending() const {
-        return lightingDone || bloom.pending() || (lighting && lighting->geometry.pending(view.mode==RenderView::casters));
+        return lightingDone || camera.pending || bloom.pending() || (lighting && lighting->geometry.pending(view.mode==RenderView::casters));
     }
 };
 
@@ -35,6 +38,7 @@ Renderer* create_renderer(const Settings& defaults) noexcept {
     auto* renderer=new (std::nothrow) Renderer;
     if (renderer) {
         renderer->bloom.settings=defaults.bloom;
+        renderer->camera.vignette=defaults.vignette;
         if (defaults.needsReplay()) renderer->lighting.reset(new (std::nothrow) Lighting);
     }
     return renderer;
@@ -46,6 +50,7 @@ void cancel_scene(Renderer* frame) {
     frame->scene.reset();
     frame->depth.reset();
     frame->lightingDone=false;
+    frame->camera.pending=false;
     frame->bloom.clear();
     if (frame->lighting) frame->lighting->geometry.clear();
 }
@@ -163,6 +168,10 @@ void finish_scene(Renderer* frame, IDirect3DDevice9* d) {
     if (!frame || !frame->scene) return;
     finish_lighting(frame,d);
     frame->bloom.finish(d,frame->scene.get(),frame->showEmission);
+    if (frame->camera.pending) {
+        const auto status=frame->camera.render(d,frame->scene.get(),frame->depth.get());
+        trace_target(frame,d,SUCCEEDED(status) ? "camera" : "camera-failed",0,frame->scene.get(),DWORD(status),0,0,0);
+    }
     cancel_scene(frame);
 }
 
@@ -216,12 +225,16 @@ void before_draw(Renderer* frame, IDirect3DDevice9* d) {
     }
     // Publish before projected/UI passes or a transition to a depth-free overlay.
     DWORD z = 0;
+    const bool camera=frame->camera.vignette.active() && !frame->showEmission && !diagnostic(frame->view.mode);
+    const bool pending=frame->pending();
+    const bool depthKnown=(camera || pending) && SUCCEEDED(api->GetRenderState(d,D3DRS_ZENABLE,&z));
     if (frame->pixel == "c94b7f6336c3c9e78592bd277d8d9e7504d3567525121c2fb4be40adacfa76d8" ||
         frame->pixel == "4bf679d59a2643f7cef972ab6aa856008edf3dfcb2ae10420d265d2436004d48" ||
-        (frame->pending() && SUCCEEDED(api->GetRenderState(d, D3DRS_ZENABLE, &z)) && !z)) {
+        (pending && depthKnown && !z)) {
         finish_scene(frame, d);
         return;
     }
+    if (camera && depthKnown && z) frame->camera.pending=true;
     // The blended sky can precede more opaque geometry. Other depth-tested
     // blends without depth writes start LU's transparent pass. Leave isolated
     // diagnostics at scene end so the particles cannot obscure their output.
@@ -233,6 +246,20 @@ void before_draw(Renderer* frame, IDirect3DDevice9* d) {
         SUCCEEDED(api->GetRenderState(d,D3DRS_ZWRITEENABLE,&write)) && !write)
         finish_lighting(frame,d);
 }
+
+bool replace_blur(Renderer* frame, IDirect3DDevice9* d, float scale) try {
+    // The world scene has already closed by the time LU composites the background.
+    if (frame->scene || frame->showEmission || diagnostic(frame->view.mode)) return false;
+    IDirect3DPixelShader9* ps=nullptr;
+    if (FAILED(d->lpVtbl->GetPixelShader(d,&ps)) || !nativeBlur(frame->pixels.identify(ps))) return false;
+    IDirect3DVertexShader9* vs=nullptr;
+    if (FAILED(d->lpVtbl->GetVertexShader(d,&vs)) ||
+        frame->vertices.identify(vs)!="67e13cb8b6df7a5656a169bc0d52f0ac82bb8a9b1c7edd9a2aeadbd9120b1b2b") return false;
+    float radius=0;
+    const bool drawn=frame->camera.drawBokeh(d,scale,radius);
+    trace_target(frame,d,drawn ? "bokeh" : "native-blur",0,nullptr,0,0,radius);
+    return drawn;
+} catch (const std::bad_alloc&) { return false; }
 
 void record_indexed(Renderer* frame, IDirect3DDevice9* d, D3DPRIMITIVETYPE type, INT base, UINT min,
                     UINT vertices, UINT start, UINT count) try {

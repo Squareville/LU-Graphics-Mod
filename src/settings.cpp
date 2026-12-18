@@ -21,6 +21,11 @@ static D3DMULTISAMPLE_TYPE readSettings(Settings& config) {
     auto scale=[&](const wchar_t* section,const wchar_t* key,UINT low) {
         return .01f*option(section,key,100,low,200);
     };
+    if (enabled(L"Bokeh",false)) config.bokehRadius=scale(L"Bokeh",L"Radius",1);
+    config.vignette.enabled=enabled(L"Vignette",false);
+    config.vignette.strength=percent(L"Vignette",L"Strength",25);
+    config.vignette.radius=percent(L"Vignette",L"Radius",75);
+    config.vignette.softness=percent(L"Vignette",L"Softness",60);
     config.bloom.enabled=enabled(L"Bloom");
     config.bloom.radius=scale(L"Bloom",L"Radius",1);
     config.bloom.intensity=scale(L"Bloom",L"Intensity",0);

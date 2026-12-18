@@ -1,5 +1,6 @@
 #pragma once
 #include "lighting.h"
+#include "fullscreen.h"
 #include "trace_vertices.h"
 #include "../shared/bindings.h"
 #include <bit>
@@ -62,7 +63,7 @@ public:
             _wfopen_s(&file,path,L"wbx")) return;
         fputs("frame,ms,draw,scene,kind,type,base,min,vertices,start,primitives,vb,ib,offset,stride,vbUsage,ibUsage,"
               "texture0,texture1,depth,write,zfunc,alphaTest,alphaFunc,alphaRef,blend,src,dst,cull,ps,vs,category,x,y,z,stockMinifigGloss,glossInfo,"
-              "reflective,materialScale,fogEnabled,fogTable,fogVertex,fogStart,fogEnd,fogDensity,ssrWeight\n",file);
+              "reflective,materialScale,fogEnabled,fogTable,fogVertex,fogStart,fogEnd,fogDensity,ssrWeight,fullscreen,texture2,volumeMask,sourceWidth,sourceHeight\n",file);
         if (swprintf_s(path,L"%sLU-targets-%lu-%llu.csv",dir,GetCurrentProcessId(),start)>=0 &&
             !_wfopen_s(&targets,path,L"wbx"))
             fputs("frame,ms,draw,event,slot,surface,texture,width,height,format,samples,backbuffer,"
@@ -184,10 +185,23 @@ public:
         auto m=lookupMaterial(ps,vs);
         bool stockGloss=false;
         char info[160]{};
-        for (DWORD slot : {0u,1u}) {
+        const char* effect=fullscreenEffect(ps);
+        const bool quad=count==2 && (type==D3DPT_TRIANGLELIST || type==D3DPT_TRIANGLESTRIP || type==D3DPT_TRIANGLEFAN);
+        UINT third=0,volumes=0;
+        D3DSURFACE_DESC source{};
+        for (DWORD slot=0;slot<((*effect || quad) ? 3u : 2u);++slot) {
             IDirect3DBaseTexture9* t=nullptr;
             api->GetTexture(d,slot,&t);
             Com<IDirect3DBaseTexture9> texture(t);
+            if (t && (*effect || quad)) {
+                const auto resource=t->lpVtbl->GetType(t);
+                if (resource==D3DRTYPE_VOLUMETEXTURE) volumes|=1u<<slot;
+                if (!slot && resource==D3DRTYPE_TEXTURE) {
+                    auto* map=reinterpret_cast<IDirect3DTexture9*>(t);
+                    map->lpVtbl->GetLevelDesc(map,0,&source);
+                }
+            }
+            if (slot==2) { third=id(t); break; }
             if (slot==1 && m && m->darkSampler && t && t->lpVtbl->GetType(t)==D3DRTYPE_TEXTURE) {
                 stockGloss=stockMinifigGloss(t);
                 auto* map=reinterpret_cast<IDirect3DTexture9*>(t);
@@ -236,7 +250,8 @@ public:
             probe.material=m;
             probe.captureLighting(d,{.reflections=true});
         }
-        fprintf(file,",%.9g\n",probe.reflection);
+        if (!*effect && quad && (volumes || (source.Usage & D3DUSAGE_RENDERTARGET))) effect="candidate";
+        fprintf(file,",%.9g,%s,%u,%u,%u,%u\n",probe.reflection,effect,third,volumes,source.Width,source.Height);
     }
 };
 }

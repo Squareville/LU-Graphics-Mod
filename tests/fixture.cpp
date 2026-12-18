@@ -30,7 +30,8 @@ void blendLayer(IDirect3DDevice9* d,UINT width,UINT height,DWORD rgba,bool addit
 
 using namespace fixture;
 int wmain(int argc, wchar_t** argv) {
-    require(argc == 3 || argc >= 6, "usage: fixture adapter.dll samples");
+    const bool bokeh=argc==5 && !wcscmp(argv[2],L"bokeh");
+    require(bokeh || argc == 3 || argc >= 6, "usage: fixture adapter.dll samples");
     void (__cdecl* lightScene)(int)=nullptr;
     if (argc==10 && _wtoi(argv[8])>=17) {
         auto provider=LoadLibraryW(argv[9]);
@@ -66,8 +67,15 @@ int wmain(int argc, wchar_t** argv) {
     check(factory->lpVtbl->CreateDevice(factory.get(), D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, window,
         D3DCREATE_HARDWARE_VERTEXPROCESSING, &p, &device), "CreateDevice");
     const Com<IDirect3DDevice9> device_ref(device);
+    if (bokeh) { bokehTest(device,argv[3],_wtoi(argv[4])); return 0; }
     if (argc==3 && !wcscmp(argv[2],L"reconstruct")) { reconstructionTest(device); return 0; }
     if (argc==3 && !wcscmp(argv[2],L"spatial")) { spatialTest(device); return 0; }
+    if (argc==3 && !wcscmp(argv[2],L"camera")) {
+        cameraTest(device);
+        check(device->lpVtbl->Reset(device,&p),"camera reset");
+        cameraTest(device);
+        return 0;
+    }
     if (argc==3 && !wcscmp(argv[2],L"trace")) { traceTest(device); return 0; }
     const auto samples = static_cast<unsigned>(_wtoi(argv[2]));
     if (argc==13 && !wcscmp(argv[9],L"--toggle")) {

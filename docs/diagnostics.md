@@ -18,8 +18,7 @@ Choose one nonzero startup view at a time. `[Logging]` controls `Capture` and `L
 
 With the game focused, press **Ctrl+0** (top row) to switch to vanilla rendering
 on the next frame. Press again to restore the current effects, runtime tweaks
-and debug view. No debug setting is required. The switch bypasses MSAA, bloom,
-GTAO, color bleed, ambient specular, directional shadows and circle suppression.
+and debug view. No debug setting is required. The switch bypasses all mod rendering, including camera effects.
 It ends any graphics trace in progress. The proxy stays loaded, leaves the INI
 unchanged and starts enabled again at launch.
 
@@ -131,12 +130,22 @@ LU-shadows-<pid>-<tick>.csv records the replay mode, caster counts, usable
 sun direction, shadow and replay HRESULTs and whether projection succeeded
 (ready). 8000000a marks a pass that did not run, 00000001 a skipped projection
 and 00000000 success. These diagnostics run only during capture.
+For fullscreen effects, compare gameplay with an NPC conversation or menu open.
+In LU-draws, filter `fullscreen` for known client shader names. A `candidate`
+is a two-triangle draw sampling a render target in slot 0 or a volume texture.
+Check the shader hash and viewport before treating it as fullscreen.
+For these draws, sourceWidth and sourceHeight describe texture0, texture2
+identifies the third binding, and volumeMask marks volume slots 0-2 by bit.
+
 The companion LU-targets-<pid>-<tick>.csv shares resource IDs with LU-draws.
 Each event points to the next draw by frame and draw number. Clear records
 the client surface before MSAA substitution. A draw snapshot shows the actual
 target after a transition. Bind and depth record successful surface changes,
 copyFrom and copyTo pair StretchRect endpoints, and end marks EndScene.
-Match texture to texture0 or texture1 in later draws to follow a rendered
+The camera event marks the mod pass after bloom. For camera-failed, flags holds the HRESULT.
+For a matched Blur draw, the following target event records `bokeh` or
+`native-blur`. Its z field gives the requested radius in pixels.
+Match texture to texture0, texture1 or texture2 in later draws to follow a rendered
 image into a composite. Zero means no identified resource. Formats and clear
 flags are decimal D3D9 values. Each frame records up to 4096 target events.
 Resource numbers are temporary identities within one capture and may be reused

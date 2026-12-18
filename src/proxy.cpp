@@ -163,7 +163,7 @@ HRESULT STDMETHODCALLTYPE Clear(IDirect3DDevice9* iface, DWORD count, const D3DR
     const auto status = native->lpVtbl->Clear(native, count, rects, flags, color, z, stencil);
     if (SUCCEEDED(status) && proxy->available) {
         const auto& defaults=*proxy->factory->defaults;
-        if (defaults.bloom.enabled || defaults.needsReplay()) {
+        if (defaults.needsRenderer()) {
             if (!proxy->renderer) proxy->renderer = lu::create_renderer(defaults);
             if (proxy->checkCapture && proxy->renderer) {
                 proxy->checkCapture=false;
@@ -273,8 +273,8 @@ struct CircleGuard {
 HRESULT STDMETHODCALLTYPE DrawPrimitive(IDirect3DDevice9* iface, D3DPRIMITIVETYPE type, UINT start, UINT count) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
-    if (proxy->renderer && proxy->factory->defaults->debug.tracingAllowed()) lu::trace_draw(proxy->renderer,native,"P",type,0,0,0,start,count,0);
     if (proxy->renderer) lu::before_draw(proxy->renderer, native);
+    if (proxy->renderer && proxy->factory->defaults->debug.tracingAllowed()) lu::trace_draw(proxy->renderer,native,"P",type,0,0,0,start,count,0);
     CircleGuard circle(proxy);
     lu::Msaa::DrawGuard guard(proxy->msaa, native);
     return native->lpVtbl->DrawPrimitive(native, type, start, count);
@@ -284,10 +284,14 @@ HRESULT STDMETHODCALLTYPE DrawIndexedPrimitive(IDirect3DDevice9* iface, D3DPRIMI
                                                 INT base, UINT min, UINT vertices, UINT start, UINT count) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
-    if (proxy->renderer && proxy->factory->defaults->debug.tracingAllowed()) lu::trace_draw(proxy->renderer,native,"I",type,base,min,vertices,start,count,0);
     if (proxy->renderer) lu::before_draw(proxy->renderer, native);
+    if (proxy->renderer && proxy->factory->defaults->debug.tracingAllowed()) lu::trace_draw(proxy->renderer,native,"I",type,base,min,vertices,start,count,0);
     CircleGuard circle(proxy);
     lu::Msaa::DrawGuard guard(proxy->msaa, native);
+    const float radius=proxy->factory->defaults->bokehRadius;
+    if (radius>0 && !proxy->controls.vanilla && proxy->renderer && type==D3DPT_TRIANGLELIST &&
+        !base && !min && vertices==4 && !start && count==2 && lu::replace_blur(proxy->renderer,native,radius))
+        return D3D_OK;
     const auto status = native->lpVtbl->DrawIndexedPrimitive(native, type, base, min, vertices, start, count);
     if (proxy->renderer && SUCCEEDED(status))
         lu::record_indexed(proxy->renderer, native, type, base, min, vertices, start, count);
@@ -298,8 +302,8 @@ HRESULT STDMETHODCALLTYPE DrawPrimitiveUP(IDirect3DDevice9* iface, D3DPRIMITIVET
                                            UINT count, const void* verts, UINT stride) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
-    if (proxy->renderer && proxy->factory->defaults->debug.tracingAllowed()) lu::trace_draw(proxy->renderer,native,"PUP",type,0,0,0,0,count,stride);
     if (proxy->renderer) lu::before_draw(proxy->renderer, native);
+    if (proxy->renderer && proxy->factory->defaults->debug.tracingAllowed()) lu::trace_draw(proxy->renderer,native,"PUP",type,0,0,0,0,count,stride);
     CircleGuard circle(proxy);
     lu::Msaa::DrawGuard guard(proxy->msaa, native);
     return native->lpVtbl->DrawPrimitiveUP(native, type, count, verts, stride);
@@ -310,8 +314,8 @@ HRESULT STDMETHODCALLTYPE DrawIndexedPrimitiveUP(IDirect3DDevice9* iface, D3DPRI
                                                   D3DFORMAT format, const void* verts, UINT stride) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
-    if (proxy->renderer && proxy->factory->defaults->debug.tracingAllowed()) lu::trace_draw(proxy->renderer,native,"IUP",type,0,min,vertices,0,count,stride);
     if (proxy->renderer) lu::before_draw(proxy->renderer, native);
+    if (proxy->renderer && proxy->factory->defaults->debug.tracingAllowed()) lu::trace_draw(proxy->renderer,native,"IUP",type,0,min,vertices,0,count,stride);
     CircleGuard circle(proxy);
     lu::Msaa::DrawGuard guard(proxy->msaa, native);
     return native->lpVtbl->DrawIndexedPrimitiveUP(native, type, min, vertices, count, indices, format, verts, stride);

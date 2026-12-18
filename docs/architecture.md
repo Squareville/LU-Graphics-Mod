@@ -35,8 +35,17 @@ Each device owns a renderer. It tracks scene color and depth, shares shader iden
 scene boundaries. A frame can contain multiple scenes.
 
 Lighting can finish before the first transparent draw. Bloom continues
-collecting emitters until the scene closes. Cancelling a scene clears both
-queues without publishing a partial replay. Device reset releases the renderer
+collecting emitters until the scene closes. The camera pass runs after bloom
+on scenes with depth-tested draws, before the overlay that closes the scene.
+It resolves scene color once and skips isolated diagnostic views. With no
+active camera effects it allocates no targets and issues no draws.
+
+Bokeh replaces the client's fullscreen blur draw after the scene closes.
+The original pixel shader's eight animated UV offsets determine the disk
+radius in pixels. The replacement uses the same quad and transform. Unmatched
+draws, zero blur and unavailable shaders use the original rendering path.
+
+Cancelling a scene clears both queues without publishing a partial replay. Device reset releases the renderer
 and its cached shader references.
 
 ## Shared geometry replay

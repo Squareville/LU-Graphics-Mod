@@ -13,6 +13,7 @@ void change_depth(Renderer*, IDirect3DDevice9*, IDirect3DSurface9*);
 void touch_surface(Renderer*, IDirect3DDevice9*, const Msaa&, IDirect3DSurface9*);
 bool circle_shadow(Renderer*, IDirect3DDevice9*);
 void before_draw(Renderer*, IDirect3DDevice9*);
+bool replace_blur(Renderer*, IDirect3DDevice9*, float scale);
 void record_indexed(Renderer*, IDirect3DDevice9*, D3DPRIMITIVETYPE, INT, UINT, UINT, UINT, UINT);
 void finish_scene(Renderer*, IDirect3DDevice9*);
 void cancel_scene(Renderer*);

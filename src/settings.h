@@ -73,14 +73,24 @@ struct Diagnostics {
     bool needsReplay() const { return capture || hideCircles || view.mode!=RenderView::normal; }
 };
 
+struct VignetteSettings {
+    bool enabled=false;
+    float strength=.25f, radius=.75f, softness=.60f;
+
+    bool active() const { return enabled && strength>0; }
+};
+
 struct Settings {
+    VignetteSettings vignette;
+    float bokehRadius=0;
     D3DMULTISAMPLE_TYPE samples=D3DMULTISAMPLE_NONE;
     BloomSettings bloom;
     Diagnostics debug;
     LightingSettings lighting;
 
     bool needsReplay() const { return lighting.enabled() || debug.needsReplay(); }
-    bool active() const { return bloom.enabled || needsReplay() || samples!=D3DMULTISAMPLE_NONE; }
+    bool needsRenderer() const { return bokehRadius>0 || vignette.active() || bloom.enabled || needsReplay(); }
+    bool active() const { return needsRenderer() || samples!=D3DMULTISAMPLE_NONE; }
 };
 
 const Settings& startupSettings();
