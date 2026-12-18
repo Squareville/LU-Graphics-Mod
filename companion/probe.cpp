@@ -18,10 +18,29 @@
 #include <LWOUi/NDUIBaseScene.h>
 
 #include <LWORender/LWORenderInterface.h>
-#include "knight_emitter.h"
+#include "zipgun_emitter.h"
 
 static_assert(offsetof(LWORenderInterface,m_renderManager)==0x64);
 static_assert(offsetof(RenderManager,m_particleSystem)==0x168);
+
+namespace zipgun {
+static const void* skinnedType;
+static Events events;
+struct Item { uint64_t id; const NiNode* node; bool fired=false; float origin[3]{}; Shield shield{}; };
+struct Scene {
+    std::vector<Item> items;
+    std::vector<Actor> actors;
+    void bind() {
+        for (auto& item:items) {
+            const NiAVObject* node=item.node;
+            for (int d=0;node && d<64;++d,node=node->m_pkParent) {
+                auto it=std::find_if(actors.begin(),actors.end(),[&](auto& a){return a.root==node;});
+                if (it!=actors.end()) { it->attach(item.id); break; }
+            }
+        }
+    }
+};
+}
 
 namespace knight {
 static bool supported;
@@ -35,13 +54,22 @@ static bool supportedClient() {
     return nt->FileHeader.TimeDateStamp==0x4e9f065d && nt->OptionalHeader.SizeOfImage==0x1718000;
 }
 
-static bool sample(LWOInterfaceManager* mgr,std::vector<Sword>& swords) {
+static bool sample(LWOInterfaceManager* mgr,std::vector<Sword>& swords,zipgun::Scene& scene) {
     auto render=static_cast<LWORenderInterface*>(mgr->GetInterface(eInterfaceIdentifier::LWORenderInterface));
     if (!render || !render->m_renderManager) return false;
     auto system=static_cast<const System*>(render->m_renderManager->m_particleSystem);
     if (!system) return false;
     unsigned budget=65536;
     auto report=[&](const Effect& effect,const Emitter& e) {
+        if (effect.node) {
+            for (auto& item:scene.items) item.shield.observe(effect,e);
+        } else if (!scene.items.empty()) {
+            auto id=zipgun::events.trigger(effect.id,e,scene.actors);
+            if (id) for (auto& item:scene.items) if (item.id==id) {
+                item.fired=true;
+                memcpy(item.origin,e.position,sizeof item.origin);
+            }
+        }
         // The parent ID is unset on equipped swords. Match their render root.
         for (auto& sword:swords) {
             if (effect.node!=sword.node || !primary(e)) continue;
@@ -54,13 +82,28 @@ static bool sample(LWOInterfaceManager* mgr,std::vector<Sword>& swords) {
     return walk(system->groups.parent,0,budget,report);
 }
 
-static void follow(LWOInterfaceManager* mgr,std::vector<Sword>& swords,void* ctx,lot::EmitterReport emit) {
+static void follow(LWOInterfaceManager* mgr,std::vector<Sword>& swords,zipgun::Scene& scene,void* ctx,lot::TransformReport transform,lot::EmitterReport emit) {
     bool valid=false;
-    if (supported && !swords.empty()) {
-        __try { valid=sample(mgr,swords); }
+    zipgun::events.begin();
+    if (supported && (!swords.empty() || !scene.items.empty())) {
+        __try { valid=sample(mgr,swords,scene); }
         __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION ?
                  EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) {
             supported=false;
+        }
+    }
+    if (valid) for (auto& actor:scene.actors) {
+        if (!actor.item || actor.ambiguous) continue;
+        for (auto& item:scene.items) if (item.id==actor.item) {
+            if (item.shield.active()) emit(ctx,item.id,"loc_ranged1",1.f);
+            // Detached VFX use the character's facing at spawn, independent of hand animation.
+            auto& world=static_cast<const NiNode*>(actor.root)->m_kWorld;
+            lot::Transform t{};
+            memcpy(t.rotation,world.m_Rotate.m_pEntry,sizeof t.rotation);
+            memcpy(t.position,item.origin,sizeof t.position);
+            t.scale=1;
+            transform(ctx,item.id,7516,"ripple_gun_blast",false,t);
+            emit(ctx,item.id,"ripple_gun_blast",item.fired ? 1.f : 0.f);
         }
     }
     auto now=GetTickCount64();
@@ -108,7 +151,7 @@ struct BufferData {
     unsigned indices,indexBytes;
     const void* ib;
 };
-struct Capture { void* context; lot::Report report; lot::Stats* stats; bool hash; lot::PathReport paths; lot::TransformReport transforms=nullptr; lot::EmitterReport emitter=nullptr; };
+struct Capture { void* context; lot::Report report; lot::Stats* stats; bool hash; lot::PathReport paths; lot::TransformReport transforms=nullptr; lot::EmitterReport emitter=nullptr; zipgun::Shield* shield=nullptr; };
 static DWORD clientThread;
 
 static void inspectMesh(NiGeometry* mesh,LWOGameObject* owner,Capture& capture,const lot::Node* leaf) {
@@ -137,6 +180,8 @@ static void walk(NiAVObject* object,unsigned depth,unsigned& remaining,
     if (!object || !remaining || depth>64) return;
     --remaining;
     if (capture && capture->transforms) {
+        if (capture->shield && object->m_kName.m_kHandle && !_stricmp(object->m_kName.m_kHandle,"loc_ranged1"))
+            capture->shield->node=object;
         auto& w=object->m_kWorld;
         lot::Transform t{};
         memcpy(t.rotation,w.m_Rotate.m_pEntry,sizeof t.rotation);
@@ -266,6 +311,8 @@ static int visitLive(Capture& capture) {
     if (!api) return 3;
     const auto& live=objectMap(api);
     std::vector<knight::Sword> swords;
+    zipgun::Scene scene;
+    bool track=capture.emitter && knight::supported && zipgun::skinnedType;
     auto limit=live.size();
     if (limit>100000) return 4;
     for (const auto& entry:live) {
@@ -278,15 +325,30 @@ static int visitLive(Capture& capture) {
             if (!component) continue;
             const void* type=nullptr;
             memcpy(&type,component,sizeof type);
+            if (track && (type==zipgun::skinnedType || (type==renderType && (obj->isCharacter || obj->templateId==1)))
+                && component->m_parentObject==obj) {
+                if (auto root=static_cast<LWOBaseRenderComponent*>(component)->m_node) {
+                    auto& p=root->m_kWorld.m_Translate;
+                    scene.actors.push_back({root,p.x,p.y,p.z});
+                }
+            }
             if (type!=renderType || component->m_parentObject!=obj) continue;
+
             auto node=static_cast<LWOBaseRenderComponent*>(component)->m_node;
             if (capture.emitter && node && obj->templateId==7393)
                 swords.push_back({obj->GetObjectID(),node});
+            if (track && node && obj->templateId==7516) {
+                scene.items.push_back({obj->GetObjectID(),node});
+                capture.shield=&scene.items.back().shield;
+            }
             if (node) inspectRoot(node,obj,capture);
+            capture.shield=nullptr;
         }
     }
-    if (capture.emitter)
-        knight::follow(mgr,swords,capture.context,capture.emitter);
+    if (capture.emitter) {
+        scene.bind();
+        knight::follow(mgr,swords,scene,capture.context,capture.transforms,capture.emitter);
+    }
     return 0;
 }
 
@@ -357,5 +419,8 @@ void __stdcall ModMain() {
         getType=nullptr;
     }
     knight::supported=knight::supportedClient();
+    if (knight::supported) try {
+        zipgun::skinnedType=reinterpret_cast<const void*>(Lucurate::internal_linker_fetch("LWOSkinnedRenderComponent::vftable"));
+    } catch (...) { zipgun::skinnedType=nullptr; }
     openDiagnostics();
 }

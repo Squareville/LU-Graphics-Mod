@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <cmath>
 
-// Read-only 1.10.64 particle views for the Knight Greatsword.
+// Read-only 1.10.64 particle views for equipped lights.
 // Never retain a scene pointer across visits.
 namespace knight {
 struct Key {
@@ -21,7 +21,9 @@ struct Timeline {
 struct Emitter {
     char reserved[0x27];
     unsigned char flags;
-    char gap[0xcc-0x28];
+    char gap[0x60-0x28];
+    float position[3];
+    char padding[0xcc-0x6c];
     float rate;
     char tail[0x1d0-0xd0];
     const Timeline* timeline;
@@ -50,6 +52,7 @@ struct System {
     char reserved[0x3c];
     Group groups;
 };
+static_assert(offsetof(Emitter,position)==0x60);
 static_assert(sizeof(void*)==4 && offsetof(System,groups)==0x3c && offsetof(Group,effects)==0x14);
 static_assert(offsetof(Effect,id)==8 && offsetof(Effect,emitters)==0x14);
 static_assert(offsetof(Emitter,frame)==0x1e4 && offsetof(Emitter,rate)==0xcc);

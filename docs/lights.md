@@ -13,7 +13,10 @@ matching live render object. Multiple sections can use the same target.
 `FollowEmitter=1` scales the rank 3 Knight Greatsword light
 (`Target=7393/knight_lvl3_sword`) by the primary emitter's live rate.
 `Intensity` sets the peak. Set `FollowEmitter=0` or omit it for steady light.
-Only this target supports following so far.
+On the rank 3 Space Ranger Zipgun, `FollowEmitter=1` at
+`Target=7516/loc_ranged1` switches the light on while both shield layers
+are active on that item. The light follows the raised item and turns off
+when the effect ends. It stays dark without the companion.
 
 `FollowSmoothing` sets the exponential smoothing time in seconds.
 Omit it or use `0` to follow the live rate directly. The Greatsword uses
@@ -24,7 +27,19 @@ and clears its history immediately.
 The 1.10.64 companion waits for playback to advance. Missing, ambiguous or
 inconsistent emitters stay dark. A repeated frame is allowed for 250 ms
 before the light switches off. Older companions without playback support
-keep the steady intensity.
+keep the Greatsword at steady intensity.
+
+The rank 3 Space Ranger Zipgun uses `Target=7516/ripple_gun_blast`.
+`Offset=0,2.4,16` places the point light at the authored flash endpoint
+using the effect origin and character facing at spawn. The light travels
+from `loc_ranged1` to that endpoint over `BurstDelay=0.5` seconds at
+`TravelIntensity=8`. Both positions are fixed at spawn. At arrival the
+light peaks at `Intensity=80` and fades over `BurstDuration=0.15` seconds.
+Omit `TravelIntensity` or set it to zero for the endpoint flash alone.
+Double jumps use a separate effect.
+The companion checks the item's scene parentage and requires exactly one
+character within 0.5 units of the blast origin at spawn. Missing playback
+or an ambiguous origin produces no flash.
 
 ## Reusable light presets
 

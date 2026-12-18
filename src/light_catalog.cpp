@@ -65,6 +65,8 @@ struct Match {
     unsigned count=0;
     XYZ position{},direction{},up{};
     float weight=-1; // No live sample. A playing emitter may report zero.
+    XYZ origin{};
+    unsigned origins=0;
 };
 struct Collector {
     LightCatalog& catalog;
@@ -73,7 +75,7 @@ struct Collector {
         auto& c=*static_cast<Collector*>(ctx);
         if (!std::isfinite(weight) || weight<0 || weight>1) return;
         for (auto& m:c.matches)
-            if (m.object==object && m.rule->followEmitter && same(m.rule->name,name)) m.weight=weight;
+            if (m.object==object && (m.rule->followEmitter || m.rule->burstDuration>0) && same(m.rule->name,name)) m.weight=weight;
     }
     static bool report(void* ctx,uint64_t object,int id,const char* node,bool root,const lot::Transform& t) {
         auto& c=*static_cast<Collector*>(ctx);
@@ -103,6 +105,12 @@ struct Collector {
             if (root && !key.empty() && std::none_of(c.matches.begin(),c.matches.end(),
                     [&](auto& m){ return m.object==object && m.rule==&rule; }))
                 c.matches.push_back({&rule,object});
+            if (rule.travelIntensity>0 && node && !_stricmp(node,"loc_ranged1")) {
+                for (auto& m:c.matches) if (m.object==object && m.rule==&rule) {
+                    m.origin=world(t,{});
+                    ++m.origins;
+                }
+            }
             if (key.empty() ? root : node && !_stricmp(node,key.c_str())) record(rule.light.position,rule.light.direction,rule.light.up);
             if (key.empty() || fx==c.catalog.emitters.end()) continue;
             for (auto& e:fx->second) {
@@ -248,6 +256,18 @@ Attachment parseLight(const Fields& fields,bool preset) {
             else if (key=="drawdistance") light.drawDistance=number(value);
             else if (key=="radius") light.radius=number(value);
             else if (key=="affectunlit" && (value=="0" || value=="1")) light.unlit=value=="1";
+            else if (key=="travelintensity") {
+                item.travelIntensity=number(value);
+                if (item.travelIntensity<0) throw std::invalid_argument("negative travel intensity");
+            }
+            else if (key=="burstdelay") {
+                item.burstDelay=number(value);
+                if (item.burstDelay<0) throw std::invalid_argument("negative burst delay");
+            }
+            else if (key=="burstduration") {
+                item.burstDuration=number(value);
+                if (!(item.burstDuration>0)) throw std::invalid_argument("expected positive seconds");
+            }
             else if (key=="followsmoothing") {
                 item.followSmoothing=number(value);
                 if (item.followSmoothing<0) throw std::invalid_argument("negative smoothing time");
@@ -313,6 +333,7 @@ struct PresetCache {
 bool LightCatalog::reload() {
     warnings.clear();
     decltype(rules) next;
+    bool playback=false;
     PresetCache presets{directory/"presets",{}};
     std::string context="lights.ini";
     try {
@@ -324,8 +345,17 @@ bool LightCatalog::reload() {
                 fields.insert(inherited.begin(),inherited.end());
             }
             auto item=parseLight(fields,false);
-            if (item.followEmitter && (item.lot!=7393 || !same(item.name,"knight_lvl3_sword")))
-                throw std::invalid_argument("FollowEmitter requires Target=7393/knight_lvl3_sword");
+            bool sword=item.lot==7393 && same(item.name,"knight_lvl3_sword");
+            bool shield=item.lot==7516 && same(item.name,"loc_ranged1");
+            if (item.followEmitter && !sword && !shield)
+                throw std::invalid_argument("FollowEmitter requires Target=7393/knight_lvl3_sword or 7516/loc_ranged1");
+            bool blast=item.lot==7516 && same(item.name,"ripple_gun_blast");
+            if (blast!=(item.burstDuration>0) || (!blast && fields.contains("burstdelay")) ||
+                (blast && item.light.type!=LightType::point))
+                throw std::invalid_argument("Zipgun bursts require a point light, Target=7516/ripple_gun_blast and positive BurstDuration");
+            if (item.travelIntensity>0 && (!blast || item.burstDelay<=0))
+                throw std::invalid_argument("TravelIntensity requires a Zipgun burst with positive BurstDelay");
+            playback|=item.followEmitter || item.burstDuration>0;
             next[item.lot].push_back(std::move(item));
         }
     } catch (const std::exception& e) {
@@ -334,11 +364,16 @@ bool LightCatalog::reload() {
     }
     current.clear();
     previous.clear();
+    bursts.clear();
+    priorBursts.clear();
+    needsLive=playback;
     rules.swap(next);
     return true;
 }
 std::vector<LocalLight> LightCatalog::resolve(lot::VisitTransforms visit,lot::VisitLights live,Clock::time_point now) {
     // Keep history only for uninterrupted playback of the same light on the same object.
+    priorBursts.swap(bursts);
+    bursts.clear();
     previous.swap(current);
     current.clear();
     float dt=std::chrono::duration<float>(now-lastSample).count();
@@ -347,9 +382,7 @@ std::vector<LocalLight> LightCatalog::resolve(lot::VisitTransforms visit,lot::Vi
     if (rules.empty()) return lights;
     Collector collector{*this,{}};
     lot::Stats stats{};
-    auto knight=rules.find(7393);
-    bool follow=live && knight!=rules.end() && std::any_of(knight->second.begin(),knight->second.end(),
-        [](const Attachment& rule){return rule.followEmitter;});
+    bool follow=live && needsLive;
     int result=follow ? live(&collector,Collector::report,&stats,Collector::emitter)
                       : visit ? visit(&collector,Collector::report,&stats) : 1;
     if (result || stats.faults) {
@@ -357,6 +390,7 @@ std::vector<LocalLight> LightCatalog::resolve(lot::VisitTransforms visit,lot::Vi
         return lights;
     }
     for (auto& match:collector.matches) {
+        if (match.rule->burstDuration>0 && match.weight<0) continue;
         if (match.count!=1) {
             warn(std::string(match.count ? "Ambiguous Target=" : "Missing Target=")+
                 std::to_string(match.rule->lot)+"/"+match.rule->name);
@@ -364,7 +398,34 @@ std::vector<LocalLight> LightCatalog::resolve(lot::VisitTransforms visit,lot::Vi
         }
         if (!std::all_of(match.position.begin(),match.position.end(),[](float f){return std::isfinite(f);})) continue;
         auto light=match.rule->light;
-        if (follow && match.rule->followEmitter) {
+        if (match.rule->burstDuration>0) {
+            // Consecutive effects can start closer together than the delay.
+            if (match.weight>0) {
+                // Freeze both ends before recoil. Missing or ambiguous tips still allow the endpoint flash.
+                bool travel=match.origins==1 && std::all_of(match.origin.begin(),match.origin.end(),
+                    [](float v){return std::isfinite(v);});
+                priorBursts.push_back({match.rule,match.object,now,match.position,match.origin,travel});
+            }
+            for (auto& b:priorBursts) {
+                if (b.rule!=match.rule || b.object!=match.object) continue;
+                float age=std::chrono::duration<float>(now-b.start).count();
+                if (age>=b.rule->burstDelay+b.rule->burstDuration) continue;
+                bursts.push_back(b);
+                if (age<b.rule->burstDelay) {
+                    if (!b.travel) continue;
+                    float t=age/b.rule->burstDelay;
+                    for (int i=0;i<3;++i) light.position[i]=std::lerp(b.origin[i],b.position[i],t);
+                    light.intensity=b.rule->travelIntensity;
+                } else {
+                    float t=1-(age-b.rule->burstDelay)/b.rule->burstDuration;
+                    light.position=b.position;
+                    light.intensity=b.rule->light.intensity*t*t*(3-2*t);
+                }
+                lights.push_back(light);
+            }
+            continue;
+        }
+        if (match.rule->followEmitter && (follow || match.rule->lot==7516)) {
             if (match.weight<0) continue;
             float seconds=match.rule->followSmoothing;
             if (seconds>0) {

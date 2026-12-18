@@ -31,6 +31,7 @@ struct Attachment {
     LocalLight light;
     bool followEmitter=false;
     float followSmoothing=0;
+    float burstDuration=0,burstDelay=0,travelIntensity=0;
 };
 struct Emitter {
     std::string name,bone;
@@ -51,6 +52,9 @@ struct LightCatalog {
 private:
     struct Sample { const Attachment* rule; uint64_t object; float weight; };
     std::vector<Sample> current,previous;
+    struct Burst { const Attachment* rule; uint64_t object; Clock::time_point start; XYZ position,origin; bool travel; };
+    std::vector<Burst> bursts,priorBursts;
+    bool needsLive=false;
     Clock::time_point lastSample{};
 };
 struct LightSettings {

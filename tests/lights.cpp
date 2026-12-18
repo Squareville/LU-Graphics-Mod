@@ -56,6 +56,49 @@ int wmain(int argc,wchar_t** argv) {
     check(c.load(argv[1]),"load shipped definitions");
     check(c.describe(7393).find("Target=7393/knight_lvl3_sword1")!=std::string::npos,"inspector");
     checkTerrainReceivers();
+    static float origin;
+    auto flash=[&](int ms,float event) {
+        targetRate=event;
+        origin=float(ms);
+        return c.resolve(nullptr,[](void* ctx,lot::TransformReport report,lot::Stats*,lot::EmitterReport emit) {
+            lot::Transform tr{{{1,0,0},{0,1,0},{0,0,1}},{1,2,3},1};
+            tr.position[0]=origin;
+            for (unsigned id:{1,2}) {
+                report(ctx,id,7516,"root",true,tr);
+                report(ctx,id,7516,"loc_ranged1",false,tr);
+                report(ctx,id,7516,"ripple_gun_blast",false,tr);
+            }
+            if (targetRate>=0) emit(ctx,1,"ripple_gun_blast",targetRate);
+            emit(ctx,2,"ripple_gun_blast",0);
+            return 0;
+        },lu::LightCatalog::Clock::time_point{}+std::chrono::milliseconds(ms));
+    };
+    check(flash(0,0).empty(),"idle Zipgun");
+    auto launch=flash(10,1);
+    check(launch.size()==1 && launch[0].position==lu::XYZ{10,2,3} && launch[0].intensity==8,"start at live tip");
+    auto mid=flash(260,0);
+    check(mid.size()==1 && mid[0].position==lu::XYZ{10,3.2f,11} && mid[0].intensity==8,"frozen path midpoint");
+    check(flash(448,1).size()==2 && flash(509,0).at(0).intensity==8,"overlapping travel without early peak");
+    auto peak=flash(510,0);
+    check(peak.size()==2 && peak.back().intensity==8 && peak.front().intensity==80 && peak.front().range==24 &&
+          peak.front().position==lu::XYZ{10,4.4f,19},"first blast stays at its original endpoint");
+    check(std::abs(flash(585,0).at(0).intensity-40)<.001f && flash(660,0).size()==1,"fade and cutoff");
+    check(flash(948,0).at(0).position[0]==448,"second blast survives the first delay");
+    check(flash(1100,1).size()==1 && flash(1120,-1).empty() && flash(1600,0).empty(),"lost owner cancels flash");
+    check(c.resolve([](void* ctx,lot::TransformReport report,lot::Stats*) {
+        report(ctx,1,7516,"ripple_gun_blast",true,{});
+        report(ctx,1,7516,"loc_ranged1",false,{});
+        return 0;
+    }).empty(),"no static Zipgun on legacy companion");
+    auto shield=c.resolve(nullptr,[](void* ctx,lot::TransformReport report,lot::Stats*,lot::EmitterReport emit) {
+        lot::Transform tr{{{0,1,0},{-1,0,0},{0,0,1}},{1,4,3},1};
+        for (unsigned id:{1,2}) report(ctx,id,7516,"loc_ranged1",true,tr);
+        emit(ctx,2,"loc_ranged1",1);
+        return 0;
+    });
+    check(shield.size()==1 && shield[0].position==lu::XYZ{1,4.25f,3} && shield[0].range==18 &&
+          shield[0].unlit && shield[0].affectTerrain,"shield follows only the raised active item");
+    check(flash(1700,0).empty(),"shield release leaves no delayed flash");
     auto vendor=c.resolve([](void* ctx,lot::TransformReport report,lot::Stats*) {
         lot::Transform t{{{1,0,0},{0,1,0},{0,0,1}},{0,0,0},1};
         report(ctx,42,4897,"SceneNode",true,t);
@@ -141,7 +184,7 @@ int wmain(int argc,wchar_t** argv) {
     check(c.reload(),"emitter spot");
     beams=c.resolve(visit);
     check(beams.size()==2 && beams[0].direction==lu::XYZ{0,-1,0},"rotate emitter then root");
-    for (auto invalid:{"FollowSmoothing=-1","FollowSmoothing=nan","Direction=0,0,0","InnerAngle=50","InnerAngle=-5","OuterAngle=190","Type=bad","AffectTerrain=2","FollowEmitter=2","FollowEmitter=1"}) {
+    for (auto invalid:{"TravelIntensity=-1","TravelIntensity=8","BurstDelay=-1","BurstDelay=0.5","BurstDuration=0","BurstDuration=0.15","FollowSmoothing=-1","FollowSmoothing=nan","Direction=0,0,0","InnerAngle=50","InnerAngle=-5","OuterAngle=190","Type=bad","AffectTerrain=2","FollowEmitter=2","FollowEmitter=1"}) {
         std::ofstream("lights.ini")<<"[bad]\nTarget=1\nColor=1,1,1\nType=Spot\n"<<invalid<<"\n";
         check(!c.reload() && c.resolve(visit).size()==2,"invalid setting preserves last good lights");
     }

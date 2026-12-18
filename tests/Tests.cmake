@@ -19,6 +19,8 @@ function(fixture_settings dir settings views)
 endfunction()
 
 if(TARGET LUGraphics)
+    add_executable(test_zipgun_emitter tests/zipgun_emitter.cpp)
+    add_test(NAME zipgun-emitter COMMAND test_zipgun_emitter)
     add_executable(test_knight_emitter tests/knight_emitter.cpp)
     add_test(NAME knight-emitter COMMAND test_knight_emitter)
 endif()
