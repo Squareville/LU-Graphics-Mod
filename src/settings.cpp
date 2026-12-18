@@ -1,6 +1,8 @@
 #include "settings.h"
 #include "../shared/mod_paths.h"
 #include "ownership.h"
+#include <cmath>
+#include <cwchar>
 
 namespace lu {
 static D3DMULTISAMPLE_TYPE readSettings(Settings& config) {
@@ -22,6 +24,22 @@ static D3DMULTISAMPLE_TYPE readSettings(Settings& config) {
         return .01f*option(section,key,100,low,200);
     };
     config.lodDistance=option(L"LOD",L"Distance",400,10,1000);
+
+    config.fovDegrees=option(L"Camera",L"FOV",40,0,170);
+    if (config.fovDegrees>0 && config.fovDegrees<5) config.fovDegrees=40;
+    config.adjustDistance=option(L"Camera",L"AdjustDistance",1,0,1)!=0;
+    config.shoulderEnabled=enabled(L"ShoulderCamera",false);
+    auto shoulderValue=[&](const wchar_t* key,float fallback) {
+        const auto length=GetPrivateProfileStringW(L"ShoulderCamera",key,L"",value,16,path);
+        wchar_t* end=nullptr;
+        const float number=std::wcstof(value,&end);
+        return length && length<15 && end==value+length && std::isfinite(number) ? number : fallback;
+    };
+    config.shoulderOffset=shoulderValue(L"Offset",config.shoulderOffset);
+    config.shoulderThreshold=percent(L"ShoulderCamera",L"Threshold",15);
+    const float seconds=shoulderValue(L"Transition",config.shoulderTransition);
+    if (seconds>=0) config.shoulderTransition=seconds;
+
     if (enabled(L"Bokeh",false)) config.bokehRadius=scale(L"Bokeh",L"Radius",1);
     auto& camera=config.camera;
     if (enabled(L"Vignette",false)) camera.vignette=percent(L"Vignette",L"Strength",25);

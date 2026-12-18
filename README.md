@@ -22,6 +22,9 @@ Edit `mods/lugraphics/graphics.ini` and restart the game to change settings.
 On client 1.10.64, mesh LOD distances default to 400%. Set `Distance=100`
 under `[LOD]` to use the game's normal detail transitions.
 
+On foot, `[Camera]` defaults to `FOV=40` with automatic distance compensation.
+Set `Enabled=1` under `[ShoulderCamera]` to shift the camera right at close zoom.
+
 [Technical reference](docs/README.md) · [Build and test](docs/development.md)
 
 [MIT license](LICENSE) · Third-party components retain their own licenses.

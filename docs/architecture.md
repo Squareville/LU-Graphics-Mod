@@ -29,6 +29,22 @@ Use [graphics.ini](../graphics.ini) for effects and [shadowcasters.ini](../shado
 for exclusions and caster groups. All switches use 0 or 1. The built-in effect
 defaults match the shipped settings.
 
+## Gameplay camera
+
+“FOV should be 40 by default” (2026-12-18). Set `FOV=0` in `[Camera]` to
+use the player's profile instead. Client 1.10.64 scales FOV by aspect
+ratio divided by 1.25. The override skips horizontal angles outside LU's
+5–170 degree range. With `AdjustDistance=1`, the zoom range and smoothed
+distance scale by the ratio of the native and requested half-angle tangents
+during camera update. Other camera types keep their own projections.
+
+The optional `[ShoulderCamera]` section defaults to `Enabled=0`. When enabled,
+crossing `Threshold` (15% from closest zoom) triggers a slide to or from
+`Offset` (2 world units right). Negative offsets move left. `Transition`
+defaults to 0.65 seconds. Zero switches instantly. Reversals retrace the
+easing curve. Only requested zoom triggers the slide. LU's camera collision
+query limits lateral movement without changing the camera's orientation.
+
 ## Mesh LOD distance
 
 `[LOD]` accepts `Distance` from 10 to 1000 percent, “with 400% as the default” (2026-12-18).

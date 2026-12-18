@@ -1,5 +1,6 @@
 #include "hotkeys.h"
 #include "lod.h"
+#include "fov.h"
 #include "keyboard.h"
 #include <cstdio>
 
@@ -17,10 +18,76 @@ static int __fastcall knight(void* data,void*,const lu::lod::Camera* camera,cons
     return distance<25 ? 0 : distance<50 ? 1 : 2;
 }
 
-int main() {
+static int testGameplayCamera() {
     using namespace lu;
     Settings defaults;
     CHECK(!defaults.active());
+    defaults.fovDegrees=60;
+    CHECK(defaults.active() && !defaults.needsRenderer());
+    defaults.fovDegrees=0;
+    const float aspect=16.f/9;
+    const float native=40*aspect/1.25f;
+    const auto stock=fov::projection(native,40,40,aspect,40,true);
+    CHECK(stock.degrees==native && stock.scale==1);
+    const auto view=fov::projection(native,40,40,aspect,60,true);
+    CHECK(std::abs(view.degrees-85.33333f)<.001f);
+    CHECK(std::abs(28*view.scale-16.4562f)<.001f);
+    CHECK(fov::projection(native,40,40,aspect,60,false).scale==1);
+    CHECK(fov::projection(native,40,40,aspect,0,true).degrees==native);
+    CHECK(fov::projection(native,45,40,aspect,60,true).degrees==native);
+    CHECK(fov::projection(native,40,40,4,60,true).scale==1);
+    fov::Zoom zoom{28,15,50};
+    CHECK(!defaults.usesShoulder() && defaults.shoulderOffset==2 && defaults.shoulderTransition==.65f);
+    defaults.shoulderEnabled=true;
+    CHECK(defaults.usesShoulder());
+    CHECK(defaults.active() && !defaults.needsRenderer());
+    defaults.shoulderEnabled=false;
+    CHECK(!defaults.active() && defaults.shoulderOffset==2);
+    fov::ShoulderTransition slide;
+    CHECK(slide.advance({15,15,50},defaults.shoulderOffset,defaults.shoulderThreshold,
+                        defaults.shoulderTransition,.325f)==1);
+    slide={};
+    defaults.shoulderTransition=.5f;
+    auto step=[&](float target,float dt) {
+        return slide.advance({target,15,50},1.5f,defaults.shoulderThreshold,defaults.shoulderTransition,dt);
+    };
+    CHECK(step(20.26f,1)==0);
+    CHECK(step(20.25f,.125f)==.234375f);
+    CHECK(step(20,.125f)==.75f);
+    CHECK(step(28,0)==.75f);
+    CHECK(step(28,.125f)==.234375f);
+    CHECK(step(28,.125f)==0);
+    CHECK(step(20,.5f)==1.5f && step(20,1)==1.5f);
+    CHECK(step(21,.5f)==0);
+    CHECK(slide.advance(zoom,-1.5f,.5f,0,0)==-1.5f);
+    CHECK(slide.advance(zoom,-1.5f,.15f,0,0)==0);
+    CHECK(slide.advance({15,15,15},1.5f,.15f,.5f,1)==0);
+    for (int i=0;i<30;++i) step(15,1.f/60);
+    CHECK(std::abs(step(15,0)-1.5f)<.0001f);
+    CHECK(slide.advance(zoom,0,.15f,.5f,0)==0 && slide.phase==0);
+    using P=fov::Point;
+    auto clear=[](P,P,P&){return false;};
+    auto wall=[](P,P,P& hit){hit={.75f,1,0};return true;};
+    CHECK(fov::shifted({0,1,0},{1,0,0},1.5f,.25f,wall).x==.5f);
+    CHECK(fov::shifted({0,1,0},{1,0,0},1.5f,1,wall).x==0);
+    CHECK(fov::shifted({0,1,0},{0,0,-1},1.5f,.25f,clear).z==-1.5f);
+    CHECK(fov::shifted({0,1,0},{1,0,0},-1.5f,.25f,clear).x==-1.5f);
+    float smooth=28;
+    for (int i=0;i<1000;++i) fov::compensated(zoom,smooth,view.scale,[]{});
+    CHECK(zoom.target==28 && smooth==28);
+    fov::compensated(zoom,smooth,view.scale,[&] {
+        zoom.target=zoom.minimum;
+        smooth=zoom.maximum;
+    });
+    CHECK(std::abs(zoom.target-15)<.001f && std::abs(smooth-50)<.001f);
+    CHECK(zoom.minimum==15 && zoom.maximum==50);
+    return 0;
+}
+
+int main() {
+    using namespace lu;
+    if (testGameplayCamera()) return 1;
+    Settings defaults;
     defaults.lodDistance=400;
     CHECK(defaults.active() && !defaults.needsRenderer());
     lod::Camera camera{};

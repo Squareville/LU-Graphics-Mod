@@ -82,6 +82,12 @@ struct CameraSettings {
 
 struct Settings {
     unsigned lodDistance=100;
+    unsigned fovDegrees=0;
+    bool adjustDistance=true;
+    bool shoulderEnabled=false;
+    float shoulderOffset=2;
+    float shoulderThreshold=.15f;
+    float shoulderTransition=.65f;
     CameraSettings camera;
     float bokehRadius=0;
     D3DMULTISAMPLE_TYPE samples=D3DMULTISAMPLE_NONE;
@@ -91,7 +97,8 @@ struct Settings {
 
     bool needsReplay() const { return lighting.enabled() || debug.needsReplay(); }
     bool needsRenderer() const { return bokehRadius>0 || camera.active() || bloom.enabled || needsReplay(); }
-    bool active() const { return lodDistance!=100 || needsRenderer() || samples!=D3DMULTISAMPLE_NONE; }
+    bool usesShoulder() const { return shoulderEnabled && shoulderOffset!=0; }
+    bool active() const { return usesShoulder() || fovDegrees!=0 || lodDistance!=100 || needsRenderer() || samples!=D3DMULTISAMPLE_NONE; }
 };
 
 const Settings& startupSettings();

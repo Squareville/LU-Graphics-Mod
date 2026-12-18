@@ -83,7 +83,7 @@ endforeach()
 
 bake(trace_vertices TraceVS vs_3_0)
 bake(trace_vertices TracePS ps_3_0)
-add_library(graphics OBJECT ${shader_headers} src/renderer.cpp src/lod.cpp src/geometry.cpp src/bloom.cpp src/camera.cpp
+add_library(graphics OBJECT ${shader_headers} src/renderer.cpp src/lod.cpp src/fov.cpp src/geometry.cpp src/bloom.cpp src/camera.cpp
     src/lighting.cpp src/surfaces.cpp src/specular.cpp src/gtao.cpp src/light_catalog.cpp src/local_lights.cpp src/ssr.cpp src/ownership.cpp src/shadows.cpp src/passes.cpp src/proxy.cpp src/settings.cpp src/hotkeys.cpp src/msaa.cpp)
 target_include_directories(graphics PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(graphics PUBLIC dxguid uuid bcrypt)
