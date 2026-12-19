@@ -42,10 +42,15 @@ struct ShadowPass {
     TextureTarget shadowMap, shadowColor, shadowMask;
     Com<IDirect3DPixelShader9> shadowShader, softShadowShader;
     std::array<Com<IDirect3DPixelShader9>,6> receiverShaders;
+    Com<IDirect3DVertexShader9> mailboxVS;
+    Com<IDirect3DVertexDeclaration9> mailboxLayout;
     struct ShadowReport {
+        std::vector<uint64_t> independent;
         HRESULT result=E_PENDING;
         float sun[3]{};
         bool found=false;
+        D3DMATRIX viewToShadow{};
+        bool mapDrawn=false;
     } report;
     HRESULT render(const LightingFrame&,IDirect3DPixelShader9* coverageShader,bool multisampled);
     HRESULT blendReceivers(const LightingFrame&,const float*);

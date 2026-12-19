@@ -1,5 +1,7 @@
 #include "../src/lighting_passes.h"
 #include "../src/probe_cube.h"
+#include "../src/visibility.h"
+#include "../shared/rigid_trace.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -9,6 +11,109 @@ static void check(bool ok,const char* label) {
 }
 
 int wmain() {
+    D3DMATRIX view{},clip{};
+    view._11=view._22=view._33=view._44=1;
+    clip=view;
+    float sphere[]{0,0,.5f,.25f};
+    check(overlapsView(sphere,view,clip)==1,"inside orthographic shadow");
+    sphere[0]=1.25f;
+    check(overlapsView(sphere,view,clip)==1,"touching edge");
+    sphere[0]=1.3f;
+    check(overlapsView(sphere,view,clip)==0,"outside shadow");
+    view._41=-1.3f;
+    sphere[2]=-.3f;
+    check(overlapsView(sphere,view,clip)==0,"D3D near plane");
+    sphere[2]=1.3f;
+    check(overlapsView(sphere,view,clip)==0,"D3D far plane");
+    clip._34=1; clip._44=0; clip._33=1.1f; clip._43=-1.1f;
+    sphere[2]=2; sphere[0]=3.6f;
+    check(overlapsView(sphere,view,clip)==1,"sphere overlaps sloped perspective plane");
+    view._41=0;
+    check(overlapsView(sphere,view,clip)==0,"outside gameplay frustum");
+    sphere[3]=0;
+    check(overlapsView(sphere,view,clip)==-1,"unknown bounds");
+    lot::Visibility box{};
+    box.mesh={1,3964,991,&view,&clip,36,0};
+    using lot::Pass;
+    lot::Opacity opacity{};
+    check(lot::predict(opacity)==Pass::unknown,"property read failed");
+    opacity.valid=true;
+    check(lot::predict(opacity)==Pass::opaque,"absent optional attributes");
+    opacity.local.alpha=0xed;
+    opacity.local.material=1.f;
+    check(lot::predict(opacity)==Pass::opaque,"canister base");
+    opacity.local.material=.7438f;
+    check(lot::predict(opacity)==Pass::blend,"canister pipe");
+    opacity.local.alpha|=0x200;
+    check(lot::predict(opacity)==Pass::test,"test precedes material alpha");
+    opacity.fade=.99999f;
+    check(lot::predict(opacity)==Pass::test,"native fade boundary");
+    opacity.fade=.5f;
+    check(lot::predict(opacity)==Pass::blend,"fade precedes test");
+    opacity.fade=1.f;
+    opacity.local={};
+    opacity.brick=.7f;
+    opacity.resolved.alpha=0x200;
+    check(lot::predict(opacity)==Pass::opaque && lot::predict(opacity,true)==Pass::blend,"brick override");
+    check(lot::observed(0,0,1,1)==Pass::opaque && lot::observed(1,0,0,1)==Pass::blend &&
+          lot::observed(0,1,1,1)==Pass::test && lot::observed(0,0,0,1)==Pass::unknown &&
+          lot::observed(1,1,1,1)==Pass::unknown && lot::observed(-1,0,1,1)==Pass::unknown,"GPU pass classification");
+    lot::RigidSample sample{};
+    sample.visibility=box;
+    sample.streams=sample.ranges=1;
+    sample.total=991;
+    sample.indexBytes=918*6;
+    sample.range={4,0,0,991,0,918,0,36};
+    auto valid=[&](const uint16_t* lengths=nullptr) {return !strcmp(lot::validateRanges(sample,lengths),"ok");};
+    check(valid(),"mailbox triangle list");
+    sample.indexBytes--;
+    check(!valid(),"truncated index buffer");
+    sample.indexBytes=20;
+    sample.range.type=5;
+    sample.range.primitives=6;
+    sample.ranges=2;
+    uint16_t lengths[]{4,6};
+    check(valid(lengths) && !valid(),"strip array required");
+    lengths[0]=1;
+    check(!valid(lengths),"short strip");
+    lengths[0]=3;
+    check(!valid(lengths),"strip total mismatch");
+    lengths[0]=4;
+    std::vector<lot::Range> parts;
+    lot::ranges(&parts,[](void* ctx,const lot::RigidSample& item) {
+        static_cast<std::vector<lot::Range>*>(ctx)->push_back(item.range);
+    },sample,lengths);
+    check(parts.size()==2 && parts[0].start==0 && parts[0].primitives==2 &&
+          parts[1].start==4 && parts[1].primitives==4,"independent strip offsets");
+    sample.ranges=1;
+    check(valid(),"one strip");
+    sample.skin=true;
+    check(!valid(),"ignore skinned");
+    sample.skin=false;
+    sample.total++;
+    check(!valid(),"partial active vertices");
+    box.activeChild=box.lodChild=0;
+    check(mailboxCandidate(box,0,1,false),"offscreen mailbox");
+    check(!mailboxCandidate(box,1,1,false) && !mailboxCandidate(box,0,1,true),"avoid duplicates");
+    check(!mailboxCandidate(box,-1,1,false) && !mailboxCandidate(box,0,0,false) &&
+          !mailboxCandidate(box,0,-1,false),"require known shadow overlap");
+    box.activeChild=1;
+    check(!mailboxCandidate(box,0,1,false),"inactive detail");
+    box.activeChild=0;
+    box.hiddenAncestor=1;
+    check(!mailboxCandidate(box,0,1,false),"hidden branch");
+    box.hiddenAncestor=-1;
+    box.flags=1;
+    check(!mailboxCandidate(box,0,1,false),"hidden mesh");
+    box.flags=0;
+    box.mesh.vb=nullptr;
+    check(!mailboxCandidate(box,0,1,false),"missing geometry");
+    lot::Transform pose{{{0,0,1},{0,1,0},{-1,0,0}},{4,5,6},2};
+    D3DMATRIX model{};
+    check(mailboxWorld(pose,model) && model._13==-2 && model._31==2 &&
+          model._41==4 && model._42==5 && model._43==6 && model._44==1,"NiTransform to D3D");
+    pose.scale=0;
+    check(!mailboxWorld(pose,model),"degenerate scale");
     auto data=std::make_unique<probe::Cube>();
     auto& source=*data;
     wchar_t temp[MAX_PATH]{};

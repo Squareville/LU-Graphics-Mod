@@ -87,6 +87,10 @@ lot::VisitLights lightProvider() {
     return provider<lot::VisitLights>("VisitLotLights");
 }
 
+lot::VisitMailbox mailboxProvider() {
+    return provider<lot::VisitMailbox>("VisitMailboxVisibility");
+}
+
 int frontendActive() {
     auto query=provider<int (__cdecl*)()>("LotFrontendActive");
     return query ? query() : -1;

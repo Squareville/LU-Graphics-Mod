@@ -1,4 +1,5 @@
 #include "lighting_passes.h"
+#include "visibility.h"
 #include "../shared/mod_paths.h"
 #include <DirectXMath.h>
 #include <algorithm>
@@ -9,6 +10,88 @@
 
 namespace lu {
 namespace {
+#include "MailboxVS.h"
+
+struct MailboxDraw {
+    uint64_t object;
+    D3DMATRIX world;
+    Com<IDirect3DVertexBuffer9> vb;
+    Com<IDirect3DIndexBuffer9> ib;
+};
+
+struct Mailboxes {
+    const GeometryReplay& geo;
+    const D3DMATRIX& light;
+    std::vector<MailboxDraw> draws;
+
+    static void __cdecl observe(void* context,const lot::Visibility& row) {
+        auto& list=*static_cast<Mailboxes*>(context);
+        const auto& b=row.mesh;
+        if (!b.vb || !b.ib) return;
+        auto& g=list.geo;
+        bool submitted=std::any_of(g.states.begin(),g.states.end(),[&](const auto& s){
+            return s.vb.get()==b.vb && s.ib.get()==b.ib;
+        });
+        if (!mailboxCandidate(row,overlapsView(row.sphere,g.view,g.projection),
+                overlapsView(row.sphere,g.view,list.light),submitted)) return;
+        for (auto& other:list.draws) if (other.object==b.object) return;
+        D3DMATRIX world;
+        if (!mailboxWorld(row.world,world)) return;
+        // Take references while the binding is valid. No history across frames.
+        auto vb=static_cast<IDirect3DVertexBuffer9*>(const_cast<void*>(b.vb));
+        auto ib=static_cast<IDirect3DIndexBuffer9*>(const_cast<void*>(b.ib));
+        D3DVERTEXBUFFER_DESC v{};
+        D3DINDEXBUFFER_DESC i{};
+        if (FAILED(vb->lpVtbl->GetDesc(vb,&v)) || FAILED(ib->lpVtbl->GetDesc(ib,&i)) ||
+            v.Size<991*36 || i.Format!=D3DFMT_INDEX16 || i.Size<918*3*2) return;
+        vb->lpVtbl->AddRef(vb);
+        ib->lpVtbl->AddRef(ib);
+        list.draws.push_back({b.object,world,Com<IDirect3DVertexBuffer9>(vb),Com<IDirect3DIndexBuffer9>(ib)});
+    }
+
+    void collect(const Categories& groups) {
+        if (!geo.catalog) return;
+        auto info=geo.catalog->objects.find(3964);
+        if (info==geo.catalog->objects.end() || !groups.allows(info->second.group)) return;
+        auto visit=mailboxProvider();
+        lot::Stats stats{};
+        if (!visit || visit(this,observe,&stats)!=0 || stats.faults) draws.clear();
+    }
+
+    void submit(IDirect3DDevice9* d,ShadowPass& pass) const {
+        if (draws.empty()) return;
+        using namespace DirectX;
+        auto a=d->lpVtbl;
+        if (!pass.mailboxVS) {
+            IDirect3DVertexShader9* vs=nullptr;
+            if (FAILED(a->CreateVertexShader(d,reinterpret_cast<const DWORD*>(MailboxVS),&vs))) return;
+            pass.mailboxVS.reset(vs);
+        }
+        if (!pass.mailboxLayout) {
+            const D3DVERTEXELEMENT9 elements[]{
+                {0,0,D3DDECLTYPE_FLOAT3,0,D3DDECLUSAGE_POSITION,0},D3DDECL_END()};
+            IDirect3DVertexDeclaration9* decl=nullptr;
+            if (FAILED(a->CreateVertexDeclaration(d,elements,&decl))) return;
+            pass.mailboxLayout.reset(decl);
+        }
+        if (FAILED(a->SetVertexDeclaration(d,pass.mailboxLayout.get())) ||
+            FAILED(a->SetVertexShader(d,pass.mailboxVS.get()))) return;
+        XMFLOAT4X4 view,projection;
+        std::memcpy(&view,&geo.view,sizeof view);
+        std::memcpy(&projection,&light,sizeof projection);
+        for (const auto& draw:draws) {
+            XMFLOAT4X4 world,matrix;
+            std::memcpy(&world,&draw.world,sizeof world);
+            XMStoreFloat4x4(&matrix,XMLoadFloat4x4(&world)*XMLoadFloat4x4(&view)*XMLoadFloat4x4(&projection));
+            if (SUCCEEDED(a->SetStreamSource(d,0,draw.vb.get(),0,36)) &&
+                SUCCEEDED(a->SetIndices(d,draw.ib.get())) &&
+                SUCCEEDED(a->SetVertexShaderConstantF(d,0,&matrix._11,4)) &&
+                SUCCEEDED(a->DrawIndexedPrimitive(d,D3DPT_TRIANGLELIST,0,0,991,0,918)))
+                pass.report.independent.push_back(draw.object);
+        }
+    }
+};
+
 #include "ReceiverPlain.h"
 #include "ReceiverUnlit.h"
 #include "ReceiverUnlitTexture.h"
@@ -117,7 +200,7 @@ HRESULT ShadowPass::render(const LightingFrame& frame,IDirect3DPixelShader9* cov
     auto* api=d->lpVtbl;
     XMVECTOR sun=XMVectorZero();
     bool found=false;
-    if (std::none_of(states.begin(),states.end(),[](const ReplayState& s){return s.selected;})) return S_FALSE;
+    const bool anySelected=std::any_of(states.begin(),states.end(),[](const ReplayState& s){return s.selected;});
     // Prefer the character or item sun even when scenery is submitted first.
     for (const auto& state : states) {
         const auto& m=*state.material;
@@ -159,6 +242,12 @@ HRESULT ShadowPass::render(const LightingFrame& frame,IDirect3DPixelShader9* cov
     camera.r[3]=XMVectorSet(0,0,0,1);
     auto lightView=camera*basis*XMMatrixTranslationFromVector(XMVectorSubtract(eye,snapped))*
         XMMatrixOrthographicLH(extent,extent,-range*.5f,range*.5f);
+    XMFLOAT4X4 rows;
+    XMStoreFloat4x4(&rows,lightView);
+    std::memcpy(&report.viewToShadow,&rows,sizeof rows);
+    Mailboxes mailboxes{geometry,report.viewToShadow,{}};
+    mailboxes.collect(effects.shadows.groups);
+    if (!anySelected && mailboxes.draws.empty()) return S_FALSE;
     // Recover affine view coordinates from clip x, y, w. Inverting the
     // perspective depth row loses precision for large distant triangles.
     auto unproject=XMMatrixSet(1/projection._11,0,0,0, 0,1/projection._22,0,0,
@@ -195,9 +284,9 @@ HRESULT ShadowPass::render(const LightingFrame& frame,IDirect3DPixelShader9* cov
             FAILED(hr=api->SetVertexShaderConstantF(d,reg,&bound._11,4)) ||
             FAILED(hr=api->DrawIndexedPrimitive(d,g.type,g.base,g.min_vertex,g.vertex_count,g.start_index,g.primitives))) return hr;
     }
+    mailboxes.submit(d,*this);
     float settings[32]{};
-    XMFLOAT4X4 rows;
-    XMStoreFloat4x4(&rows,lightView);
+    report.mapDrawn=true;
     std::memcpy(settings,&rows,sizeof rows);
     settings[16]=projection._33;
     settings[17]=projection._43;

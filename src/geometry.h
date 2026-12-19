@@ -41,7 +41,7 @@ struct ReplayMaterial {
 };
 
 const ReplayMaterial* lookupMaterial(std::string_view ps, std::string_view vs);
-bool modelOrigin(IDirect3DDevice9*, int clip, float* xyz);
+bool modelOrigin(IDirect3DDevice9*, int clip, float* xyz,D3DMATRIX* matrix=nullptr);
 
 // Fixed for a scene. Capture only the attributes needed by enabled passes.
 struct CaptureOptions {

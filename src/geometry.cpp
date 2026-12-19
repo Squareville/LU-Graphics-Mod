@@ -12,7 +12,7 @@ constexpr ReplayMaterial catalog[]{
 };
 
 // Verify that factoring out the fixed camera leaves an affine model transform.
-bool compatible(IDirect3DDevice9* d, const D3DMATRIX& v, const D3DMATRIX& p, int clip, float* xyz=nullptr) {
+bool compatible(IDirect3DDevice9* d, const D3DMATRIX& v, const D3DMATRIX& p, int clip, float* xyz=nullptr,D3DMATRIX* matrix=nullptr) {
     using namespace DirectX;
     if (!(p._11 > 0 && p._22 > 0 && p._33 > 1 && p._43 < 0 && p._34 == 1 && p._44 == 0)) return false;
     for (float x : {p._12,p._13,p._14,p._21,p._23,p._24,p._31,p._32,p._41,p._42})
@@ -26,6 +26,7 @@ bool compatible(IDirect3DDevice9* d, const D3DMATRIX& v, const D3DMATRIX& p, int
     XMStoreFloat4x4(&world, XMMatrixTranspose(XMLoadFloat4x4(&bound)) * inverse);
     for (auto& row : world.m) for (float value : row)
         if (!std::isfinite(value) || std::abs(value) > 1e8f) return false;
+    if (matrix) std::memcpy(matrix,&world,sizeof world);
     if (xyz) std::memcpy(xyz,&world._41,3*sizeof(float));
     return std::abs(world._14) <= .001f && std::abs(world._24) <= .001f &&
            std::abs(world._34) <= .001f && std::abs(world._44 - 1) <= .001f;
@@ -189,10 +190,10 @@ HRESULT ReplayState::apply(IDirect3DDevice9* d,const ReplayState* prev) const {
     return S_OK;
 }
 
-bool modelOrigin(IDirect3DDevice9* d,int clip,float* xyz) {
+bool modelOrigin(IDirect3DDevice9* d,int clip,float* xyz,D3DMATRIX* matrix) {
     D3DMATRIX v{},p{};
     return SUCCEEDED(d->lpVtbl->GetTransform(d,D3DTS_VIEW,&v)) &&
-           SUCCEEDED(d->lpVtbl->GetTransform(d,D3DTS_PROJECTION,&p)) && compatible(d,v,p,clip,xyz);
+           SUCCEEDED(d->lpVtbl->GetTransform(d,D3DTS_PROJECTION,&p)) && compatible(d,v,p,clip,xyz,matrix);
 }
 
 const ReplayMaterial* lookupMaterial(std::string_view ps,std::string_view vs) {

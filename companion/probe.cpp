@@ -12,6 +12,7 @@
 #include <Gamebryo/NiGeometry.h>
 #include "../shared/fingerprint.h"
 #include "../shared/bindings.h"
+#include "../shared/rigid_trace.h"
 #include <LWOGame/LWOGameObjInterface.h>
 #include <LWOInterface/LWOInterfaceManager.h>
 #include <LWOUi/LWOUIInterface.h>
@@ -150,8 +151,12 @@ struct BufferData {
     StreamChip** chips;
     unsigned indices,indexBytes;
     const void* ib;
+    int base;
+    unsigned primitiveType,activePrimitives,totalPrimitives,rangeCount;
+    const uint16_t* lengths;
 };
-struct Capture { void* context; lot::Report report; lot::Stats* stats; bool hash; lot::PathReport paths; lot::TransformReport transforms=nullptr; lot::EmitterReport emitter=nullptr; zipgun::Shield* shield=nullptr; };
+static_assert(offsetof(BufferData,ib)==0x34 && offsetof(BufferData,lengths)==0x4c);
+struct Capture { void* context; lot::Report report; lot::Stats* stats; bool hash; lot::PathReport paths; lot::TransformReport transforms=nullptr; lot::EmitterReport emitter=nullptr; zipgun::Shield* shield=nullptr; lot::VisibilityReport visibility=nullptr; lot::Filter filter=nullptr; lot::RigidReport rigid=nullptr; };
 static DWORD clientThread;
 
 static void inspectMesh(NiGeometry* mesh,LWOGameObject* owner,Capture& capture,const lot::Node* leaf) {
@@ -175,10 +180,164 @@ static void inspectMesh(NiGeometry* mesh,LWOGameObject* owner,Capture& capture,c
     else capture.report(capture.context,binding);
 }
 
+// Only read live geometry during a diagnostic walk. Offsets are specific
+// to 32-bit LU 1.10.64. No engine setters or property updates.
+template<class T> static T opacityField(const void* p,unsigned offset) {
+    T result;
+    memcpy(&result,static_cast<const BYTE*>(p)+offset,sizeof result);
+    return result;
+}
+static bool alphaValue(const void* p,unsigned offset,float& value) {
+    value=opacityField<float>(p,offset);
+    return std::isfinite(value) && value>=0 && value<=1;
+}
+static bool readProperty(NiObject* p,lot::Properties& out,int expected=-1) {
+    if (!p) return expected>=0;
+    auto type=getType(p);
+    if (!type || !type->name) return false;
+    if (!strcmp(type->name,"NiAlphaProperty")) {
+        if (out.alpha<0) {
+            out.alpha=opacityField<uint16_t>(p,0x18);
+            out.reference=opacityField<uint8_t>(p,0x1a);
+        }
+        return expected<0 || expected==0;
+    }
+    if (!strcmp(type->name,"NiMaterialProperty"))
+        return (expected<0 || expected==3) && (out.material>=0 || alphaValue(p,0x50,out.material));
+    if (!strcmp(type->name,"NiZBufferProperty")) {
+        if (out.z<0) out.z=opacityField<uint16_t>(p,0x18);
+        return expected<0 || expected==11;
+    }
+    return expected<0;
+}
+static bool readOpacity(NiGeometry* mesh,lot::Opacity& o) {
+    auto& list=mesh->m_kPropertyList;
+    auto node=list.m_pkHead;
+    for (unsigned i=0;i<list.m_uiCount;++i) {
+        if (!node || !readProperty(static_cast<NiProperty*>(node->m_element),o.local)) return false;
+        node=node->m_pkNext;
+    }
+    if (node) return false;
+    auto state=opacityField<const void*>(mesh,sizeof(NiAVObject));
+    o.state=state!=nullptr;
+    if (state) {
+        for (int slot : {0,3,11})
+            if (!readProperty(opacityField<NiObject*>(state,8+4*slot),o.resolved,slot)) return false;
+    }
+    if (mesh->m_usExtraDataSize>mesh->m_usMaxSize ||
+        (mesh->m_usExtraDataSize && !mesh->m_ppkExtraData)) return false;
+    for (unsigned i=0;i<mesh->m_usExtraDataSize;++i) {
+        auto extra=mesh->m_ppkExtraData[i];
+        if (!extra) return false;
+        auto name=opacityField<const char*>(extra,8);
+        if (!name) continue;
+        if (!strcmp(name,"attr_fadeEffectAlphaValue")) {
+            if (!alphaValue(extra,0xc,o.fade)) return false;
+        } else if (!strcmp(name,"attr_brickColor")) {
+            if (!alphaValue(extra,0x18,o.brick)) return false;
+        }
+    }
+    return true;
+}
+static void snapshotOpacity(NiGeometry* mesh,lot::Opacity& o) {
+    __try { o.valid=readOpacity(mesh,o); }
+    __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION ?
+             EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) { o.valid=false; }
+}
+
+// LU 1.10.64. Read the active child without invoking LOD selection or
+// changing the scene. Include ancestors above the render component.
+static void observeGeometry(NiAVObject* object,NiGeometry* mesh,unsigned depth,LWOGameObject* owner,Capture& capture) {
+    lot::Visibility v{};
+    v.depth=depth;
+    v.flags=object->m_flags;
+    bool blocked=false;
+    v.mesh.object=owner->GetObjectID();
+    v.mesh.lot=owner->templateId;
+    auto& w=object->m_kWorld;
+    memcpy(v.world.rotation,w.m_Rotate.m_pEntry,sizeof v.world.rotation);
+    memcpy(v.world.position,&w.m_Translate.x,sizeof v.world.position);
+    v.world.scale=w.m_fScale;
+    const auto& b=object->GetWorldBound();
+    memcpy(v.sphere,&b.m_kCenter.x,3*sizeof(float));
+    v.sphere[3]=b.m_fRadius;
+    auto child=object;
+    for (int distance=1;child->m_pkParent && distance<=64;++distance) {
+        auto parent=child->m_pkParent;
+        if (v.hiddenAncestor<0 && (parent->m_flags&1)) v.hiddenAncestor=distance;
+        auto type=getType(parent);
+        if (v.activeChild==-2 && type && !strcmp(type->name,"NiLODNode")) {
+            auto& children=parent->m_kChildren;
+            if (children.m_pBase && children.m_usSize<=children.m_usMaxSize) {
+                for (unsigned i=0;i<children.m_usSize;++i)
+                    if (children.m_pBase[i]==child) { v.lodChild=int(i); break; }
+                // NiSwitchNode uses this signed index into its child array.
+                memcpy(&v.activeChild,reinterpret_cast<const BYTE*>(parent)+0xec,sizeof(int));
+                if (v.activeChild < -1 || v.activeChild>=int(children.m_usSize)) v.activeChild=-3;
+            }
+        }
+        if (capture.rigid) {
+            for (unsigned n=0;type && n<32;++n,type=type->base) {
+                if (strcmp(type->name,"NiSwitchNode") && strcmp(type->name,"NiLODNode")) continue;
+                int active=-1;
+                memcpy(&active,reinterpret_cast<const BYTE*>(parent)+0xec,sizeof active);
+                auto& c=parent->m_kChildren;
+                if (!c.m_pBase || c.m_usSize>c.m_usMaxSize || active<0 ||
+                    active>=c.m_usSize || c.m_pBase[active]!=child) blocked=true;
+                break;
+            }
+        }
+        child=parent;
+    }
+    if (capture.rigid) {
+        lot::RigidSample s{};
+        s.visibility=v;
+        snapshotOpacity(mesh,s.opacity);
+        s.blocked=blocked || child->m_pkParent;
+        auto& binding=s.visibility.mesh;
+        auto ptr=reinterpret_cast<const BYTE*>(mesh)+sizeof(NiAVObject)+2*sizeof(void*);
+        NiGeometryData* data=nullptr;
+        void* skin=nullptr;
+        memcpy(&data,ptr,sizeof data);
+        memcpy(&skin,ptr+sizeof data,sizeof skin);
+        s.skin=skin!=nullptr;
+        if (data) s.total=data->GetVertexCount();
+        if (s.skin || !data || !data->ext0) {
+            s.status=s.skin ? "skin" : "missing";
+            capture.rigid(capture.context,s);
+            return;
+        }
+        const auto& b=*reinterpret_cast<const BufferData*>(data->ext0);
+        s.streams=b.streams;
+        s.ranges=b.rangeCount;
+        s.indexBytes=b.indexBytes;
+        binding.vertices=b.vertices;
+        binding.ib=b.ib;
+        if (b.streams==1 && b.strides && b.chips && b.chips[0]) {
+            binding.vb=b.chips[0]->buffer;
+            binding.stride=b.strides[0];
+        }
+        s.range={b.primitiveType,b.base,0,b.vertices,0,b.activePrimitives,0,binding.stride};
+        lot::ranges(capture.context,capture.rigid,s,b.lengths);
+        return;
+    }
+    if (mesh) {
+        v.mesh.vertices=mesh->GetVertexCount();
+        // Keep the row even if LU has not allocated a render buffer yet.
+        Capture binding{&v,[](void* context,const lot::Binding& item) {
+            static_cast<lot::Visibility*>(context)->mesh=item;
+        },capture.stats,false,nullptr};
+        inspectMesh(mesh,owner,binding,nullptr);
+    }
+    capture.visibility(capture.context,v);
+}
+
 static void walk(NiAVObject* object,unsigned depth,unsigned& remaining,
                  LWOGameObject* owner,ULONGLONG tick,Capture* capture=nullptr,const lot::Node* parent=nullptr) {
     if (!object || !remaining || depth>64) return;
     --remaining;
+    if (capture && capture->visibility && !depth)
+        observeGeometry(object,nullptr,depth,owner,*capture);
     if (capture && capture->transforms) {
         if (capture->shield && object->m_kName.m_kHandle && !_stricmp(object->m_kName.m_kHandle,"loc_ranged1"))
             capture->shield->node=object;
@@ -212,6 +371,7 @@ static void walk(NiAVObject* object,unsigned depth,unsigned& remaining,
     }
     if (!geometry || (capture && capture->transforms)) return;
     auto mesh=static_cast<NiGeometry*>(object);
+    if (capture && (capture->visibility || capture->rigid)) { observeGeometry(object,mesh,depth,owner,*capture); return; }
     if (capture) { inspectMesh(mesh,owner,*capture,&entry); return; }
     unsigned count=mesh->GetVertexCount();
     auto positions=mesh->GetVertices();
@@ -319,6 +479,8 @@ static int visitLive(Capture& capture) {
         if (!limit--) return 5;
         auto obj=entry.second;
         if (!obj || entry.first!=obj->GetObjectID()) continue;
+        if (capture.visibility && obj->templateId!=3964) continue;
+        if (capture.filter && !capture.filter(capture.context,obj->templateId)) continue;
         ++capture.stats->objects;
         if (obj->componentList.size()>256) continue;
         for (auto component:obj->componentList) {
@@ -352,13 +514,24 @@ static int visitLive(Capture& capture) {
     return 0;
 }
 
-static int visit(void* context,lot::Report report,lot::Stats* stats,bool hash,lot::PathReport paths=nullptr,lot::TransformReport transforms=nullptr,lot::EmitterReport emitter=nullptr) {
-    if (!getType || !manager || !objectMap || !renderType || (!report && !paths && !transforms) || !stats) return 1;
+static int visit(void* context,lot::Report report,lot::Stats* stats,bool hash,lot::PathReport paths=nullptr,lot::TransformReport transforms=nullptr,lot::EmitterReport emitter=nullptr,lot::VisibilityReport visibility=nullptr,lot::Filter filter=nullptr,lot::RigidReport rigid=nullptr) {
+    if (!getType || !manager || !objectMap || !renderType || (!report && !paths && !transforms && !visibility && !(filter && rigid)) || !stats) return 1;
     if (GetCurrentThreadId()!=clientThread) return 6;
     Capture capture{context,report,stats,hash,paths,transforms,emitter};
+    capture.visibility=visibility;
+    capture.filter=filter;
+    capture.rigid=rigid;
     __try { return visitLive(capture); }
     __except(GetExceptionCode()==EXCEPTION_ACCESS_VIOLATION ?
              EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH) { return 7; }
+}
+
+extern "C" __declspec(dllexport) int __cdecl VisitRigidOpacity(void* ctx,lot::Filter filter,lot::RigidReport callback,lot::Stats* stats) {
+    return visit(ctx,nullptr,stats,false,nullptr,nullptr,nullptr,nullptr,filter,callback);
+}
+
+extern "C" __declspec(dllexport) int __cdecl VisitMailboxVisibility(void* context,lot::VisibilityReport callback,lot::Stats* stats) {
+    return visit(context,nullptr,stats,false,nullptr,nullptr,nullptr,callback);
 }
 
 extern "C" __declspec(dllexport) int __cdecl VisitLotLights(void* context,lot::TransformReport callback,lot::Stats* stats,lot::EmitterReport emitter) {

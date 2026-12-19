@@ -36,6 +36,7 @@ struct Owners {
 inline unsigned pickCheck(unsigned id) { return ((id*197u)^(id>>8)^0xadu)&255; }
 struct GeometryReplay;
 struct LightCatalog;
+lot::VisitMailbox mailboxProvider();
 int frontendActive();
 void resolveOwners(GeometryReplay&);
 void matchOwners(GeometryReplay&,lot::Visit,lot::VisitPaths=nullptr);

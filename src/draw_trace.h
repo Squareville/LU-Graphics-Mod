@@ -2,6 +2,8 @@
 #include "lighting.h"
 #include "fullscreen.h"
 #include "trace_vertices.h"
+#include "visibility.h"
+#include "../shared/rigid_trace.h"
 #include "../shared/bindings.h"
 #include <bit>
 #include <cstdio>
@@ -13,6 +15,71 @@ class DrawTrace {
     VertexTrace buffers;
     FILE* file=nullptr;
     FILE* refs=nullptr;
+    FILE* rigid=nullptr;
+    FILE* opacity=nullptr;
+    struct Prediction {
+        unsigned row,passEnd;
+        uint64_t object;
+        int lot;
+        lot::Range range;
+        D3DMATRIX world;
+        lot::Pass common,brick;
+    };
+    std::unordered_multimap<uint64_t,Prediction> predictions;
+    unsigned rigidRow=0;
+    static const char* label(lot::Pass pass) {
+        switch (pass) {
+            case lot::Pass::opaque:return "opaque";
+            case lot::Pass::blend:return "blend";
+            case lot::Pass::test:return "test";
+            default:return "unknown";
+        }
+    }
+    lot::VisitRigid inspectRigid=nullptr;
+    struct Observed {
+        unsigned draw;
+        lot::Range range;
+        D3DMATRIX world;
+        bool pose;
+        int blend,test,write,depth;
+    };
+    std::unordered_multimap<uint64_t,Observed> actual;
+    static uint64_t pairKey(unsigned vb,unsigned ib) { return (uint64_t(vb)<<32)|ib; }
+    // Resolve from draw to leaf once the late blended submissions are in.
+    // Keep both distances so shared meshes can be audited without a guessed cutoff.
+    void finishOpacity() {
+        if (opacity) for (const auto& [key,a]:actual) {
+            auto [it,end]=predictions.equal_range(key);
+            if (it==end) continue;
+            const Prediction* closest=nullptr;
+            float error=-1,second=-1;
+            for (;it!=end;++it) {
+                const auto& p=it->second;
+                if (!a.pose || !(p.range==a.range)) continue;
+                float e=0;
+                for (int i=0;i<4;++i) for (int j=0;j<3;++j)
+                    e=std::max(e,std::abs(a.world.m[i][j]-p.world.m[i][j]));
+                if (error<0 || e<error) {
+                    second=error; error=e; closest=&p;
+                } else if (second<0 || e<second) second=e;
+            }
+            const bool unique=closest && error!=second;
+            auto gpu=lot::observed(a.blend,a.test,a.write,a.depth);
+            auto prediction=unique ? closest->common : lot::Pass::unknown;
+            int agrees=prediction==lot::Pass::unknown || gpu==lot::Pass::unknown ? -1 : int(prediction==gpu);
+            fprintf(opacity,"%u,%u,%d,%llu,%d,%d,%.9g,%.9g,%s,%s,%s,%d,%d,%d,%d,%d\n",
+                frame,a.draw,unique ? int(closest->row) : -1,unique ? closest->object : 0ull,
+                unique ? closest->lot : -1,unique ? int(a.draw>=closest->passEnd) : -1,error,second,
+                label(prediction),label(unique ? closest->brick : lot::Pass::unknown),label(gpu),agrees,
+                a.blend,a.test,a.write,a.depth);
+        }
+        if (opacity && fflush(opacity)) { fclose(opacity); opacity=nullptr; }
+        predictions.clear();
+        rigidRow=0;
+    }
+    FILE* mailbox=nullptr;
+    lot::VisitMailbox inspectMailbox=nullptr;
+    std::vector<BufferKey> submitted;
     FILE* targets=nullptr;
     FILE* shadows=nullptr;
     unsigned events=0;
@@ -30,6 +97,101 @@ class DrawTrace {
         auto it=ids.find(p);
         return it==ids.end() ? 0u : it->second;
     }
+    struct MailFrame { DrawTrace& trace; const Lighting& lighting; };
+    static bool __cdecl wantRigid(void* context,int lotId) {
+        auto db=static_cast<MailFrame*>(context)->lighting.geometry.catalog;
+        if (!db) return false;
+        auto it=db->objects.find(lotId);
+        return it!=db->objects.end() &&
+            (it->second.group==Group::misc || it->second.group==Group::smashables);
+    }
+    static void __cdecl observeRigid(void* context,const lot::RigidSample& s) {
+        auto& [t,lighting]=*static_cast<MailFrame*>(context);
+        const auto& geo=lighting.geometry;
+        const auto& shadow=lighting.shadow.report;
+        const auto& v=s.visibility;
+        const auto& b=v.mesh;
+        const auto& r=s.range;
+        const auto& w=v.world;
+        auto vb=t.id(b.vb),ib=t.id(b.ib);
+        auto group=geo.catalog->objects.at(b.lot).group;
+        int camera=geo.draws.empty() ? -1 : overlapsView(v.sphere,geo.view,geo.projection);
+        int light=shadow.mapDrawn ? overlapsView(v.sphere,geo.view,shadow.viewToShadow) : -1;
+        D3DMATRIX world{};
+        bool pose=mailboxWorld(w,world);
+        bool candidate=pose && !strcmp(s.status,"ok") && !s.blocked && v.hiddenAncestor<0 &&
+            !(v.flags&1) && camera==0 && light==1 && lighting.settings.shadows.groups.allows(group);
+        // Compare by buffer pair first. Keep the raw residual and runner-up
+        // instead of assuming a tolerance or assigning a shared VB to one LOT.
+        int pairs=0,exact=0,best=-1,match=-1;
+        float error=-1,second=-1;
+        auto [it,end]=t.actual.equal_range(pairKey(vb,ib));
+        for (;it!=end;++it) {
+            const auto& a=it->second;
+            ++pairs;
+            exact+=a.range==r;
+            if (!pose || !a.pose || a.range.start!=r.start) continue;
+            float e=0;
+            for (int i=0;i<4;++i) for (int j=0;j<3;++j)
+                e=std::max(e,std::abs(a.world.m[i][j]-world.m[i][j]));
+            if (error<0 || e<error) {
+                second=error; error=e; best=int(a.draw);
+                match=!strcmp(s.status,"ok") ? int(a.range==r) : -1;
+            } else if (second<0 || e<second) second=e;
+        }
+        fprintf(t.rigid,"%u,%llu,%u,%llu,%d,%s,%u,%s,%u,%u,%u,%u,%u,%u,%d,%u,%u,%u,%u,%u,%u",
+                t.frame,t.elapsed,t.rows,b.object,b.lot,groupNames[unsigned(group)],v.depth,s.status,
+                vb,ib,s.streams,s.total,r.vertices,r.type,r.base,r.start,r.primitives,r.stride,s.indexBytes,s.ranges,s.part);
+        fprintf(t.rigid,",%u,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.9g,%.9g",
+                v.flags,v.hiddenAncestor,v.lodChild,v.activeChild,int(s.blocked),camera,light,int(candidate),
+                pairs,exact,best,match,error,second);
+        for (float p:w.position) fprintf(t.rigid,",%.9g",p);
+        fprintf(t.rigid,",%.9g",w.scale);
+        for (auto& axis:w.rotation) for (float p:axis) fprintf(t.rigid,",%.9g",p);
+        const auto& o=s.opacity;
+        auto common=lot::predict(o),brick=lot::predict(o,true);
+        fprintf(t.rigid,",%u,%d,%d,%d,%d,%d,%.9g,%d,%d,%d,%.9g,%.9g,%.9g,%s,%s\n",
+            t.rigidRow,int(o.valid),int(o.state),o.local.alpha,o.local.reference,o.local.z,o.local.material,
+            o.resolved.alpha,o.resolved.reference,o.resolved.z,o.resolved.material,o.fade,o.brick,label(common),label(brick));
+        if (t.opacity && pose && !strcmp(s.status,"ok") && !s.blocked && v.hiddenAncestor<0 && !(v.flags&1))
+            t.predictions.emplace(pairKey(vb,ib),Prediction{t.rigidRow,t.rows,b.object,b.lot,r,world,common,brick});
+        ++t.rigidRow;
+    }
+    static void __cdecl observeMailbox(void* context,const lot::Visibility& row) {
+        auto& [t,lighting]=*static_cast<MailFrame*>(context);
+        const auto& geo=lighting.geometry;
+        const auto& shadow=lighting.shadow.report;
+        const auto& b=row.mesh;
+        const bool buffered=b.vb && b.ib;
+        int draws=-1,replay=-1,selected=-1;
+        if (buffered) {
+            const BufferKey key{uintptr_t(b.vb),uintptr_t(b.ib),b.vertices,b.stride};
+            draws=int(std::count(t.submitted.begin(),t.submitted.end(),key));
+            replay=selected=0;
+            for (size_t i=0;i<geo.states.size();++i) {
+                const auto& s=geo.states[i];
+                if (s.vb.get()!=b.vb || s.ib.get()!=b.ib || s.stride!=b.stride ||
+                    geo.draws[i].vertex_count!=b.vertices) continue;
+                ++replay;
+                selected+=s.selected;
+            }
+        }
+        int camera=geo.draws.empty() ? -1 : overlapsView(row.sphere,geo.view,geo.projection);
+        int light=shadow.mapDrawn ? overlapsView(row.sphere,geo.view,shadow.viewToShadow) : -1;
+        const auto& w=row.world;
+        fprintf(t.mailbox,"%u,%llu,%u,%llu,%d,%u,%u,%u,%u,%u,%d,%d,%d,%d",
+                t.frame,t.elapsed,t.rows,b.object,b.lot,row.depth,b.vertices,t.known(b.vb),t.known(b.ib),
+                b.stride,int(buffered),row.hiddenAncestor,row.lodChild,row.activeChild);
+        const int extra=buffered && b.vertices==991 &&
+            std::find(shadow.independent.begin(),shadow.independent.end(),b.object)!=shadow.independent.end();
+        fprintf(t.mailbox,",%u,%d,%d,%d,%d,%d,%d,%d",row.flags,camera,light,draws,replay,selected,
+                shadow.mapDrawn && buffered ? selected+extra : -1,extra);
+        for (float v:row.sphere) fprintf(t.mailbox,",%.9g",v);
+        for (float v:w.position) fprintf(t.mailbox,",%.9g",v);
+        fprintf(t.mailbox,",%.9g",w.scale);
+        for (auto& axis:w.rotation) for (float v:axis) fprintf(t.mailbox,",%.9g",v);
+        fputc('\n',t.mailbox);
+    }
     static void __cdecl report(void* context,const lot::Binding& item) {
         auto& t=*static_cast<DrawTrace*>(context);
         const auto vb=t.known(item.vb),ib=t.known(item.ib);
@@ -42,6 +204,18 @@ public:
     ~DrawTrace() { stop(); }
     void stop() {
         buffers.stop();
+        if (opacity) fclose(opacity);
+        opacity=nullptr;
+        predictions.clear();
+        rigidRow=0;
+        if (rigid) fclose(rigid);
+        rigid=nullptr;
+        inspectRigid=nullptr;
+        actual.clear();
+        if (mailbox) fclose(mailbox);
+        mailbox=nullptr;
+        inspectMailbox=nullptr;
+        submitted.clear();
         if (shadows) fclose(shadows);
         shadows=nullptr;
         if (targets) fclose(targets);
@@ -73,6 +247,30 @@ public:
             fputs("frame,ms,draw,mode,enabled,draws,receivers,selected,characters,lightInputs,found,sunX,sunY,sunZ,shadowHR,replayHR,ready\n",shadows);
         buffers.begin(dir,start);
         if (auto mod=GetModuleHandleW(L"lugraphics.dll")) {
+            auto rigidFn=GetProcAddress(mod,"VisitRigidOpacity");
+            if (rigidFn && swprintf_s(path,L"%sLU-rigid-%lu-%llu.csv",dir,GetCurrentProcessId(),start)>=0 &&
+                !_wfopen_s(&rigid,path,L"wbx")) {
+                static_assert(sizeof(rigidFn)==sizeof(inspectRigid));
+                std::memcpy(&inspectRigid,&rigidFn,sizeof(rigidFn));
+                fputs("frame,ms,passEnd,object,lot,group,depth,status,vb,ib,streams,total,vertices,type,base,start,"
+                      "primitives,stride,indexBytes,ranges,part,flags,hiddenAncestor,lodChild,activeChild,blocked,"
+                      "camera,shadow,candidate,pairs,exact,bestDraw,match,error,second,x,y,z,scale,"
+                      "r00,r01,r02,r10,r11,r12,r20,r21,r22,rigidRow,valid,state,alphaFlags,alphaRef,zFlags,material,"
+                      "stateAlpha,stateRef,stateZ,stateMaterial,fade,brickAlpha,predicted,brickPredicted\n",rigid);
+                if (swprintf_s(path,L"%sLU-opacity-%lu-%llu.csv",dir,GetCurrentProcessId(),start)>=0 &&
+                    !_wfopen_s(&opacity,path,L"wbx"))
+                    fputs("frame,draw,rigidRow,object,lot,late,error,second,predicted,brickPredicted,observed,"
+                          "agrees,blend,alphaTest,write,depth\n",opacity);
+            }
+            auto observer=GetProcAddress(mod,"VisitMailboxVisibility");
+            if (observer && swprintf_s(path,L"%sLU-mailbox-%lu-%llu.csv",dir,GetCurrentProcessId(),start)>=0 &&
+                !_wfopen_s(&mailbox,path,L"wbx")) {
+                static_assert(sizeof(observer)==sizeof(inspectMailbox));
+                std::memcpy(&inspectMailbox,&observer,sizeof(observer));
+                fputs("frame,ms,passEnd,object,lot,depth,vertices,vb,ib,stride,buffered,hiddenAncestor,lodChild,activeChild,"
+                      "flags,camera,shadow,draws,replay,selected,mapSubmissions,independent,cx,cy,cz,radius,x,y,z,scale,"
+                      "r00,r01,r02,r10,r11,r12,r20,r21,r22\n",mailbox);
+            }
             auto fn=GetProcAddress(mod,"VisitLotBuffers");
             if (fn && swprintf_s(path,L"%sLU-refs-%lu-%llu.csv",dir,GetCurrentProcessId(),start)>=0 &&
                 !_wfopen_s(&refs,path,L"wbx")) {
@@ -90,6 +288,9 @@ public:
     void present(IDirect3DDevice9* d) {
         if (!file) return;
         if (sampling) {
+            finishOpacity();
+            submitted.clear();
+            actual.clear();
             if (visit) {
                 lot::Stats stats{};
                 int status=visit(this,report,&stats);
@@ -114,7 +315,24 @@ public:
         }
     }
     void shadowPass(const Lighting& lighting,RenderView mode,HRESULT replay) {
-        if (!shadows || !sampling) return;
+        if (!sampling) return;
+        if (inspectRigid) {
+            MailFrame sample{*this,lighting};
+            lot::Stats stats{};
+            int status=inspectRigid(&sample,wantRigid,observeRigid,&stats);
+            fprintf(rigid,"# frame=%u passEnd=%u status=%d objects=%u roots=%u faults=%u\n",
+                    frame,rows,status,stats.objects,stats.roots,stats.faults);
+            if (fflush(rigid) || status || stats.faults) inspectRigid=nullptr;
+        }
+        if (inspectMailbox) {
+            MailFrame sample{*this,lighting};
+            lot::Stats stats{};
+            int status=inspectMailbox(&sample,observeMailbox,&stats);
+            fprintf(mailbox,"# frame=%u passEnd=%u status=%d objects=%u roots=%u meshes=%u streams=%u faults=%u\n",
+                    frame,rows,status,stats.objects,stats.roots,stats.meshes,stats.streams,stats.faults);
+            if (fflush(mailbox) || stats.faults) inspectMailbox=nullptr;
+        }
+        if (!shadows) return;
         unsigned selected=0,characters=0,inputs=0;
         for (const auto& state:lighting.geometry.states) {
             selected+=state.selected;
@@ -175,6 +393,8 @@ public:
         }
         Com<IDirect3DVertexBuffer9> vb(v);
         Com<IDirect3DIndexBuffer9> ib(i);
+        if (inspectMailbox && scene && v && i)
+            submitted.push_back({uintptr_t(v),uintptr_t(i),vertices,stride});
         D3DVERTEXBUFFER_DESC vd{};
         D3DINDEXBUFFER_DESC ix{};
         if (v) v->lpVtbl->GetDesc(v,&vd);
@@ -217,11 +437,18 @@ public:
             }
             fprintf(file,",%u",id(t));
         }
+        int blend=-1,test=-1,write=-1,depth=-1;
         for (auto key : {D3DRS_ZENABLE,D3DRS_ZWRITEENABLE,D3DRS_ZFUNC,D3DRS_ALPHATESTENABLE,
                          D3DRS_ALPHAFUNC,D3DRS_ALPHAREF,D3DRS_ALPHABLENDENABLE,D3DRS_SRCBLEND,
                          D3DRS_DESTBLEND,D3DRS_CULLMODE}) {
             DWORD value=0;
-            if (SUCCEEDED(api->GetRenderState(d,key,&value))) fprintf(file,",%lu",value);
+            if (SUCCEEDED(api->GetRenderState(d,key,&value))) {
+                fprintf(file,",%lu",value);
+                if (key==D3DRS_ALPHABLENDENABLE) blend=int(value);
+                if (key==D3DRS_ALPHATESTENABLE) test=int(value);
+                if (key==D3DRS_ZWRITEENABLE) write=int(value);
+                if (key==D3DRS_ZENABLE) depth=int(value);
+            }
             else fputc(',',file);
         }
         if (m && v && i && !base && !min && !first && !offset && !(vd.Usage&D3DUSAGE_DYNAMIC))
@@ -230,7 +457,12 @@ public:
                       m->caster==Caster::item ? "item" : "other";
         fprintf(file,",%s,%s,%s",ps.empty()?"":ps.data(),vs.empty()?"":vs.data(),category);
         float xyz[3]{};
-        if (m && modelOrigin(d,m->clip,xyz)) fprintf(file,",%.6g,%.6g,%.6g",xyz[0],xyz[1],xyz[2]);
+        D3DMATRIX matrix{};
+        bool pose=m && modelOrigin(d,m->clip,xyz,inspectRigid ? &matrix : nullptr);
+        if (inspectRigid && scene && v && i)
+            actual.emplace(pairKey(id(v),id(i)),Observed{rows-1,
+                {unsigned(type),base,min,vertices,first,count,offset,stride},matrix,pose,blend,test,write,depth});
+        if (pose) fprintf(file,",%.6g,%.6g,%.6g",xyz[0],xyz[1],xyz[2]);
         else fputs(",,,",file);
         fprintf(file,",%d,%s,%d",int(stockGloss),info,int(m && m->reflective()));
         float scale[4]{1};

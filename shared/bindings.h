@@ -13,6 +13,16 @@ struct Binding {
     uint64_t hash;
 };
 struct Transform { float rotation[3][3], position[3], scale; };
+// Diagnostic snapshot for a single render-component root or geometry leaf.
+struct Visibility {
+    Binding mesh{};
+    Transform world{};
+    float sphere[4]{};
+    unsigned flags{}, depth{};
+    int hiddenAncestor=-1, lodChild=-1, activeChild=-2;
+};
+using VisibilityReport=void (__cdecl*)(void*,const Visibility&);
+using VisitMailbox=int (__cdecl*)(void*,VisibilityReport,struct Stats*);
 // Return false at the root to skip descendants of unrelated LOTs.
 using TransformReport=bool (__cdecl*)(void*,uint64_t,int,const char*,bool,const Transform&);
 using VisitTransforms=int (__cdecl*)(void*,TransformReport,struct Stats*);

@@ -219,6 +219,105 @@ confuse the match. These results never change shadow selection.
 
 ### Direct GPU buffer references
 
+### Rigid geometry comparison
+
+> "build the generalized rigid geometry diagnostic for Misc and Smashables" - 2026-12-19
+
+Ctrl+F12 writes LU-rigid-<pid>-<tick>.csv with the matching companion.
+Pan past repeated props with shadows enabled. The comparison makes no
+additional draws. The mailbox experiment continues independently.
+
+- Each row describes a live leaf or one of its draw ranges in the effective
+  Misc or Smashables catalog groups. Missing buffers, skinning, partial
+  meshes and unsupported layouts have separate status values. Only ok rows
+  have validated range predictions. Part numbers start at zero.
+- Join frame and passEnd to LU-shadows. A candidate is an active, visible
+  branch outside the camera and overlapping the light volume with a valid
+  pose, supported range and enabled group. This is a geometric count only.
+  Check material opacity and position layout before treating it as a caster.
+- pairs counts scene draws so far sharing VB and IB. exact also checks
+  primitive type, base, minimum vertex, vertex count, start, primitive count,
+  stream offset and stride. Predicted minimum vertex and stream offset are zero.
+  Neither count identifies the object on its own.
+- Join frame and bestDraw to LU-draws for alphaTest, blend and actual draw
+  parameters. bestDraw uses the same buffer pair and start index and the
+  smallest maximum absolute difference across the 12 affine matrix entries.
+  error and second give the nearest and runner-up differences. A negative
+  value means unavailable. match tests the nearest draw's parameters only.
+  A distant nearest draw can belong to a different instance. Preserve ties
+  and unmatched leaves when analyzing repeated objects.
+- Comment lines report visit status and faults. A fault stops further rigid
+  sampling for the capture. Use LU-buffers and LU-refs for XYZ fingerprints
+  where available.
+
+### Live opacity
+
+> "extend the rigid geometry diagnostic to predict opacity from the live material and alpha properties" - 2026-12-19
+
+With the matching companion, the same Ctrl+F12 capture adds live properties
+to LU-rigid and writes LU-opacity-<pid>-<tick>.csv at Present. The extra
+comparison includes late blended scene draws. It never enables shadow draws.
+
+- Join frame and rigidRow to LU-rigid, frame and draw to LU-draws. The
+  older bestDraw field in LU-rigid still covers only the earlier submissions.
+- valid=0 means the property read failed. Otherwise -1 marks an absent
+  value. state indicates whether resolved property state was present.
+  alphaFlags, alphaRef, zFlags and material are local. stateAlpha, stateRef,
+  stateZ and stateMaterial are resolved values. fade and brickAlpha are
+  extra data on the mesh.
+- predicted follows LU's common classifier. A fade below 0.99999 selects
+  blending first, then alpha test bit 9 selects test, then material alpha
+  below 0.99999 selects blending. brickPredicted also checks brick alpha
+  unless the common result is test. These are independent hypotheses.
+- LU-opacity compares scene draws sharing a predicted buffer pair against
+  active leaves with exact draw arguments. error and second are the two
+  smallest maximum absolute transform differences across matching leaves.
+  Inspect errors before trusting nearest matches. Equal best distances or
+  missing poses leave rigidRow=-1. late=1 means the draw followed the
+  shadow-pass sample. observed uses blend and alpha-test enables, requiring
+  depth testing and writes for opaque. Mixed blend/test or unreadable state
+  yields unknown. agrees=-1 means no comparison.
+- Use a Nimbus Station camera sweep across garbage cans and build benches
+  for fading, and the Forbidden Valley Facility Canister for separate
+  opaque and translucent parts. Keep the canister close enough for its
+  near LOD while panning it across the edge.
+
+### Mailbox visibility
+
+With the matching companion, Ctrl+F12 also writes LU-mailbox-<pid>-<tick>.csv
+for LOT 3964. Keep the shadow on the ground in view and pan the mailbox
+out of frame and back during the four-second trace.
+
+> "build the visibility diagnostic, starting with the LU mailbox" - 2026-12-19
+
+Match frame and passEnd to frame and draw in LU-shadows. Comment lines give
+visit status and object, root and mesh counts even when no mailbox is present.
+Depth zero is the render root. Flags bit 0 indicates application hiding.
+hiddenAncestor gives the nearest hidden parent's distance or -1 for none.
+Compare lodChild with activeChild (-1 inactive, -2 unavailable, -3 invalid).
+camera and shadow are conservative world-sphere overlap tests. A value of
+-1 means unavailable. draws counts indexed scene submissions up to passEnd,
+replay counts accepted geometry, selected counts caster selections and
+mapSubmissions includes successful independent submissions after a completed map draw loop.
+The independent column identifies the supplemental depth draw by object ID.
+
+> "prototype independent shadow caster submission for the LU mailbox" - 2026-12-19
+
+With shadows and the LOT's caster group enabled, the renderer checks live LOT 3964
+geometry every shadow pass. Only the active near mesh from the camera sweep is
+supported (991 vertices, 918 triangles). It must be outside the gameplay frustum,
+inside or touching the shadow volume, visible to the application and absent from
+the current replay. The renderer borrows the current buffers and world transform
+for one shadow pass. Ctrl+F12 records the result without enabling the feature.
+Expect independent=1 off screen and selected=1 on screen, with mapSubmissions=1
+in both cases.
+The gameplay and replay counts match buffer pairs, stride and vertex count. Instances sharing
+buffers can share counts. Check object positions against LU-draws before
+attributing a match. A zero buffer ID can mean unseen in the draw trace.
+Use buffered to determine allocation. No visibility or LOD flags are changed.
+
+### Buffer references
+
 With the probe loaded, Ctrl+F12 also writes `LU-refs-<pid>-<tick>.csv`.
 Keep the draws, buffers and refs CSVs together and run
 `python tools/refs.py <draw-csv>`. For client 1.10.64
