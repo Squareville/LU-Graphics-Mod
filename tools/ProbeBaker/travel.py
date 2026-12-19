@@ -7,7 +7,11 @@ from pathlib import Path
 CHARACTER = (1 << 60) | 900001
 SMOKE = ('1200.Group4','1200.Group3','1100.SEN_Camp','1200.Group4')
 # Walkable stage in Concert. The lens stays at the shared Red Blocks position.
-STAGES = {'1200.Group3': (244.0,258.72,-524.0)}
+STAGES = {'1200.Group3': (244.0,258.72,-524.0), '1200.Group4': (231.561,262.25,-572.217)}
+
+def staging(key,lens):
+    # Only the original shared lens needs separate walkable ground.
+    return STAGES.get(key,lens) if lens==(243.561,264.451,-572.217) else lens
 
 
 def positions(path):
@@ -47,8 +51,8 @@ class Ready:
     def arrived(self, seq, target):
         x,y,z = self.xyz
         a,b,c = target
-        # Allow the character to land below the lens at foot height.
-        return self.ack==seq and math.hypot(x-a,z-c)<=2 and abs(y-b)<=5
+        # Collision can also push the character sideways (e.g. Nimbus Rock).
+        return self.ack==seq and math.hypot(x-a,z-c)<=5 and abs(y-b)<=5
 
 
 class Lighting:

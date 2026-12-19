@@ -59,7 +59,7 @@ def server():
 
 
 def client():
-    sdk = MOD/'build/lucurate-sdk/Core/lucurate'
+    sdk = Path(os.environ.get('LU_SDK',MOD/'build/lucurate-sdk'))/'Core/lucurate'
     run = compiler('x86')
     defs = (MOD/'companion/lucurate.def').read_text()
     (OUT/'imports.def').write_text(defs+'\n    ?_request_vftable_patch@Lucurate@@YAXPBDHPAX@Z\n')

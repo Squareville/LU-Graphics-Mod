@@ -9,7 +9,7 @@ import tempfile
 import time
 
 from stage import OUT, MOD, SERVER, MASTER, CLIENT, LOGS, provision, stage
-from travel import SMOKE, STAGES, Ready, Trace, Lighting, positions
+from travel import SMOKE, staging, Ready, Trace, Lighting, positions
 
 
 class Processes:
@@ -82,8 +82,8 @@ def await_server(job):
     raise TimeoutError('Local stack failed to bind')
 
 
-def drive(job, run, trace, keys, route):
-    seq = 0
+def drive(job, run, trace, keys, route, *, settled=None, failed=None, start_seq=0):
+    seq = start_seq
     lighting = Lighting(keys)
     def log(message):
         print(message,flush=True)
@@ -94,7 +94,7 @@ def drive(job, run, trace, keys, route):
         lighting.reset()
         lighting.latest = None
         world = int(key.split('.')[0])
-        xyz = STAGES.get(key,keys[key])
+        xyz = staging(key,keys[key])
         phase = 'login'
         deadline = time.monotonic()+120
         previous = None
@@ -107,7 +107,8 @@ def drive(job, run, trace, keys, route):
                     raise TimeoutError(reason)
                 if retries:
                     log(f'Failed {reason}')
-                    failures.append(key)
+                    if failed: failed(key,reason)
+                    else: failures.append(key)
                     break
                 log(f'Retrying {reason}')
                 retries += 1
@@ -146,6 +147,7 @@ def drive(job, run, trace, keys, route):
                     previous = lighting.latest
             if stable:
                 log(f'Settled {key} at {ready.xyz} scene {lighting.latest[1]}')
+                if settled: settled(key,lighting.latest[1],ready)
                 break
     if failures:
         raise RuntimeError('Unresolved sections: '+', '.join(failures))
@@ -166,7 +168,7 @@ def main():
     if not route or any(key not in keys for key in route):
         ap.error('Route has missing or unauthored sections')
     if args.plan:
-        for key in route: print(key,STAGES.get(key,keys[key]))
+        for key in route: print(key,staging(key,keys[key]))
         return
     if any(port in (21001,22000,22005,23000,23001,23002) for _,port,_ in sockets()):
         raise RuntimeError('Local server ports busy. Leave the existing server untouched.')

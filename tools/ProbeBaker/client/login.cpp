@@ -92,7 +92,7 @@ static bool localPort() {
         DWORD old, value;
         memcpy(&value,site,sizeof value);
         if (value!=1001 || !VirtualProtect(site,sizeof value,PAGE_READWRITE,&old)) return false;
-        value = 21001;
+        value = GetEnvironmentVariableW(L"LU_BAKER_PRIVATE",nullptr,0) ? 31001 : 21001;
         memcpy(site,&value,sizeof value);
         if (!VirtualProtect(site,sizeof value,old,&old)) return false;
         FlushInstructionCache(GetCurrentProcess(),site,sizeof value);

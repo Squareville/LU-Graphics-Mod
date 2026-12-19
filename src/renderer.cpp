@@ -184,6 +184,10 @@ static void finish_lighting(Renderer* frame, IDirect3DDevice9* d) {
         replay=frame->lighting->render(d,frame->scene.get(),frame->depth.get(),frame->view);
     if (frame->trace.sampling) frame->trace.shadowPass(*frame->lighting,frame->view.mode,replay);
     frame->lightingDone=true;
+#ifdef LU_PROBE_BAKER
+    // Retain the illuminated opaque scene before particles and stage beams.
+    face::bakeScene(d,frame->scene.get());
+#endif
     if (SUCCEEDED(replay) && !frame->lighting->geometry.draws.empty()) probe::visible=true;
     frame->lighting->geometry.clear();
 }

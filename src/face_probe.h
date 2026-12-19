@@ -45,7 +45,10 @@ static unsigned __fastcall run(BYTE* owner,void*,float time,float dt) {
         try {
             auto scene=environment::snapshot();
             if (frontendActive()==1) scene={};
+            const bool changed=logFile && (scene.world!=probe::cache.world || scene.section()!=probe::cache.selected);
             probe::selectPacked(device,scene);
+            if (changed) fprintf(logFile,"section %ls %s\n",probe::cache.selected.c_str(),
+                                 probe::cache.current?"loaded":"no cube");
         } catch (const std::bad_alloc&) { probe::cache={}; }
 #endif
     }
@@ -55,9 +58,13 @@ static void install(bool requested) {
     if (!requested) return;
     auto base=clientBase();
     if (!base) return;
-#ifdef LU_PROBE_BAKER
     wchar_t path[MAX_PATH];
-    if (debugPath(path) && GetPrivateProfileIntW(L"Logging",L"CaptureFace",0,path)==1) {
+#ifdef LU_PROBE_BAKER
+    constexpr auto option=L"CaptureFace";
+#else
+    constexpr auto option=L"LogEnvironment";
+#endif
+    if (debugPath(path) && GetPrivateProfileIntW(L"Logging",option,0,path)==1) {
         auto name=logsPath(path,wcsrchr(path,L'\\')+1);
         if (name) {
             swprintf_s(name,MAX_PATH-(name-path),L"face-%lu.log",GetCurrentProcessId());
@@ -65,7 +72,6 @@ static void install(bool requested) {
             if (logFile) setvbuf(logFile,nullptr,_IONBF,0);
         }
     }
-#endif
     bool ok=replaceSlot(base,0x116af34,0xcdedc0,original,&run);
     if (logFile) fprintf(logFile,"%s\n",ok?"ready":"unsupported render slot");
 }

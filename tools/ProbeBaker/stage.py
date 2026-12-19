@@ -61,24 +61,28 @@ def stage():
     shutil.copyfile(LOCAL/'Cache/source.sqlite',SERVER/'resServer/CDServer.sqlite')
 
 
-def provision(run):
+def provision(run, *, server=None, cache=None, out=None, reduced=False):
+    server,cache,out=server or SERVER,cache or CACHE,out or OUT
     # A fresh database and random local password per invocation.
     db = run/'baker.sqlite'
     if db.exists(): raise RuntimeError('Expected a fresh run')
     settings = dict(auth_server_port='21001',master_server_port='22000',chat_server_port='22005',
                     world_port_start='23000',external_ip='127.0.0.1',master_ip='127.0.0.1',client_location='../Client',
-                    sqlite_database_path=db.relative_to(OUT).as_posix(),database_type='sqlite',
+                    sqlite_database_path=db.relative_to(out).as_posix(),database_type='sqlite',
                     web_server_enabled='0',prestart_servers='1',client_net_version='171024')
     settings['sqlite_database_path'] = '../'+settings['sqlite_database_path']
-    for f in CACHE.glob('*config.ini'):
+    if reduced:
+        settings.update(disable_chat='1',prestart_servers='0',auth_server_port='31001',
+                        master_server_port='32000',chat_server_port='32005',world_port_start='33000')
+    for f in cache.glob('*config.ini'):
         text = f.read_text(encoding='utf-8-sig')
         for key,value in list(settings.items()):
             text,n = re.subn('(?m)^'+key+'=.*$',key+'='+value,text)
             if n==1: del settings[key]
-        (SERVER/f.name).write_text(text)
+        (server/f.name).write_text(text)
     if settings: raise RuntimeError('Unexpected server config keys')
     secret = secrets.token_hex(10)
-    result = sp.run([MASTER,'-a'],cwd=SERVER,input=f'probebaker\n{secret}\n0\n'.encode(),
+    result = sp.run([server/'MasterServer.exe','-a'],cwd=server,input=f'probebaker\n{secret}\n0\n'.encode(),
                     stdout=sp.DEVNULL,stderr=sp.DEVNULL,creationflags=sp.CREATE_NO_WINDOW,timeout=90)
     # This revision exits 1 on -a because the instance manager was never started.
     # Verify creation against the new DB before accepting that exit.
