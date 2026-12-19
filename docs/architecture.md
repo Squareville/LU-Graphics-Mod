@@ -8,6 +8,11 @@ The [Lucurate companion](../companion/probe.cpp) supplies scene data through
 
 The proxy owns configuration and device lifetime. MSAA substitutes paired targets for a full primary scene clear and resolves before UI rendering.
 
+> "we shouldn't be applying MSAA to LU's UI" - 2026-12-19
+
+LU clears depth across the full viewport before drawing the UI. At that clear, the proxy resolves the world color
+and restores LU's original color and depth/stencil surfaces. Partial depth clears and stencil masks leave MSAA active.
+
 The settings module reads startup defaults once. Each device keeps its own hotkey state and view overrides. The proxy applies trace requests
 at the frame boundary, while the inspector checks Ctrl+P during picking.
 

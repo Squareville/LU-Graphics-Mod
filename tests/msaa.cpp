@@ -95,6 +95,27 @@ void frame(IDirect3DDevice9* device, unsigned samples, unsigned generation, unsi
     DWORD client_aa = TRUE;
     check(api->GetRenderState(device, D3DRS_MULTISAMPLEANTIALIAS, &client_aa), "client AA state");
     require(client_aa == FALSE, "the client's AA state was not restored");
+    if (index == 0) {
+        const D3DRECT slot{0, 0, 16, 16}, full{0, 0, LONG(desc.Width), LONG(desc.Height)};
+        check(api->Clear(device, 1, &slot, D3DCLEAR_ZBUFFER, 0, 1, 0), "partial depth");
+        IDirect3DSurface9 *current = nullptr, *uiDepth = nullptr;
+        check(api->GetRenderTarget(device, 0, &current), "partial depth color");
+        const Com<IDirect3DSurface9> world(current);
+        require((current != back) == (samples != 0), "partial depth ended AA");
+        check(api->Clear(device, 1, &full, D3DCLEAR_ZBUFFER, 0, 1, 0), "UI depth");
+        check(api->GetRenderTarget(device, 0, &current), "UI color");
+        check(api->GetDepthStencilSurface(device, &uiDepth), "UI depth surface");
+        const Com<IDirect3DSurface9> uiColor(current), uiZ(uiDepth);
+        require(current == back && uiDepth == depth, "UI inherited private world surfaces");
+        check(api->Clear(device, 0, nullptr, D3DCLEAR_STENCIL, 0, 1, 0), "UI stencil");
+        check(api->Clear(device, 1, &slot, D3DCLEAR_STENCIL, 0, 1, 1), "slot mask");
+        check(api->SetRenderState(device, D3DRS_STENCILENABLE, TRUE), "enable mask");
+        check(api->SetRenderState(device, D3DRS_STENCILFUNC, D3DCMP_EQUAL), "mask test");
+        check(api->SetRenderState(device, D3DRS_STENCILREF, 1), "mask value");
+        const Vertex icon[] = {{-1,-1,.1f,1,0xff00ff00}, {40,-1,.1f,1,0xff00ff00}, {-1,40,.1f,1,0xff00ff00}};
+        check(api->DrawPrimitiveUP(device, D3DPT_TRIANGLELIST, 1, icon, sizeof(Vertex)), "masked icon");
+        check(state->lpVtbl->Apply(state), "restore UI settings");
+    }
     check(api->EndScene(device), "EndScene");
 
     IDirect3DSurface9* readback = nullptr;
@@ -112,6 +133,8 @@ void frame(IDirect3DDevice9* device, unsigned samples, unsigned generation, unsi
             const auto r = (pixel >> 16) & 255, g = (pixel >> 8) & 255, b = pixel & 255;
             if (r == g && g == b && r > 0 && r < 255) ++fractional;
             if (r > g) ++red_pixels;
+            if (!index && x < 18 && y < 18)
+                require(pixel == (x < 16 && y < 16 ? 0x00ff00u : 0u), "slot mask or icon lost");
             if (pixel == 0x00ffffff) ++white_pixels;
         }
     }

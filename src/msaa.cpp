@@ -145,6 +145,27 @@ HRESULT Msaa::install(IDirect3DDevice9* device, IDirect3DSurface9* target, D3DMU
     return S_OK;
 }
 
+// LU clears depth between the world and the UI within the same BeginScene.
+// Finish world effects first, then let LU clear and mask on its original pair.
+void Msaa::before_clear(IDirect3DDevice9* device, DWORD count, const D3DRECT* rects, DWORD flags, float z) {
+    if (!color || flags != D3DCLEAR_ZBUFFER || z != 1) return;
+    const auto width = stock_viewport.Width, height = stock_viewport.Height;
+    if ((count || rects) && !(count == 1 && rects && !rects->x1 && !rects->y1 &&
+        rects->x2 == LONG(width) && rects->y2 == LONG(height))) return;
+    auto* api = device->lpVtbl;
+    D3DVIEWPORT9 view{};
+    RECT scissor{};
+    DWORD clipped = 0;
+    if (FAILED(api->GetViewport(device, &view)) || view.X || view.Y || view.Width != width ||
+        view.Height != height || FAILED(api->GetScissorRect(device, &scissor)) ||
+        FAILED(api->GetRenderState(device, D3DRS_SCISSORTESTENABLE, &clipped))) return;
+    if (clipped && (scissor.left || scissor.top || scissor.right != LONG(width) ||
+        scissor.bottom != LONG(height))) return;
+    stock_viewport = view;
+    finish(device);
+    api->SetScissorRect(device, &scissor);
+}
+
 // Return to single-sample rendering before the UI and native effects.
 HRESULT Msaa::finish(IDirect3DDevice9* device, bool resolve) {
     if (!color) return S_FALSE;

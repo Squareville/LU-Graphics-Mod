@@ -25,6 +25,7 @@ struct Msaa {
     Com<IDirect3DSurface9> intermediateDepth;
     bool clear(IDirect3DDevice9*, D3DMULTISAMPLE_TYPE, DWORD, const D3DRECT*, DWORD, D3DCOLOR, float, DWORD);
     HRESULT install(IDirect3DDevice9*, IDirect3DSurface9*, D3DMULTISAMPLE_TYPE, D3DCOLOR);
+    void before_clear(IDirect3DDevice9*, DWORD, const D3DRECT*, DWORD, float);
     HRESULT finish(IDirect3DDevice9*, bool resolve = true);
     void surface_access(IDirect3DDevice9* device, IDirect3DSurface9* surface) {
         if (surface && surface == stock_color.get()) finish(device);

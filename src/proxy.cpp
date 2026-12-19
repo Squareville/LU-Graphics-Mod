@@ -170,6 +170,7 @@ HRESULT STDMETHODCALLTYPE Clear(IDirect3DDevice9* iface, DWORD count, const D3DR
     // Both MSAA and all replay passes require a scene opened here.
     if (proxy->controls.vanilla) return native->lpVtbl->Clear(native,count,rects,flags,color,z,stencil);
     if (proxy->renderer) lu::before_clear(proxy->renderer, native, flags);
+    proxy->msaa.before_clear(native, count, rects, flags, z);
     const auto status = native->lpVtbl->Clear(native, count, rects, flags, color, z, stencil);
     if (SUCCEEDED(status) && proxy->available) {
         const auto& defaults=*proxy->factory->defaults;
