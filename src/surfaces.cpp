@@ -35,6 +35,7 @@ HRESULT SurfacePass::prepare(const LightingFrame& frame,bool classify,bool cover
     if (FAILED(hr = shader(Covered,covered)) || FAILED(hr = shader(CoveredNormal,coveredNormal))) return hr;
     if (FAILED(hr=shader(CoveredVertex,coveredVertex)) || FAILED(hr=shader(CoveredUnlit,coveredUnlit)) ||
         FAILED(hr=shader(CoveredUnlitTexture,coveredUnlitTexture))) return hr;
+    if (!frame.needsRim()) return S_OK;
     const BYTE* const programs[]{nullptr,RimBrick,RimVertex,RimTexture,RimTinted,RimDecal};
     static_assert(std::size(programs)==size_t(Rim::count));
     for (auto& state : states) {
@@ -102,7 +103,6 @@ HRESULT SurfacePass::render(const LightingFrame& frame,bool skipAmbient,bool& mr
     const auto& draws=geometry.draws;
     HRESULT status;
     const auto& view=geometry.view;
-    const bool isolated=selection.mode==RenderView::gtaoOnly;
     const float axes[]{view._11,view._21,view._31,0, view._12,view._22,view._32,0, view._13,view._23,view._33,view._43};
     if (FAILED(status=api->SetDepthStencilSurface(d,nullptr)) ||
         FAILED(status=api->SetRenderTarget(d,0,t.coverage.surface.get())) ||
@@ -112,7 +112,7 @@ HRESULT SurfacePass::render(const LightingFrame& frame,bool skipAmbient,bool& mr
          {D3DRS_ALPHATESTENABLE,0u},{D3DRS_FOGENABLE,0u},{D3DRS_ALPHABLENDENABLE,0u},
          {D3DRS_STENCILENABLE,0u},{D3DRS_CLIPPLANEENABLE,0u},{D3DRS_MULTISAMPLEMASK,~0u}})
         if (FAILED(status=api->SetRenderState(d,key,value))) return status;
-    mrt = !skipAmbient && !isolated && selection.mode!=RenderView::coverage && selection.mode!=RenderView::gtaoApplied &&
+    mrt = !skipAmbient && frame.needsRim() &&
         SUCCEEDED(api->SetRenderTarget(d,1,t.rim.surface.get()));
     if (mrt && FAILED(api->SetRenderState(d,D3DRS_COLORWRITEENABLE1,7))) return E_FAIL;
     status=draw_depth_equal_replay(d,t.coverage,draws,[&](size_t i) {

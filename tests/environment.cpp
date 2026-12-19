@@ -218,6 +218,12 @@ int wmain() {
     Com<IDirect3DSurface9> cpu(read);
     ReflectionPass pass;
     LightingFrame frame{d,color.surface.get(),z,geo,t,settings,{}};
+    check(frame.needsRim(),"GTAO rim target");
+    for (auto mode:{RenderView::skipGtao,RenderView::environment,RenderView::ssr,RenderView::coverage}) {
+        frame.selection.mode=mode;
+        check(!frame.needsRim(),"unneeded rim target");
+    }
+    frame.selection={};
     Com<IDirect3DCubeTexture9> cube;
     check(probe::upload(d,source,cube),"upload");
     cache.publish(std::move(cube));

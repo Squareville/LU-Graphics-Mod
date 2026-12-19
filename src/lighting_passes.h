@@ -22,6 +22,9 @@ struct LightingFrame {
     const LightingSettings& settings;
     ViewSelection selection;
 
+    bool needsRim() const {
+        return selection.mode==RenderView::normal || selection.mode==RenderView::fresnel;
+    }
     HRESULT resolveScene() const;
 };
 

@@ -9,14 +9,14 @@
 #include "geometry.h"
 #include <cstring>
 
-namespace lu::environment { probe::Scene snapshot(); }
+#include "environment_probe.h"
 
 // LU 1.10.64 environment capture. Only enter Gamebryo at the start of an idle render update.
 namespace lu::face {
 using Run=unsigned (__fastcall*)(BYTE*,void*,float,float);
 static Run original;
 static thread_local IDirect3DDevice9* device;
-static thread_local bool active;
+static thread_local bool active,enabled;
 static thread_local unsigned draws;
 static FILE* logFile;
 
@@ -86,6 +86,15 @@ struct Counts {
 static thread_local Counts* counts;
 static thread_local unsigned followFrames;
 static thread_local Counts gameplay;
+
+static void suspend() {
+    if (counts==&gameplay) {
+        counts=nullptr;
+        followFrames=0;
+        gameplay={};
+    }
+    probe::visible=false;
+}
 
 static void presented() {
     if (!followFrames || counts!=&gameplay) return;
@@ -384,14 +393,15 @@ static void update(BYTE* owner) {
     }
 }
 static unsigned __fastcall run(BYTE* owner,void*,float time,float dt) {
-    if (device && !active) {
+    if (enabled && device && !active) {
         try { update(owner); } catch (const std::bad_alloc&) {}
     }
     return original(owner,nullptr,time,dt);
 }
-static void install(bool enabled,bool shortcuts) {
+static void install(bool requested,bool shortcuts) {
+    if (!requested) return;
     auto base=clientBase();
-    if (!base || !enabled) return;
+    if (!base) return;
     hotkeys=shortcuts;
     wchar_t path[MAX_PATH];
     if (debugPath(path) && GetPrivateProfileIntW(L"Logging",L"CaptureFace",0,path)==1) {

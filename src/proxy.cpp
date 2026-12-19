@@ -1,4 +1,5 @@
 #include "renderer.h"
+#include "ownership.h"
 #include "face_probe.h"
 #include "hotkeys.h"
 #include "lod.h"
@@ -75,10 +76,13 @@ ULONG STDMETHODCALLTYPE DeviceRelease(IDirect3DDevice9* iface) {
     const ULONG remaining = --proxy->references;
     if (!remaining) {
         if (lu::face::device==proxy->native) {
+            lu::face::suspend();
             lu::face::device=nullptr;
+            lu::face::enabled=false;
+            lu::environment::configure(false,true);
             lu::probe::cache={};
-            lu::probe::visible=false;
         }
+        if (proxy->controls.vanilla) lu::suspendCompanion(false);
         lu::fov::configure(nullptr);
         if (proxy->factory->defaults->lodDistance!=100) lu::lod::setDistance(100);
         FactoryRelease(&proxy->factory->iface);
@@ -135,8 +139,8 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* iface, const RECT* src, cons
         ++lu::face::counts->presents;
         return D3D_OK;
     }
-    lu::face::device=native;
-    lu::face::presented();
+    const bool probes=proxy->controls.probesActive();
+    if (probes) lu::face::presented();
     if (!proxy->controls.vanilla) lu::present_frame(proxy->renderer,native);
     proxy->msaa.finish(native);
     proxy->msaa.intermediateDepth.reset();
@@ -144,12 +148,28 @@ HRESULT STDMETHODCALLTYPE Present(IDirect3DDevice9* iface, const RECT* src, cons
     const auto& defaults=*proxy->factory->defaults;
     const bool vanilla=proxy->controls.vanilla;
     const auto trace=proxy->controls.update(defaults);
+    const bool nextProbes=proxy->controls.probesActive();
+    if (vanilla!=proxy->controls.vanilla || probes!=nextProbes) {
+        lu::environment::configure(nextProbes,proxy->controls.vanilla);
+        if (probes && !nextProbes) lu::face::suspend();
+    }
+    if (defaults.lighting.ssr.environment) {
+        lu::face::device=native;
+        lu::face::enabled=nextProbes;
+    }
     if (vanilla!=proxy->controls.vanilla) {
+        lu::suspendCompanion(proxy->controls.vanilla);
         lu::lod::setDistance(proxy->controls.lodDistance(defaults));
         lu::fov::configure(proxy->controls.vanilla ? nullptr : &defaults);
     }
     if (trace==lu::TraceAction::stop) lu::stop_trace(proxy->renderer);
     if (trace==lu::TraceAction::start) proxy->capture();
+    // Recreate lazily on the first scene clear after Ctrl+0 resumes rendering.
+    if (!vanilla && proxy->controls.vanilla) {
+        lu::destroy_renderer(proxy->renderer);
+        proxy->renderer=nullptr;
+        proxy->msaa={};
+    }
     const bool inspecting=!proxy->controls.vanilla && proxy->controls.view.mode==lu::RenderView::casters;
     if (inspecting && !proxy->inspectedWindow) {
         D3DDEVICE_CREATION_PARAMETERS cp{};
@@ -198,8 +218,9 @@ HRESULT STDMETHODCALLTYPE Clear(IDirect3DDevice9* iface, DWORD count, const D3DR
             lu::trace_target(proxy->renderer,native,"clear",0,nullptr,flags,count,z,stencil);
         }
         if (flags & (D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER)) lu::cancel_scene(proxy->renderer);
-        if ((proxy->renderer || defaults.samples != D3DMULTISAMPLE_NONE) &&
-            proxy->msaa.clear(native, defaults.samples, count, rects, flags, color, z, stencil) && proxy->renderer) {
+        const bool world=proxy->renderer && defaults.needsWorld();
+        if ((world || defaults.samples != D3DMULTISAMPLE_NONE) &&
+            proxy->msaa.clear(native, defaults.samples, count, rects, flags, color, z, stencil) && world) {
             lu::begin_scene(proxy->renderer,native,proxy->msaa,proxy->controls);
         }
     }
@@ -312,6 +333,10 @@ struct CircleGuard {
 HRESULT STDMETHODCALLTYPE DrawPrimitive(IDirect3DDevice9* iface, D3DPRIMITIVETYPE type, UINT start, UINT count) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
+    if (!proxy->renderer && !lu::face::counts) {
+        lu::Msaa::DrawGuard guard(proxy->msaa, native);
+        return native->lpVtbl->DrawPrimitive(native,type,start,count);
+    }
     if (lu::face::counts && lu::face::skipDraw()) return D3D_OK;
     if (lu::face::active) {
         return native->lpVtbl->DrawPrimitive(native,type,start,count);
@@ -327,6 +352,10 @@ HRESULT STDMETHODCALLTYPE DrawIndexedPrimitive(IDirect3DDevice9* iface, D3DPRIMI
                                                 INT base, UINT min, UINT vertices, UINT start, UINT count) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
+    if (!proxy->renderer && !lu::face::counts) {
+        lu::Msaa::DrawGuard guard(proxy->msaa, native);
+        return native->lpVtbl->DrawIndexedPrimitive(native,type,base,min,vertices,start,count);
+    }
     if (lu::face::counts && lu::face::skipDraw()) return D3D_OK;
     if (lu::face::active) {
         return native->lpVtbl->DrawIndexedPrimitive(native,type,base,min,vertices,start,count);
@@ -349,6 +378,10 @@ HRESULT STDMETHODCALLTYPE DrawPrimitiveUP(IDirect3DDevice9* iface, D3DPRIMITIVET
                                            UINT count, const void* verts, UINT stride) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
+    if (!proxy->renderer && !lu::face::counts) {
+        lu::Msaa::DrawGuard guard(proxy->msaa, native);
+        return native->lpVtbl->DrawPrimitiveUP(native,type,count,verts,stride);
+    }
     if (lu::face::counts && lu::face::skipDraw()) return D3D_OK;
     if (lu::face::active) {
         return native->lpVtbl->DrawPrimitiveUP(native,type,count,verts,stride);
@@ -365,6 +398,10 @@ HRESULT STDMETHODCALLTYPE DrawIndexedPrimitiveUP(IDirect3DDevice9* iface, D3DPRI
                                                   D3DFORMAT format, const void* verts, UINT stride) {
     auto* proxy = ProxyOf<DeviceProxy>(iface);
     auto* native = proxy->native;
+    if (!proxy->renderer && !lu::face::counts) {
+        lu::Msaa::DrawGuard guard(proxy->msaa, native);
+        return native->lpVtbl->DrawIndexedPrimitiveUP(native,type,min,vertices,count,indices,format,verts,stride);
+    }
     if (lu::face::counts && lu::face::skipDraw()) return D3D_OK;
     if (lu::face::active) {
         return native->lpVtbl->DrawIndexedPrimitiveUP(native,type,min,vertices,count,indices,format,verts,stride);
@@ -440,10 +477,12 @@ HRESULT STDMETHODCALLTYPE CreateDevice(IDirect3D9* iface, UINT adapter, D3DDEVTY
         if (auto* proxy = new (std::nothrow) DeviceProxy{{&device_table}, *result, factory}) {
             lu::fov::configure(factory->defaults);
             static const bool probe=[factory] {
+                lu::environment::install(factory->defaults->lighting.ssr.environment);
                 lu::face::install(factory->defaults->lighting.ssr.environment,factory->defaults->debug.hotkeys);
                 return true;
             }();
             (void)probe;
+            lu::environment::configure(proxy->controls.probesActive(),false);
             lu::lod::setDistance(factory->defaults->lodDistance);
             AddRef<FactoryProxy>(iface);
             *result = &proxy->iface;

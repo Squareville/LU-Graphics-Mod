@@ -148,16 +148,17 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
     if(view==2 || view==23 || view==24) {
         BYTE bytes[16384];
         load(circle,128,bytes);
-        for(bool match:{false,true}) {
-            // A single changed block outside the sample must prevent suppression.
-            bytes[0]^=1;
-            IDirect3DTexture9* tex=nullptr;
-            check(a->CreateTexture(d,128,128,1,0,D3DFMT_DXT3,D3DPOOL_MANAGED,&tex,nullptr),"circle texture");
-            Com<IDirect3DTexture9> ref(tex);
+        IDirect3DTexture9* tex=nullptr;
+        check(a->CreateTexture(d,128,128,1,0,D3DFMT_DXT3,D3DPOOL_MANAGED,&tex,nullptr),"circle texture");
+        Com<IDirect3DTexture9> ref(tex);
+        for(bool match:{false,true,true,false}) {
+            // Reuse the same texture, including a mutation after a verified hit.
+            if (!match) bytes[0]^=1;
             D3DLOCKED_RECT r{};
             check(tex->lpVtbl->LockRect(tex,0,&r,nullptr,0),"circle lock");
             for(int i=0;i<32;++i) std::memcpy(static_cast<BYTE*>(r.pBits)+i*r.Pitch,bytes+512*i,512);
             check(tex->lpVtbl->UnlockRect(tex,0),"circle unlock");
+            if (!match) bytes[0]^=1;
             begin();
             check(a->SetFVF(d,D3DFVF_XYZRHW|D3DFVF_TEX1),"circle layout");
             // The coverage fixture selects diffuse. This quad needs the DDS again.

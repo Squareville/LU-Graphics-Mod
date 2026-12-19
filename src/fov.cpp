@@ -1,5 +1,5 @@
 #include "client_hook.h"
-#include "environment_probe.h"
+#include "environment.h"
 #include "fov.h"
 #include "settings.h"
 #include <atomic>
@@ -74,12 +74,7 @@ void __fastcall update(Camera* c,void*,float dt) {
                               settings->shoulderTransition,dt);
     else slide={};
     compensated(c->zoom,c->smooth,view.scale,[&]{ original(c,nullptr,dt); });
-    if (environment::file!=INVALID_HANDLE_VALUE) {
-        environment::focusX=c->focus.x;
-        environment::focusZ=c->focus.z;
-        environment::zoom=c->zoom.target;
-        environment::focusTime=GetTickCount64();
-    }
+    if (settings) environment::cameraFocus(c->focus.x,c->focus.z,c->zoom.target);
     lateral=0;
 
     // Only rebuild when the projection changes. Leave the game's stored
@@ -101,8 +96,6 @@ void __fastcall update(Camera* c,void*,float dt) {
 } // namespace
 
 void configure(const Settings* settings) {
-    static const bool probe=[settings] { environment::install(settings && settings->lighting.ssr.environment); return true; }();
-    (void)probe;
     if (!settings || (!settings->fovDegrees && !settings->usesShoulder())) {
         active.store(nullptr);
         return;

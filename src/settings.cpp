@@ -1,5 +1,5 @@
 #include "settings.h"
-#include "../shared/mod_paths.h"
+#include "../shared/scene_features.h"
 #include "ownership.h"
 #include <cmath>
 #include <cwchar>
@@ -10,6 +10,7 @@ static D3DMULTISAMPLE_TYPE readSettings(Settings& config) {
     auto* file=settingsPath(path);
     if (!file || !debugPath(dev)) return D3DMULTISAMPLE_NONE;
 
+    const auto features=sceneFeatures(path,dev);
     auto enabled=[&](const wchar_t* section, bool fallback=true) {
         return GetPrivateProfileIntW(section,L"Enabled",fallback,path)==1;
     };
@@ -58,7 +59,7 @@ static D3DMULTISAMPLE_TYPE readSettings(Settings& config) {
     config.lighting.gtao.colorBleed=config.lighting.gtao.enabled ? percent(L"GTAO",L"ColorBleed",100) : 0.f;
 
     auto& lights=config.lighting.lights;
-    lights.enabled=enabled(L"Lights");
+    lights.enabled=features.lights;
     if (lights.enabled) {
         static LightCatalog catalog;
         try {
@@ -68,7 +69,7 @@ static D3DMULTISAMPLE_TYPE readSettings(Settings& config) {
     }
     auto& ssr=config.lighting.ssr;
     ssr.enabled=enabled(L"SSR");
-    ssr.environment=enabled(L"PBR",false);
+    ssr.environment=features.probes;
     ssr.charactersOnly=option(L"PBR",L"CharactersOnly",1,0,1)!=0;
     ssr.environmentStrength=.01f*option(L"PBR",L"Strength",50,0,200);
     ssr.pbrPlastic=percent(L"PBR",L"Roughness",20);
@@ -85,18 +86,18 @@ static D3DMULTISAMPLE_TYPE readSettings(Settings& config) {
     spec.exponent=float(option(L"AmbientSpecular",L"Exponent",96,1,1024));
     spec.strength=percent(L"AmbientSpecular",L"Strength",25);
     auto& shadows=config.lighting.shadows;
-    shadows.enabled=enabled(L"Shadows",false);
+    shadows.enabled=features.shadows;
 
     auto preview=[&](const wchar_t* key,UINT limit) {
         auto v=GetPrivateProfileIntW(L"Debug",key,0,dev);
         return v<=limit ? v : 0u;
     };
-    config.debug.hotkeys=GetPrivateProfileIntW(L"Debug",L"Hotkeys",0,dev)==1;
+    config.debug.hotkeys=features.hotkeys;
     shadows.inspectorHotkey=config.debug.hotkeys;
-    config.debug.capture=GetPrivateProfileIntW(L"Logging",L"Capture",0,dev)==1;
+    config.debug.capture=features.capture;
     config.debug.hideCircles=!shadows.enabled && preview(L"HideCircles",1);
     const auto ao=config.lighting.gtao.enabled ? preview(L"GTAO",config.lighting.gtao.colorBleed>0 ? 3 : 2) : 0u;
-    const auto shadow=preview(L"Shadows",3);
+    const auto shadow=features.shadowView;
     const auto lightView=lights.enabled ? preview(L"Lights",ViewSelection::lightCount) : 0u;
     const auto ssrView=ssr.enabled ? preview(L"SSR",ViewSelection::ssrCount) : 0u;
     if (lightView) config.debug.view={RenderView::lights,lightView};

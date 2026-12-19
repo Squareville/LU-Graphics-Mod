@@ -91,6 +91,10 @@ lot::VisitMailbox mailboxProvider() {
     return provider<lot::VisitMailbox>("VisitMailboxVisibility");
 }
 
+void suspendCompanion(bool pause) {
+    if (auto notify=provider<void (__cdecl*)(int)>("SuspendGraphicsProbe")) notify(pause);
+}
+
 int frontendActive() {
     auto query=provider<int (__cdecl*)()>("LotFrontendActive");
     return query ? query() : -1;

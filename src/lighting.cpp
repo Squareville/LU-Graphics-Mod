@@ -33,7 +33,7 @@ HRESULT Lighting::prepareTargets(IDirect3DDevice9* d,const D3DSURFACE_DESC& desc
     IDirect3DSurface9* surface = nullptr;
     if (FAILED(hr = texture->lpVtbl->GetSurfaceLevel(texture,0,&surface))) return hr;
     next.depth.surface.reset(surface);
-    for (auto* target : {&next.coverage,&next.linear,&next.raw,&next.rim}) {
+    for (auto* target : {&next.coverage,&next.linear,&next.raw}) {
         if (coverageOnly && target!=&next.coverage) continue;
         const auto format = target == &next.linear ? D3DFMT_R32F :
             target==&next.raw ? D3DFMT_A8R8G8B8 : D3DFMT_X8R8G8B8;
@@ -76,6 +76,8 @@ HRESULT Lighting::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3
         if (!classify) {
             if (FAILED(hr=prepareTargets(d,desc,coverageOnly))) return hr;
             if (runGtao && FAILED(hr=gtao.prepare(frame))) return hr;
+            if (frame.needsRim() && !targets.rim.surface &&
+                FAILED(hr=create_texture_target(d,desc.Width,desc.Height,targets.rim,D3DFMT_X8R8G8B8))) return hr;
         }
     }
     IDirect3DStateBlock9* block = nullptr;
@@ -83,7 +85,8 @@ HRESULT Lighting::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3
     Com<IDirect3DStateBlock9> saved(block);
     const auto run = [&]() -> HRESULT {
         if (highlightOnly) return specular.render(frame);
-        geometry.classify(settings.shadows.groups);
+        if (geometry.options.casters || geometry.options.characterProbes)
+            geometry.classify(settings.shadows.groups);
         if (classify) return surfaces.inspect(frame);
 
         bool mrt=false;

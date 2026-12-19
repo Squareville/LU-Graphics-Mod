@@ -99,7 +99,8 @@ struct Settings {
     LightingSettings lighting;
 
     bool needsReplay() const { return lighting.enabled() || debug.needsReplay(); }
-    bool needsRenderer() const { return bokehRadius>0 || camera.active() || bloom.enabled || needsReplay(); }
+    bool needsWorld() const { return camera.active() || bloom.enabled || needsReplay(); }
+    bool needsRenderer() const { return bokehRadius>0 || needsWorld(); }
     bool usesShoulder() const { return shoulderEnabled && shoulderOffset!=0; }
     bool active() const { return usesShoulder() || fovDegrees!=0 || lodDistance!=100 || needsRenderer() || samples!=D3DMULTISAMPLE_NONE; }
 };

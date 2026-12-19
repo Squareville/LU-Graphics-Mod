@@ -19,7 +19,10 @@ Choose one nonzero startup view at a time. `[Logging]` controls `Capture` and `L
 With the game focused, press **Ctrl+0** (top row) to switch to vanilla rendering
 on the next frame. Press again to restore the current effects, runtime tweaks
 and debug view. No debug setting is required. The switch bypasses all mod rendering, including camera effects.
-It ends any graphics trace in progress. The proxy stays loaded, leaves the INI
+It ends the draw trace, pauses probe updates and companion logging, and releases
+the renderer and MSAA targets. Captured cubemaps stay cached for reuse.
+Ctrl+E also pauses automatic capture when disabling probes. The isolated
+environment view can still request capture. The proxy stays loaded, leaves the INI
 unchanged and starts enabled again at launch.
 
 ## Inspect bloom sources

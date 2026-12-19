@@ -46,6 +46,12 @@ int wmain(int argc, wchar_t** argv) {
     require(create != nullptr, "Direct3DCreate9 export missing");
     const Com<IDirect3D9> factory(create(D3D_SDK_VERSION));
     require(bool(factory), "Direct3DCreate9 failed");
+    if (argc==3 && !wcscmp(argv[2],L"native")) {
+        MEMORY_BASIC_INFORMATION info{};
+        require(VirtualQuery(factory->lpVtbl,&info,sizeof info) && info.AllocationBase!=module,
+                "disabled configuration wrapped the native factory");
+        return 0;
+    }
     const auto window = CreateWindowExW(0, L"STATIC", L"LU MSAA fixture", WS_OVERLAPPEDWINDOW,
         0, 0, 960, 600, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     require(window != nullptr, "hidden fixture window failed");

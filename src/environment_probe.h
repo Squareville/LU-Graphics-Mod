@@ -1,6 +1,8 @@
 #pragma once
 #include "../shared/mod_paths.h"
 #include <cstdio>
+#include <atomic>
+#include "environment.h"
 #include "probe_cube.h"
 
 // Temporary Wonderland environment trace. Only observe objects during native callbacks.
@@ -20,6 +22,13 @@ probe::Scene snapshot() {
 }
 static unsigned rows;
 static bool diagnostics;
+static std::atomic<bool> observing{false};
+static bool logging;
+// The scene event is not repeated on resume. Defer the INI lookup to the next active sample.
+static int pendingWorld=-1,pendingScene=-1;
+static void configure(bool probes,bool vanilla) {
+    observing.store(!vanilla && (probes || logging),std::memory_order_relaxed);
+}
 // Called only on the level thread. Mirror the layer-zero terrain lookup and
 // read the count tested by LevelIsSceneLoaded without walking every object.
 static void queryStream(BYTE* owner,BYTE* zone,float x,float z,probe::Streaming& s) {
@@ -57,6 +66,13 @@ static void streamTick(BYTE* owner,BYTE* zone,ULONGLONG now) {
 }
 static thread_local float focusX,focusZ,zoom;
 static thread_local ULONGLONG focusTime;
+void cameraFocus(float x,float z,float distance) {
+    if (file==INVALID_HANDLE_VALUE || !observing.load(std::memory_order_relaxed)) return;
+    focusX=x;
+    focusZ=z;
+    zoom=distance;
+    focusTime=GetTickCount64();
+}
 static void write(const char* s) {
     DWORD written;
     WriteFile(file,s,static_cast<DWORD>(strlen(s)),&written,nullptr);
@@ -79,6 +95,8 @@ static void sample(BYTE* owner,const char* event,int scene,int bound,bool period
     int world=-1;
     BYTE* zone=*reinterpret_cast<BYTE**>(owner+0xc8);
     if(zone) world=*reinterpret_cast<const WORD*>(zone+0x30);
+    if (scene<0 && pendingWorld==world) scene=pendingScene;
+    pendingScene=pendingWorld=-1;
     const auto name=*reinterpret_cast<const char**>(env+0x318);
     char label[64]{};
     for(unsigned i=0;name && i<sizeof label-1 && name[i];++i) {
@@ -139,8 +157,14 @@ static void sample(BYTE* owner,const char* event,int scene,int bound,bool period
 static void record(BYTE* owner,const char* event,const BYTE* msg=nullptr) {
     AcquireSRWLockExclusive(&lock);
     __try {
-        sample(owner,event,msg?*reinterpret_cast<const int*>(msg+8):-1,
-                              msg?int(msg[12]):-1,event==nullptr);
+        const int scene=msg ? *reinterpret_cast<const int*>(msg+8) : -1;
+        if (observing.load(std::memory_order_relaxed)) {
+            sample(owner,event,scene,msg?int(msg[12]):-1,event==nullptr);
+        } else if (scene>=0) {
+            auto zone=*reinterpret_cast<BYTE**>(owner+0xc8);
+            pendingWorld=zone ? *reinterpret_cast<const WORD*>(zone+0x30) : -1;
+            pendingScene=scene;
+        }
     } __except(EXCEPTION_EXECUTE_HANDLER) {
         current={};
         if (file!=INVALID_HANDLE_VALUE && rows<30000) write("# invalid environment layout, trace stopped\n");
@@ -150,14 +174,16 @@ static void record(BYTE* owner,const char* event,const BYTE* msg=nullptr) {
 }
 static void __fastcall observeTick(BYTE* owner,void*,float time,float dt) {
     tick(owner,nullptr,time,dt);
-    record(owner,nullptr);
+    if (observing.load(std::memory_order_relaxed)) record(owner,nullptr);
 }
 static bool __fastcall observeEvent(BYTE* owner,void*,const BYTE* msg) {
     unsigned id=*reinterpret_cast<const unsigned*>(msg+4);
     bool result=dispatch(owner,nullptr,msg);
     if(id==0x1c72) record(owner,"scene",msg);
-    if(id==0x1bf0) record(owner,"settings");
-    if(id==0x1c78) record(owner,"bindings");
+    if (observing.load(std::memory_order_relaxed)) {
+        if(id==0x1bf0) record(owner,"settings");
+        if(id==0x1c78) record(owner,"bindings");
+    }
     return result;
 }
 static void install(bool automatic) {
@@ -165,6 +191,7 @@ static void install(bool automatic) {
     auto base=clientBase();
     bool trace=debugPath(path) && GetPrivateProfileIntW(L"Logging",L"LogEnvironment",0,path)==1;
     diagnostics=automatic && debugPath(path) && GetPrivateProfileIntW(L"Logging",L"CaptureFace",0,path)==1;
+    logging=trace;
     trace|=diagnostics;
     if (!base || (!trace && !automatic)) return;
     if (trace) {

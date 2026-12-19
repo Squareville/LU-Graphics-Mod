@@ -1,4 +1,5 @@
 #include "hotkeys.h"
+#include "../shared/scene_features.h"
 #include "lod.h"
 #include "fov.h"
 #include "keyboard.h"
@@ -22,6 +23,9 @@ static int testGameplayCamera() {
     using namespace lu;
     Settings defaults;
     CHECK(!defaults.active());
+    defaults.bokehRadius=1;
+    CHECK(defaults.needsRenderer() && !defaults.needsWorld());
+    defaults.bokehRadius=0;
     defaults.fovDegrees=60;
     CHECK(defaults.active() && !defaults.needsRenderer());
     defaults.fovDegrees=0;
@@ -84,8 +88,13 @@ static int testGameplayCamera() {
     return 0;
 }
 
-int main() {
+int wmain(int argc,wchar_t** argv) {
     using namespace lu;
+    if (argc==4) {
+        CHECK(sceneFeatures(argv[1],argv[2]).needsCompanion()==(_wtoi(argv[3])==1));
+        return 0;
+    }
+    CHECK(argc==1);
     if (testGameplayCamera()) return 1;
     Settings defaults;
     defaults.lodDistance=400;
@@ -132,8 +141,10 @@ int main() {
     CHECK(controls.lodDistance(defaults)==400);
     CHECK(tap('0')==TraceAction::stop && controls.vanilla);
     CHECK(controls.lodDistance(defaults)==100);
+    CHECK(!controls.probesActive());
     tap('0');
     CHECK(!controls.vanilla && controls.lodDistance(defaults)==400);
+    CHECK(controls.probesActive());
 
     defaults.debug.hotkeys=true;
     CHECK(defaults.debug.tracingAllowed());
@@ -153,9 +164,11 @@ int main() {
     CHECK(controls.lighting.ssr.enabled);
     tap('E');
     CHECK(!controls.lighting.ssr.environment && controls.lighting.ssr.enabled);
+    CHECK(!controls.probesActive());
     shift=true;
     tap('E');
     const auto isolated=controls.forScene(false);
+    CHECK(controls.probesActive());
     CHECK(isolated.view.mode==RenderView::environment && isolated.effects.ssr.environment);
     CHECK(!isolated.effects.ssr.enabled && !isolated.effects.lights.enabled && !isolated.effects.shadows.enabled);
     CHECK(controls.forScene(true).effects.ssr.environment && controls.forScene(true).view.mode==RenderView::environment);

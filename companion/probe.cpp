@@ -1,6 +1,7 @@
 // Lucurate companion for client 1.10.64.
 #include <windows.h>
-#include "../shared/mod_paths.h"
+#include "../shared/scene_features.h"
+#include <atomic>
 #include <cstdio>
 #include <vector>
 #include <cstdint>
@@ -158,6 +159,11 @@ struct BufferData {
 static_assert(offsetof(BufferData,ib)==0x34 && offsetof(BufferData,lengths)==0x4c);
 struct Capture { void* context; lot::Report report; lot::Stats* stats; bool hash; lot::PathReport paths; lot::TransformReport transforms=nullptr; lot::EmitterReport emitter=nullptr; zipgun::Shield* shield=nullptr; lot::VisibilityReport visibility=nullptr; lot::Filter filter=nullptr; lot::RigidReport rigid=nullptr; };
 static DWORD clientThread;
+static std::atomic<bool> suspended{false};
+
+extern "C" __declspec(dllexport) void __cdecl SuspendGraphicsProbe(int pause) {
+    suspended.store(pause!=0,std::memory_order_relaxed);
+}
 
 static void inspectMesh(NiGeometry* mesh,LWOGameObject* owner,Capture& capture,const lot::Node* leaf) {
     auto& stats=*capture.stats;
@@ -402,8 +408,9 @@ static void snapshot(NiNode* root,LWOGameObject* owner,ULONGLONG tick) {
 struct Probe : LWOBaseRenderComponent {
     void started(LWOGameObject* owner) {
         if (!owner || owner!=m_parentObject) return;
+        // Remember the thread even if the first object starts during Ctrl+0.
         clientThread=GetCurrentThreadId();
-        if (output==INVALID_HANDLE_VALUE) return;
+        if (output==INVALID_HANDLE_VALUE || suspended.load(std::memory_order_relaxed)) return;
         auto tick=GetTickCount64();
         char position[128]=",,";
         if (m_node) {
@@ -580,6 +587,10 @@ static void openDiagnostics() {
 
 // Live ownership needs the startup thread ID even with all logging disabled.
 void __stdcall ModMain() {
+    wchar_t path[MAX_PATH]{},debug[MAX_PATH]{};
+    if (!lu::settingsPath(path,true) || !lu::debugPath(debug,true)) return;
+    const auto features=lu::sceneFeatures(path,debug);
+    if (!features.needsCompanion()) return;
     try {
         Lucurate::request_add_epilogue("LWOBaseRenderComponent::Startup",&Probe::started);
     } catch (...) { return; }
@@ -591,9 +602,9 @@ void __stdcall ModMain() {
     } catch (...) {
         getType=nullptr;
     }
-    knight::supported=knight::supportedClient();
+    knight::supported=features.lights && knight::supportedClient();
     if (knight::supported) try {
         zipgun::skinnedType=reinterpret_cast<const void*>(Lucurate::internal_linker_fetch("LWOSkinnedRenderComponent::vftable"));
     } catch (...) { zipgun::skinnedType=nullptr; }
-    openDiagnostics();
+    if (features.objects) openDiagnostics();
 }

@@ -24,6 +24,20 @@ requested color and depth samples, rendering stays native. See [install.txt](../
 
 ## Settings
 
+> "when we have all features disabled in graphics.ini, is the mod effectively disabled fully? it should be, ideally" - 2026-12-19
+
+For native rendering, disable all effect switches, set MSAA Samples=0, LOD Distance=100
+and Camera FOV=0, and leave diagnostics off. Restart the client. Direct3DCreate9
+returns the system factory directly. Lucurate still loads and registers the companion,
+which skips hook installation and client symbol lookups.
+
+Both DLLs read the [scene feature switches](../shared/scene_features.h) at startup.
+Lights, shadows and reflection probes need the companion. The caster inspector, developer
+hotkeys, draw capture and object logging can also request it. MSAA alone needs only the
+proxy's surface handling and draw guard. Bokeh alone checks candidate fullscreen quads
+without opening a world replay. Lighting classifies meshes only for casters and
+character-specific probes. The extra rim surface is allocated on demand for GTAO composition.
+
 LightingSettings groups GTAO, directional shadows, ambient specular, SSR and
 local lights as peers. ViewSelection stores the render view and the numbered
 SSR or light preview. The renderer derives a copy for each scene so debug

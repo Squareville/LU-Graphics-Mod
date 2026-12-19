@@ -21,6 +21,8 @@ struct Renderer {
     DrawTrace trace;
     Com<IDirect3DSurface9> scene, depth;
     std::string_view pixel;
+    // Texture contents can change in place. Cache verified bytes, never a COM address.
+    std::unique_ptr<BYTE[]> circleBlocks;
 
     bool needsLightingDraws() const {
         if (lightingDone || !lighting || showEmission) return false;
@@ -216,15 +218,28 @@ bool circle_shadow(Renderer* frame, IDirect3DDevice9* d) {
     if (FAILED(texture->lpVtbl->LockRect(texture,0,&lock,nullptr,D3DLOCK_READONLY))) return false;
     constexpr int pitch=32*16;
     BYTE blocks[32*pitch];
-    if (lock.Pitch>=pitch)
-        for (int y=0;y<32;++y)
-            std::memcpy(blocks+y*pitch,static_cast<const BYTE*>(lock.pBits)+y*lock.Pitch,pitch);
+    bool cached=bool(frame->circleBlocks);
+    if (lock.Pitch>=pitch) {
+        for (int y=0;y<32;++y) {
+            const auto* row=static_cast<const BYTE*>(lock.pBits)+y*lock.Pitch;
+            if (cached) {
+                if (std::memcmp(frame->circleBlocks.get()+y*pitch,row,pitch)) {
+                    cached=false;
+                    break;
+                }
+            } else std::memcpy(blocks+y*pitch,row,pitch);
+        }
+    }
     if (FAILED(texture->lpVtbl->UnlockRect(texture,0)) || lock.Pitch<pitch) return false;
+    if (frame->circleBlocks) return cached;
     constexpr BYTE stock[]{0xf4,0x69,0xf7,0x85,0x8d,0xde,0x68,0x21,0xce,0x9b,0xcb,0x8d,0x89,0x38,0xed,0xad,
                            0x17,0x53,0xb3,0xee,0x8e,0x2f,0xbc,0x64,0x5d,0x49,0x97,0x9e,0x1c,0x61,0xd1,0x0f};
     BYTE digest[32]{};
-    return BCryptHash(BCRYPT_SHA256_ALG_HANDLE,nullptr,0,blocks,sizeof blocks,digest,sizeof digest)>=0 &&
-           std::memcmp(stock,digest,sizeof digest)==0;
+    if (BCryptHash(BCRYPT_SHA256_ALG_HANDLE,nullptr,0,blocks,sizeof blocks,digest,sizeof digest)<0 ||
+        std::memcmp(stock,digest,sizeof digest)) return false;
+    frame->circleBlocks.reset(new (std::nothrow) BYTE[sizeof blocks]);
+    if (frame->circleBlocks) std::memcpy(frame->circleBlocks.get(),blocks,sizeof blocks);
+    return true;
 }
 
 void before_draw(Renderer* frame, IDirect3DDevice9* d) {
