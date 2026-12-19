@@ -1,0 +1,94 @@
+"""World travel and environment checks, independent of camera capture."""
+import configparser
+import math
+from dataclasses import dataclass
+from pathlib import Path
+
+CHARACTER = (1 << 60) | 900001
+SMOKE = ('1200.Group4','1200.Group3','1100.SEN_Camp','1200.Group4')
+# Walkable stage in Concert. The lens stays at the shared Red Blocks position.
+STAGES = {'1200.Group3': (244.0,258.72,-524.0)}
+
+
+def positions(path):
+    ini = configparser.ConfigParser(interpolation=None)
+    with path.open(encoding='utf-8-sig') as file:
+        ini.read_file(file)
+    results = {}
+    for key in ini.sections():
+        world, separator, label = key.partition('.')
+        xyz = tuple(map(float,ini[key]['Position'].split(',')))
+        if (not world.isascii() or not world.isdecimal() or not 1000<=int(world)<65535
+                or world.startswith('0') or (separator and not label.strip()) or len(xyz)!=3
+                or not all(math.isfinite(x) and abs(x)<4096 for x in xyz)):
+            raise ValueError('Invalid probe '+key)
+        results[key] = xyz
+    return results
+
+
+@dataclass(frozen=True)
+class Ready:
+    world: int
+    instance: int
+    ack: int
+    xyz: tuple
+
+    @classmethod
+    def read(cls, path):
+        world, instance, who, seq, *xyz = path.read_text().split()
+        if int(who)!=CHARACTER or len(xyz)!=3: raise ValueError('Unexpected character')
+        return cls(int(world),int(instance),int(seq),tuple(map(float,xyz)))
+
+    def request(self, run, seq, world, xyz):
+        tmp = run/'request.tmp'
+        tmp.write_text(' '.join(map(str,(seq,self.world,self.instance,CHARACTER,world,*xyz))))
+        tmp.replace(run/'request')
+
+    def arrived(self, seq, target):
+        x,y,z = self.xyz
+        a,b,c = target
+        # Allow the character to land below the lens at foot height.
+        return self.ack==seq and math.hypot(x-a,z-c)<=2 and abs(y-b)<=5
+
+
+class Lighting:
+    """Consume complete environment events in order, including transient changes."""
+    def __init__(self, keys):
+        self.keys = keys
+        self.reset()
+        self.latest = None
+
+    def reset(self):
+        self.since = None
+
+    def feed(self, line, expected):
+        if line.startswith('# unsupported') or line.startswith('# invalid'):
+            raise RuntimeError('Environment diagnostics unavailable')
+        cols = line.rstrip().split(',')
+        if len(cols)<21 or not cols[0].isdigit(): return False
+        ms,world,mask,scene = map(int,(cols[0],cols[2],cols[7],cols[20]))
+        override = f'{world}.Scene{scene}'
+        actual = f'{world}.{cols[5]}' if cols[5] else str(world)
+        if override in self.keys: actual = override
+        self.latest = (actual, scene, mask)
+        if actual!=expected or mask or scene<0 or cols[1]!='tick':
+            self.reset()
+            return False
+        if self.since is None: self.since = ms
+        return ms-self.since>=2000
+
+
+class Trace:
+    def __init__(self, path):
+        self.path = path
+        self.offset = 0
+
+    def lines(self):
+        if not self.path.exists(): return []
+        with self.path.open('rb') as log:
+            log.seek(self.offset)
+            data = log.read()
+        complete = data[:data.rfind(b'\n')+1]
+        self.offset += len(complete)
+        return complete.decode('ascii',errors='replace').splitlines()
+
