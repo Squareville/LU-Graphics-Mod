@@ -58,6 +58,16 @@ static bool skipDraw(D3DPRIMITIVETYPE type=D3DPT_POINTLIST, UINT vertices=0, UIN
         // The login animation and equipped characters must not bake themselves
         // into the lighting. Leave unknown environment programs untouched.
         if (counts==&gameplay) {
+            auto api=device->lpVtbl;
+            DWORD blend=0,write=1,dest=0;
+            // Native property skies are drawn after the first transparent pass.
+            // Reject additive effects without dropping the rest of that pass.
+            if (SUCCEEDED(api->GetRenderState(device,D3DRS_ALPHABLENDENABLE,&blend)) && blend &&
+                SUCCEEDED(api->GetRenderState(device,D3DRS_ZWRITEENABLE,&write)) && !write &&
+                SUCCEEDED(api->GetRenderState(device,D3DRS_DESTBLEND,&dest))) {
+                if (dest==D3DBLEND_ONE && pixel!="5dcc443b46f8b7a58124edc43c27ac437a5cae5021612fba9ada6288b2cdd777")
+                    return true;
+            }
             auto m=lookupMaterial(pixel,material.vs);
             if (m && m->caster!=Caster::other) return true;
             if (m && m->world_normal && (type==D3DPT_TRIANGLELIST || type==D3DPT_TRIANGLESTRIP)) {

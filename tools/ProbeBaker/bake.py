@@ -1,8 +1,8 @@
 """Unattended jobs. Only a complete validated cube replaces an existing output."""
 import argparse, configparser, json, os, shutil, subprocess, sys, tempfile, time, zipfile
 from pathlib import Path
-import pack, runner, workspace
-from travel import Ready, Lighting, staging, positions
+import pack, session as runner, workspace
+from travel import Ready, Lighting, positions
 
 def heartbeat(path):
     deadline=time.monotonic()+2
@@ -31,7 +31,7 @@ def capture(job,run,trace,keys,key,scene,ready,seq):
                 raise RuntimeError(f'Lighting changed {lighting.latest}')
         frame=heartbeat(run/'ready')
         if ((frame.world,frame.instance)!=(ready.world,ready.instance) or
-                not frame.arrived(ready.ack,staging(key,keys[key]))):
+                not frame.arrived(ready.ack,ready.xyz)):
             raise RuntimeError('Player moved during capture')
         if done.exists(): break
         time.sleep(.1)
@@ -105,8 +105,7 @@ def run_job(args):
     if not pending: return 0
     if any(p in workspace.PORTS for _,p,_ in runner.sockets()): raise RuntimeError('Baker ports in use')
     print('Preparing private client',flush=True)
-    workspace.stage_client(source,work,ini,lambda:None)
-    (work/'baker-owned').write_text(identity)
+    workspace.stage_client(source,work,ini,lambda:None,identity)
     report=output/'failures.json'
     failures=json.loads(report.read_text(encoding='utf-8')) if report.exists() else {}
     for key in route: failures.pop(key,None)
@@ -172,7 +171,9 @@ def main():
     parser.add_argument('--export',type=Path,help='Verify and export selection to a ZIP instead of baking')
     parser.add_argument('--plan',action='store_true')
     parser.add_argument('--raw',action='store_true',help='Copy source BMPs to the review directory')
-    return run_job(parser.parse_args())
+    args=parser.parse_args()
+    if args.plan or args.export: return run_job(args)
+    with workspace.exclusive(): return run_job(args)
 
 if __name__=='__main__':
     try: sys.exit(main())

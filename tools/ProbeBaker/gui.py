@@ -9,7 +9,7 @@ import sys
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
-import bake, pack, workspace
+import bake, pack, session, workspace
 
 
 class Baker:
@@ -177,8 +177,18 @@ class Baker:
             if self.force.get(): args.append('--force')
         self.status.set('Preparing…')
         self.progress['value']=0
-        self.worker=subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
-            creationflags=subprocess.CREATE_NO_WINDOW,text=True,encoding='utf-8',errors='replace')
+        # Include staging helpers in the outer job. The CLI owns a nested
+        # job for each game session so it can restart without closing the GUI.
+        self.job=session.Processes()
+        try:
+            self.worker=subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                creationflags=subprocess.CREATE_NO_WINDOW,text=True,encoding='utf-8',errors='replace')
+            self.job.attach(self.worker)
+        except OSError as exc:
+            self.job.close()
+            self.worker=None
+            messagebox.showerror('Launch failed',str(exc))
+            return
         def read(proc):
             with proc.stdout:
                 for line in proc.stdout: self.events.put(line)
@@ -189,6 +199,7 @@ class Baker:
         while not self.events.empty():
             line=self.events.get()
             if isinstance(line,int):
+                self.job.close()
                 self.worker=None
                 self.status.set({0:'Complete',1:'Some sections failed. See failures.json.'}.get(line,'Stopped. See log below.'))
                 self.review()
@@ -208,7 +219,7 @@ class Baker:
         self.root.after(100,self.poll)
 
     def stop(self):
-        if self.worker and self.worker.poll() is None: self.worker.terminate()
+        if self.worker: self.job.close()
 
     def close(self):
         self.stop()

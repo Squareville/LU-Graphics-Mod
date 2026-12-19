@@ -1,7 +1,16 @@
 """Build private candidates from an explicit file list. No personal client config or DB."""
 from pathlib import Path
-import argparse,hashlib,json,shutil,re,sys
+import argparse,hashlib,json,shutil,re,sys,subprocess,os,zipfile
 from build import MOD,HERE,OUT,compiler
+
+def runtimes(files):
+    vswhere=Path(os.environ['ProgramFiles(x86)'])/'Microsoft Visual Studio/Installer/vswhere.exe'
+    vs=Path(subprocess.check_output([vswhere,'-latest','-products','*','-requires',
+        'Microsoft.VisualStudio.Component.VC.Tools.x86.x64','-property','installationPath'],text=True).strip())
+    for arch,target in [('x86','Client'),('x64','Server')]:
+        folder=sorted((vs/'VC/Redist/MSVC').glob('*/'+arch+'/Microsoft.VC*.CRT'))[-1]
+        for name in ['msvcp140.dll','vcruntime140.dll']+(['vcruntime140_1.dll'] if arch=='x64' else []):
+            copy(folder/name,files/target/name)
 
 def application(root):
     runtime=root/'runtime'
@@ -17,7 +26,8 @@ def application(root):
         shutil.copytree(src/name,runtime/name,dirs_exist_ok=True,ignore=shutil.ignore_patterns(
             'site-packages','__pycache__','*.pyc','*.lib','*.sh','test','tests','idlelib','ensurepip','venv','turtledemo'))
     (runtime/'python314._pth').write_text('.\nLib\nDLLs\n../app\n')
-    for name in ('build.py','bake.py','gui.py','pack.py','runner.py','stage.py','travel.py','workspace.py','server/character.xml'):
+    copy(HERE/'AUTHOR.md',root/'README.md')
+    for name in ('bake.py','gui.py','pack.py','session.py','provision.py','travel.py','workspace.py','server/character.xml'):
         copy(HERE/name,root/'app'/name)
     run=compiler('x64')
     for name,flags in [('ProbeBaker.exe',[]),('LU Probe Baker.exe',['/DBAKER_GUI'])]:
@@ -29,6 +39,7 @@ def copy(src,dst):
 
 def payload(root,server,stage,clients):
     files=root/'payload'
+    runtimes(files)
     assets=files/'Client'
     mods=assets/'mods'
     config=mods/'LUGraphics'
@@ -54,7 +65,7 @@ def payload(root,server,stage,clients):
     (config/'debug.ini').write_text('[Logging]\nLogEnvironment=1\nCaptureFace=1\n')
     srv=files/'Server'
     for name in ('MasterServer.exe','AuthServer.exe','WorldServer.exe','libmariadb.dll','mariadbcpp.dll','z.dll'):
-        src=stage/name if name=='WorldServer.exe' else stage/'Server'/name
+        src=OUT/name if name=='WorldServer.exe' else stage/'Server'/name
         if name=='WorldServer.exe' and 'LU_BAKER_WORLDS'.encode('utf-16le') not in src.read_bytes():
             raise ValueError('Rebuild the travel server before packaging')
         copy(src,srv/name)
@@ -68,11 +79,27 @@ def payload(root,server,stage,clients):
     copy(MOD/'third_party/stlport/LICENSE',root/'licenses/STLport.txt')
     (root/'LOCAL-ONLY.txt').write_text('Private test build. Third party redistribution and corresponding server source review pending. Do not publish.\n')
 
+def archive(root,target):
+    with zipfile.ZipFile(target,'x',compression=zipfile.ZIP_DEFLATED) as z:
+        for p in sorted(root.rglob('*')):
+            if not p.is_file(): continue
+            name=p.relative_to(root).as_posix()
+            if p.name.lower() in ('legouniverse.exe','boot.cfg','lwo.xml') or p.suffix.lower() in (
+                    '.fdb','.sqlite','.db','.bmp','.pdb','.pyc','.log','.csv','.cpp','.h','.obj','.lib'):
+                raise ValueError('Unexpected author file '+name)
+            z.write(p,name)
+    with zipfile.ZipFile(target) as z:
+        if z.testzip(): raise RuntimeError('Archive verification failed')
+
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--server',required=True,type=Path)
     parser.add_argument('--stage',type=Path,default=OUT)
     parser.add_argument('--client',required=True,type=Path,action='append')
+    parser.add_argument('--candidate',type=Path,help='New empty author candidate directory to archive')
     args=parser.parse_args()
-    payload(OUT/'release',args.server,args.stage,args.client)
-    application(OUT/'release')
+    root=args.candidate.resolve() if args.candidate else OUT/'release'
+    if args.candidate: root.mkdir(parents=True)
+    payload(root,args.server,args.stage,args.client)
+    application(root)
+    if args.candidate: archive(root,root.with_name(root.name+'.zip'))

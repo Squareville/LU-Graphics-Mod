@@ -1,8 +1,11 @@
 """Stage selected game resources privately. Never reuse a play account or profile."""
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
-import hashlib, json, os, re, shutil, sqlite3, subprocess, tempfile, time
-import runner, stage
+import hashlib, json, os, shutil, sqlite3, subprocess, time
+import session as runner
+from travel import Trace
+from provision import provision
+import msvcrt
 
 APP=Path(__file__).resolve().parent
 ROOT=APP.parent if (APP.parent/'payload').is_dir() else APP.parents[1]/'build/ProbeBaker/release'
@@ -11,6 +14,39 @@ PORTS={31001,31002,32000,32005,*range(33000,33100)}
 CLIENT_FILES=('legouniverse.exe','awesomiumprocess.exe','lwo.cfg.default','awesomium.dll',
               'binkw32.dll','cop.dll','d3dx9_34.dll','fmodex.dll','fmod_event.dll',
               'icudt42.dll','stlport.5.2.dll','xinput1_3.dll')
+
+@contextmanager
+def exclusive():
+    # Serialize staging as well as the period in which server ports are bound.
+    root=Path(os.environ['LOCALAPPDATA'])/'LUProbeBaker'
+    root.mkdir(exist_ok=True,parents=True)
+    with (root/'session.lock').open('a+b') as file:
+        file.seek(0)
+        try: msvcrt.locking(file.fileno(),msvcrt.LK_NBLCK,1)
+        except OSError as exc: raise RuntimeError('Another baker is running') from exc
+        yield
+
+def assets(source,tag):
+    # Directory enumeration already supplies size and write time on Windows.
+    # A removed resource needs a clean copy. Modified files can be refreshed in place.
+    names=hashlib.sha256()
+    def visit(folder,relative):
+        with os.scandir(folder) as entries:
+            for entry in sorted(entries,key=lambda e:e.name):
+                if entry.name.lower().startswith('cdserver.sqlite'): continue
+                if entry.is_symlink() or entry.is_junction():
+                    raise ValueError('Use unpacked resources without linked folders near '+entry.name)
+                path=relative+'/'+entry.name
+                if entry.is_dir():
+                    visit(entry.path,path)
+                elif entry.is_file():
+                    meta=entry.stat()
+                    names.update(path.encode('utf-8')+b'\0')
+                    tag.update(f'{meta.st_size}:{meta.st_mtime_ns}\n'.encode())
+    for name in ('res','locales','locale'):
+        if (source/name).is_dir(): visit(source/name,name)
+    tag.update(names.digest())
+    return names.digest()
 
 def fingerprint(source):
     if not (source/'res/cdclient.fdb').is_file():
@@ -26,25 +62,31 @@ def fingerprint(source):
     tag.update(version.encode())
     with (source/'res/cdclient.fdb').open('rb') as stream:
         tag.update(hashlib.file_digest(stream,'sha256').digest())
-    identity=tag.hexdigest()
-    for file in (PAYLOAD/'Client/d3d9.dll',PAYLOAD/'ProbeEncode.exe',PAYLOAD/'Client/mods/LUGraphics/lights.ini'):
+    workspace=tag.copy()
+    workspace.update(assets(source,tag))
+    identity=workspace.hexdigest()
+    for file in (PAYLOAD/'Client/d3d9.dll',PAYLOAD/'ProbeEncode.exe',PAYLOAD/'Client/mods/LUGraphics/lights.ini',
+                 PAYLOAD/'Client/mods/LUGraphics/graphics.ini',PAYLOAD/'Client/mods/LUGraphics/LUGraphics.dll',
+                 PAYLOAD/'Client/mods/LUGraphics/Data/Emitters.tsv',PAYLOAD/'Client/mods/LUGraphics/Data/Objects.tsv'):
         with file.open('rb') as stream: tag.update(hashlib.file_digest(stream,'sha256').digest())
     return identity,tag.hexdigest()
 
 def private_folder(base,identity):
-    if base.is_dir():
-        for marker in base.glob('*/baker-owned'):
-            if marker.read_text()==identity: return marker.parent
-    return base/identity[:12]
+    folder=base/identity[:12]
+    if folder.exists():
+        marker=folder/'baker-owned'
+        if folder.is_symlink() or folder.is_junction() or not marker.is_file() or marker.read_text()!=identity:
+            raise RuntimeError('Unrecognized working folder. Choose another scratch location.')
+    return folder
 
-def stage_client(source,work,ini,check):
+def stage_client(source,work,ini,check,identity):
     client=work/'Client'
     if work.exists() and not (work/'baker-owned').is_file():
         raise RuntimeError('Choose a new scratch directory. Existing files are not owned by the baker.')
-    if work.is_relative_to(source) or source.is_relative_to(work):
+    if work.resolve().is_relative_to(source) or source.is_relative_to(work.resolve()):
         raise ValueError('Game and scratch directories must be separate')
     work.mkdir(exist_ok=True,parents=True)
-    (work/'baker-owned').touch()
+    (work/'baker-owned').write_text(identity)
     client.mkdir(exist_ok=True)
     if not (client/'res').exists() and shutil.disk_usage(work).free<20*1024**3:
         raise RuntimeError('Allow 20 GiB for a private client copy')
@@ -54,7 +96,7 @@ def stage_client(source,work,ini,check):
         src=source/name
         if not src.is_dir(): continue
         # Only immutable resources. Keep server SQLite and profile data out.
-        proc=subprocess.Popen(['robocopy',src,client/name,'/E','/XJ','/MT:8','/R:1','/W:1',
+        proc=subprocess.Popen([Path(os.environ['SystemRoot'])/'System32/robocopy.exe',src,client/name,'/E','/XJ','/MT:8','/R:1','/W:1',
                                '/NFL','/NDL','/NP','/XF','CDServer.sqlite*'],
                               stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
                               creationflags=subprocess.CREATE_NO_WINDOW)
@@ -81,7 +123,7 @@ def server_session(work,run):
     shutil.copytree(PAYLOAD/'Server',srv,dirs_exist_ok=True)
     for folder in ('logs','resServer','navmeshes','qbs','vanity'):
         (srv/folder).mkdir(exist_ok=True)
-    login=stage.provision(run,server=srv,cache=PAYLOAD/'Server',out=work,reduced=True)
+    login=provision(run,server=srv,cache=PAYLOAD/'Server',out=work,reduced=True)
     db=srv/'resServer/CDServer.sqlite'
     if not db.is_file(): raise RuntimeError('Server did not convert client data')
     with closing(sqlite3.connect(db)) as con, con:
@@ -117,6 +159,6 @@ def launch(job,work,run,route):
     for _ in range(120):
         job.check()
         files=set(logs.glob(f'LU-env-{game.pid}-*.csv'))-old
-        if files: return runner.Trace(max(files,key=lambda p:p.stat().st_mtime_ns))
+        if files: return Trace(max(files,key=lambda p:p.stat().st_mtime_ns))
         time.sleep(.5)
     raise TimeoutError('Missing camera trace')

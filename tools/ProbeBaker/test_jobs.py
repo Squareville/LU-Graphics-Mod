@@ -1,0 +1,91 @@
+import hashlib
+import json
+from pathlib import Path
+import unittest
+from unittest.mock import patch, Mock
+from types import SimpleNamespace
+from zipfile import ZipFile
+import bake, pack, session as runner, travel, workspace
+import test_pack
+
+class Jobs(unittest.TestCase):
+    setUp=test_pack.Pack.setUp
+
+    def test_selection(self):
+        keys=travel.positions(Path(__file__).resolve().parents[2]/'probes.ini')
+        self.assertIn('1200.Group7 1',bake.select(keys,1200))
+        self.assertEqual(bake.select(keys,probe='1200.Group4'),['1200.Group4'])
+        self.assertEqual(travel.staging('1200.Group4',(5,6,7)),(5,6,7))
+        self.assertNotEqual(travel.staging('1200.Group4',keys['1200.Group4']),keys['1200.Group4'])
+        for args in [({},),({'1200.A':0,'1200.a':0},),(keys,65535),(keys,None,'other')]:
+            with self.assertRaises(ValueError): bake.select(*args)
+        self.assertTrue(travel.Ready(1250,6,11,(-19.466,432.886,-79.443)).arrived(11,(-16.8,435.16,-80.8)))
+
+    def test_resume_and_safe_export(self):
+        key='1200.Group7 1'
+        file=self.root/pack.filename(key)
+        from test_pack import EXE
+        digest=pack.encode(EXE,self.source,self.root,key)
+        record=dict(source='vanilla',format=pack.FORMAT,position=[1,2,3],sha256=digest)
+        bake.publish(self.root/'manifest.json',{key:record})
+        self.assertTrue(bake.reusable(self.root,key,record,'vanilla',(1,2,3)))
+        self.assertFalse(bake.reusable(self.root,key,record,'vanilla',(1,2,4)))
+        self.assertFalse(bake.reusable(self.root,key,record,'custom',(1,2,3)))
+        archive=self.root/'pack.zip'
+        bake.export(self.root,archive,{key:(1,2,3)},[key])
+        saved=archive.read_bytes()
+        with ZipFile(archive) as z:
+            self.assertEqual(z.namelist(),['mods/LUGraphics/probes/local/'+file.name])
+            self.assertEqual(z.read(z.namelist()[0]),file.read_bytes())
+        file.write_bytes(file.read_bytes()[:-1])
+        self.assertFalse(bake.reusable(self.root,key,record,'vanilla',(1,2,3)))
+        with self.assertRaises(ValueError): bake.export(self.root,archive,{key:(1,2,3)},[key])
+        self.assertEqual(archive.read_bytes(),saved)
+
+    def test_resource_refresh(self):
+        def state():
+            tag=hashlib.sha256()
+            return workspace.assets(self.root,tag),tag.digest()
+        path=self.root/'res/example.nif'
+        path.parent.mkdir()
+        baseline=state()
+        path.write_bytes(b'one')
+        original=state()
+        path.write_bytes(b'changed')
+        later=state()
+        self.assertEqual(original[0],later[0])
+        self.assertNotEqual(original[1],later[1])
+        self.assertNotEqual(original[0],baseline[0])
+        self.assertEqual(later,state())
+
+    def test_interrupted_job(self):
+        ini=self.root/'probes.ini'
+        ini.write_text('[1100.A]\nPosition=1,2,3\n[1100.B]\nPosition=4,5,6\n')
+        args=SimpleNamespace(ini=ini,world=None,probe=None,plan=False,export=None,raw=False,
+            output=self.root/'pack',work=self.root/'work',client=self.root/'game',force=False)
+        args.work.mkdir()
+        jobs=[]
+        def create():
+            job=Mock()
+            jobs.append(job)
+            return job
+        def drive(job,run,trace,keys,route,settled,failed):
+            if len(jobs)==1:
+                settled(route[0],1,None)
+                raise RuntimeError('simulated exit')
+            self.assertEqual(route,['1100.B'])
+            raise RuntimeError('repeat failure')
+        def launch(_,work,run,route): (run/'ready').touch()
+        with patch.object(workspace,'fingerprint',return_value=('id','test')), \
+             patch.object(workspace,'private_folder',return_value=args.work), \
+             patch.object(workspace,'stage_client'), patch.object(workspace,'launch',launch), \
+             patch.object(runner,'sockets',return_value=[]), patch.object(runner,'Processes',create), \
+             patch.object(runner,'drive',drive), patch.object(bake.time,'sleep'), \
+             patch.object(bake,'capture',return_value=args.work/'mock'), patch.object(pack,'encode',return_value='test'):
+            self.assertEqual(bake.run_job(args),1)
+        self.assertEqual(len(jobs),2)
+        for job in jobs: job.close.assert_called_once()
+        self.assertEqual(list(json.loads((args.output/'manifest.json').read_text())),['1100.A'])
+        self.assertEqual(list(json.loads((args.output/'failures.json').read_text())),['1100.B'])
+
+if __name__=='__main__': unittest.main()

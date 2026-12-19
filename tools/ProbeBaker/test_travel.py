@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 from contextlib import redirect_stdout
 import io
-import runner
+import session as runner
 
 from travel import CHARACTER, Ready, Trace, Lighting, positions, SMOKE, STAGES
 
@@ -93,6 +93,22 @@ class TravelTests(unittest.TestCase):
             runner.drive(FakeJob(),run,Trace(run/'events'),{key:(1,2,3)},[key])
         self.assertEqual(commands,[(1,1200,2)]*2+[(2,1100,3)]*4)
         self.assertIn('Settled '+key,(run/'travel.log').read_text())
+
+    def test_confirm_arrival_before_spawn_pad_settling(self):
+        run=self.run
+        result=[]
+        frames=iter([(0,0),(1000,12),(4000,12),(5000,0),(5500,11),(6000,11),(8000,11)])
+        class Spawning:
+            def check(self):
+                ms,x=next(frames)
+                (run/'ready').write_text(f'1200 2 {CHARACTER} {int(ms>0)} {x} 2 3')
+                with (run/'events').open('a') as trace: print(event(ms),file=trace)
+        key='1200.Group4'
+        with patch.object(runner.time,'sleep'), redirect_stdout(io.StringIO()):
+            runner.drive(Spawning(),run,Trace(run/'events'),{key:(0,2,3)},[key],
+                         settled=lambda k,s,r:result.append(r.xyz))
+        self.assertEqual(result,[(11,2,3)])
+        self.assertEqual(list(frames),[])
 
     def test_failed_lighting_never_passes(self):
         run = self.run
