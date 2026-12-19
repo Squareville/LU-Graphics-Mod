@@ -261,7 +261,9 @@ void GeometryReplay::record(IDirect3DDevice9* d, std::string_view ps, std::strin
     if (m->caster!=Caster::other) state.group=Group::characters;
     if (!state.cutout && options.casters && m->world_normal &&
         (draw.type==D3DPT_TRIANGLELIST || draw.type==D3DPT_TRIANGLESTRIP) && !looseMaterial(*m)) {
-        auto role=rigidRole(draw.type==D3DPT_TRIANGLESTRIP,draw.vertex_count,draw.primitives);
+        const bool hairMaterial=ps=="3cb1e0994afff5c4ea912f6544f6234c386069cf4a97e4dd9fa22d02515a0de6" &&
+            vs=="8d9736fa025dc87c8f19a01aa255d1cd8c8dbf62bb2e41bd95d2ce065660022a";
+        auto role=rigidRole(draw.type==D3DPT_TRIANGLESTRIP,draw.vertex_count,draw.primitives,hairMaterial);
         if (m->caster!=Caster::other && role!=Rigid::vehicle && role!=Rigid::misc) role=Rigid::other;
         if (role==Rigid::vehicle) state.group=Group::vehicles;
         if (role==Rigid::misc) state.group=Group::misc;

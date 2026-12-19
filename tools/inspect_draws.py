@@ -71,7 +71,7 @@ def registry(root):
     return models
 
 
-def geometry(path):
+def geometry(path, *, group_id=False):
     # Gamebryo 20.2/20.3, sized blocks and a shared string table.
     data = path.read_bytes()
     pos = data.index(b"\n")+1
@@ -105,7 +105,7 @@ def geometry(path):
     for block, size in zip(blocks, sizes):
         end = pos+size
         if block in (b"NiTriShapeData", b"NiTriStripsData"):
-            if version >= 0x14030009:
+            if group_id or version >= 0x14030009:
                 get()
             vertices = get("H")
             get("H")

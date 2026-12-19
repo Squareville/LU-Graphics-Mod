@@ -65,6 +65,8 @@ def generate(root):
         kind = ("misc" if "Misc" in kinds else "vehicle" if "Vehicles" in kinds
                 else "body" if kinds == {"Characters"} and role(entries) != "gear"
                 else role(entries))
+        if kind == "other" and all(e.endswith(":LEGO brick") or "+equip" in e for e in entries):
+            kind = "brick"
         try:
             shapes = list(geometry(root / path))
         except (OSError, ValueError, IndexError, struct.error):
@@ -72,7 +74,29 @@ def generate(root):
         for strip, vertices, primitives, textured in shapes:
             if vertices and 0 < primitives <= 65535:
                 owners[strip, vertices, primitives].add((kind, textured))
-    for key, matches in sorted(owners.items()):
+    # Hair is selected by style ID outside RenderComponent. Wonderland also
+    # ships numbered variants. The older _real strips include a group ID.
+    hair = set()
+    for path in (root / "mesh/character_create").glob("*.nif"):
+        stem = path.stem.lower()
+        if not (stem.startswith("cc_hair_") or stem.split("_")[0].isdigit()):
+            continue
+        try:
+            shapes = list(geometry(path, group_id=True))
+        except (OSError, ValueError, IndexError, struct.error):
+            continue
+        for strip, vertices, primitives, _ in shapes:
+            if vertices and 0 < primitives <= 65535:
+                hair.add((strip, vertices, primitives))
+    for key in sorted(owners.keys() | hair):
+        matches = owners[key]
+        roles = {kind for kind, _ in matches}
+        if key in hair and roles <= {"brick", "gear", "body"}:
+            # Loose brick versions share counts. Require the observed hair
+            # material for those keys. Preserve existing equipment matches.
+            yield key, "hair" if "brick" in roles else "gear" if roles == {"gear"} else "body"
+            continue
+        matches = {("other" if k == "brick" else k, t) for k, t in matches}
         roles = {kind for kind, _ in matches}
         if len(roles) == 1 and "other" not in roles:
             yield key, roles.pop()

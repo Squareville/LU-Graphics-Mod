@@ -6,7 +6,7 @@
 #include <vector>
 
 namespace lu {
-enum class Rigid { other, smash, gear, texturedSmash, misc, vehicle, body };
+enum class Rigid { other, smash, gear, texturedSmash, misc, vehicle, body, hair };
 enum class Group { other, characters, smashables, vehicles, misc, include, exclude };
 inline constexpr const char* groupNames[]{"Other","Characters","Smashables","Vehicles","Misc","Include","Exclude"};
 struct Categories {
@@ -23,7 +23,7 @@ struct Categories {
     }
 };
 
-inline Rigid rigidRole(bool strip,unsigned vertices,unsigned primitives) {
+inline Rigid rigidRole(bool strip,unsigned vertices,unsigned primitives,bool hairMaterial=false) {
     if (vertices>65535 || primitives>65535) return Rigid::other;
     struct Entry { uint64_t key; Rigid kind; };
     static constexpr Entry shapes[]{
@@ -32,7 +32,9 @@ inline Rigid rigidRole(bool strip,unsigned vertices,unsigned primitives) {
     const auto key=(uint64_t(strip)<<32)|(vertices<<16)|primitives;
     auto it=std::lower_bound(std::begin(shapes),std::end(shapes),key,
         [](const Entry& e,uint64_t k){return e.key<k;});
-    return it!=std::end(shapes) && it->key==key ? it->kind : Rigid::other;
+    if (it==std::end(shapes) || it->key!=key) return Rigid::other;
+    if (it->kind==Rigid::hair) return hairMaterial ? Rigid::body : Rigid::other;
+    return it->kind;
 }
 
 // Loose pieces share buffers and draw order changes as they tumble. Compare sets

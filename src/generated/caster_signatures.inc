@@ -5,6 +5,8 @@
     {0x00017000dull, Rigid::gear}, // 23, 13
     {0x000190024ull, Rigid::texturedSmash}, // 25, 36
     {0x0001c0011ull, Rigid::gear}, // 28, 17
+    {0x0001c0021ull, Rigid::body}, // 28, 33
+    {0x0001d0023ull, Rigid::body}, // 29, 35
     {0x0001f0011ull, Rigid::gear}, // 31, 17
     {0x0001f0039ull, Rigid::smash}, // 31, 57
     {0x000200013ull, Rigid::gear}, // 32, 19
@@ -70,6 +72,7 @@
     {0x000350023ull, Rigid::gear}, // 53, 35
     {0x000350024ull, Rigid::gear}, // 53, 36
     {0x000350025ull, Rigid::gear}, // 53, 37
+    {0x00035002full, Rigid::body}, // 53, 47
     {0x000350034ull, Rigid::gear}, // 53, 52
     {0x000360022ull, Rigid::gear}, // 54, 34
     {0x000360023ull, Rigid::gear}, // 54, 35
@@ -146,6 +149,7 @@
     {0x000480060ull, Rigid::gear}, // 72, 96
     {0x000490033ull, Rigid::gear}, // 73, 51
     {0x00049003aull, Rigid::gear}, // 73, 58
+    {0x000490047ull, Rigid::body}, // 73, 71
     {0x0004a002aull, Rigid::gear}, // 74, 42
     {0x0004a0034ull, Rigid::gear}, // 74, 52
     {0x0004a0035ull, Rigid::gear}, // 74, 53
@@ -158,6 +162,7 @@
     {0x0004c0030ull, Rigid::gear}, // 76, 48
     {0x0004c0038ull, Rigid::gear}, // 76, 56
     {0x0004c003bull, Rigid::gear}, // 76, 59
+    {0x0004c0061ull, Rigid::body}, // 76, 97
     {0x0004d0031ull, Rigid::gear}, // 77, 49
     {0x0004d0037ull, Rigid::gear}, // 77, 55
     {0x0004d0039ull, Rigid::gear}, // 77, 57
@@ -214,6 +219,7 @@
     {0x000660043ull, Rigid::gear}, // 102, 67
     {0x000660068ull, Rigid::gear}, // 102, 104
     {0x000670047ull, Rigid::gear}, // 103, 71
+    {0x000670070ull, Rigid::body}, // 103, 112
     {0x000670098ull, Rigid::gear}, // 103, 152
     {0x000680047ull, Rigid::gear}, // 104, 71
     {0x000680055ull, Rigid::gear}, // 104, 85
@@ -223,6 +229,7 @@
     {0x0006a0054ull, Rigid::gear}, // 106, 84
     {0x0006a005aull, Rigid::gear}, // 106, 90
     {0x0006a0068ull, Rigid::smash}, // 106, 104
+    {0x0006b0065ull, Rigid::body}, // 107, 101
     {0x0006b0066ull, Rigid::gear}, // 107, 102
     {0x0006b0068ull, Rigid::gear}, // 107, 104
     {0x0006c0049ull, Rigid::gear}, // 108, 73
@@ -273,6 +280,7 @@
     {0x0008200beull, Rigid::gear}, // 130, 190
     {0x00083005cull, Rigid::gear}, // 131, 92
     {0x00083006bull, Rigid::gear}, // 131, 107
+    {0x000840086ull, Rigid::body}, // 132, 134
     {0x000850070ull, Rigid::gear}, // 133, 112
     {0x000850083ull, Rigid::gear}, // 133, 131
     {0x000860072ull, Rigid::gear}, // 134, 114
@@ -284,6 +292,7 @@
     {0x0008b0062ull, Rigid::gear}, // 139, 98
     {0x0008b0088ull, Rigid::gear}, // 139, 136
     {0x0008c0063ull, Rigid::gear}, // 140, 99
+    {0x0008c006aull, Rigid::body}, // 140, 106
     {0x0008c0074ull, Rigid::gear}, // 140, 116
     {0x0008c007aull, Rigid::gear}, // 140, 122
     {0x0008c0084ull, Rigid::smash}, // 140, 132
@@ -300,6 +309,7 @@
     {0x000900054ull, Rigid::smash}, // 144, 84
     {0x000900072ull, Rigid::gear}, // 144, 114
     {0x000900084ull, Rigid::gear}, // 144, 132
+    {0x000900091ull, Rigid::body}, // 144, 145
     {0x00090009eull, Rigid::gear}, // 144, 158
     {0x0009000e6ull, Rigid::body}, // 144, 230
     {0x000910069ull, Rigid::gear}, // 145, 105
@@ -315,6 +325,7 @@
     {0x000950091ull, Rigid::gear}, // 149, 145
     {0x000950095ull, Rigid::gear}, // 149, 149
     {0x000960092ull, Rigid::gear}, // 150, 146
+    {0x000960096ull, Rigid::hair}, // 150, 150
     {0x00097005dull, Rigid::vehicle}, // 151, 93
     {0x000980052ull, Rigid::misc}, // 152, 82
     {0x000980078ull, Rigid::gear}, // 152, 120
@@ -358,6 +369,7 @@
     {0x000a9009aull, Rigid::gear}, // 169, 154
     {0x000aa006eull, Rigid::gear}, // 170, 110
     {0x000aa0079ull, Rigid::gear}, // 170, 121
+    {0x000aa0099ull, Rigid::body}, // 170, 153
     {0x000aa009cull, Rigid::gear}, // 170, 156
     {0x000ac0079ull, Rigid::smash}, // 172, 121
     {0x000ac0098ull, Rigid::gear}, // 172, 152
@@ -382,6 +394,7 @@
     {0x000b400adull, Rigid::gear}, // 180, 173
     {0x000b400aeull, Rigid::gear}, // 180, 174
     {0x000b400b2ull, Rigid::gear}, // 180, 178
+    {0x000b400ecull, Rigid::body}, // 180, 236
     {0x000b5007aull, Rigid::gear}, // 181, 122
     {0x000b500aeull, Rigid::gear}, // 181, 174
     {0x000b60131ull, Rigid::gear}, // 182, 305
@@ -495,9 +508,11 @@
     {0x000e100a4ull, Rigid::gear}, // 225, 164
     {0x000e100baull, Rigid::gear}, // 225, 186
     {0x000e100bcull, Rigid::gear}, // 225, 188
+    {0x000e10132ull, Rigid::body}, // 225, 306
     {0x000e20104ull, Rigid::gear}, // 226, 260
     {0x000e30087ull, Rigid::vehicle}, // 227, 135
     {0x000e40122ull, Rigid::gear}, // 228, 290
+    {0x000e40132ull, Rigid::body}, // 228, 306
     {0x000e500ecull, Rigid::gear}, // 229, 236
     {0x000e600e0ull, Rigid::gear}, // 230, 224
     {0x000e600fcull, Rigid::gear}, // 230, 252
@@ -513,6 +528,7 @@
     {0x000ea00b0ull, Rigid::gear}, // 234, 176
     {0x000eb00c6ull, Rigid::misc}, // 235, 198
     {0x000ec0086ull, Rigid::smash}, // 236, 134
+    {0x000ec009aull, Rigid::body}, // 236, 154
     {0x000ec00a8ull, Rigid::gear}, // 236, 168
     {0x000ec00aaull, Rigid::gear}, // 236, 170
     {0x000ec00b1ull, Rigid::gear}, // 236, 177
@@ -573,6 +589,8 @@
     {0x0010900baull, Rigid::gear}, // 265, 186
     {0x0010900f0ull, Rigid::smash}, // 265, 240
     {0x001090106ull, Rigid::gear}, // 265, 262
+    {0x0010a00faull, Rigid::body}, // 266, 250
+    {0x0010b012cull, Rigid::body}, // 267, 300
     {0x0010c00f0ull, Rigid::gear}, // 268, 240
     {0x0010d00b8ull, Rigid::gear}, // 269, 184
     {0x0010d00e8ull, Rigid::gear}, // 269, 232
@@ -590,6 +608,7 @@
     {0x0011300c8ull, Rigid::gear}, // 275, 200
     {0x001130108ull, Rigid::gear}, // 275, 264
     {0x0011500caull, Rigid::gear}, // 277, 202
+    {0x0011501c6ull, Rigid::hair}, // 277, 454
     {0x0011600a4ull, Rigid::gear}, // 278, 164
     {0x00116013aull, Rigid::gear}, // 278, 314
     {0x0011700d6ull, Rigid::gear}, // 279, 214
@@ -683,6 +702,7 @@
     {0x0014300e8ull, Rigid::gear}, // 323, 232
     {0x001430118ull, Rigid::gear}, // 323, 280
     {0x001430130ull, Rigid::gear}, // 323, 304
+    {0x00143013cull, Rigid::body}, // 323, 316
     {0x0014400c0ull, Rigid::smash}, // 324, 192
     {0x001440126ull, Rigid::gear}, // 324, 294
     {0x00144012cull, Rigid::gear}, // 324, 300
@@ -693,7 +713,9 @@
     {0x001470194ull, Rigid::gear}, // 327, 404
     {0x00148012eull, Rigid::gear}, // 328, 302
     {0x001480161ull, Rigid::gear}, // 328, 353
+    {0x001480162ull, Rigid::body}, // 328, 354
     {0x0014900e0ull, Rigid::gear}, // 329, 224
+    {0x0014901a5ull, Rigid::body}, // 329, 421
     {0x0014a0160ull, Rigid::gear}, // 330, 352
     {0x0014a01e0ull, Rigid::gear}, // 330, 480
     {0x0014c0180ull, Rigid::smash}, // 332, 384
@@ -720,6 +742,7 @@
     {0x0015700e5ull, Rigid::vehicle}, // 343, 229
     {0x0015800e6ull, Rigid::vehicle}, // 344, 230
     {0x001580114ull, Rigid::gear}, // 344, 276
+    {0x001580127ull, Rigid::body}, // 344, 295
     {0x001580193ull, Rigid::gear}, // 344, 403
     {0x001590110ull, Rigid::gear}, // 345, 272
     {0x00159015eull, Rigid::gear}, // 345, 350
@@ -816,6 +839,7 @@
     {0x0018e0119ull, Rigid::gear}, // 398, 281
     {0x0018e0150ull, Rigid::gear}, // 398, 336
     {0x0018e0190ull, Rigid::gear}, // 398, 400
+    {0x0018e019cull, Rigid::body}, // 398, 412
     {0x0018e01bcull, Rigid::gear}, // 398, 444
     {0x0018f0150ull, Rigid::gear}, // 399, 336
     {0x0018f027aull, Rigid::gear}, // 399, 634
@@ -855,6 +879,7 @@
     {0x001a40162ull, Rigid::smash}, // 420, 354
     {0x001a40197ull, Rigid::gear}, // 420, 407
     {0x001a60116ull, Rigid::smash}, // 422, 278
+    {0x001a7014cull, Rigid::body}, // 423, 332
     {0x001a70152ull, Rigid::gear}, // 423, 338
     {0x001a70284ull, Rigid::gear}, // 423, 644
     {0x001a80105ull, Rigid::vehicle}, // 424, 261
@@ -921,6 +946,7 @@
     {0x001c401e0ull, Rigid::gear}, // 452, 480
     {0x001c70128ull, Rigid::vehicle}, // 455, 296
     {0x001c70159ull, Rigid::gear}, // 455, 345
+    {0x001c702ecull, Rigid::body}, // 455, 748
     {0x001c80115ull, Rigid::smash}, // 456, 277
     {0x001c80124ull, Rigid::gear}, // 456, 292
     {0x001c8016aull, Rigid::gear}, // 456, 362
@@ -956,6 +982,7 @@
     {0x001d60125ull, Rigid::vehicle}, // 470, 293
     {0x001d6017full, Rigid::gear}, // 470, 383
     {0x001d602ceull, Rigid::gear}, // 470, 718
+    {0x001d6032eull, Rigid::body}, // 470, 814
     {0x001d7011aull, Rigid::gear}, // 471, 282
     {0x001d70140ull, Rigid::smash}, // 471, 320
     {0x001d7016full, Rigid::gear}, // 471, 367
@@ -979,6 +1006,7 @@
     {0x001df0210ull, Rigid::gear}, // 479, 528
     {0x001e1013eull, Rigid::vehicle}, // 481, 318
     {0x001e101c6ull, Rigid::gear}, // 481, 454
+    {0x001e101feull, Rigid::hair}, // 481, 510
     {0x001e10208ull, Rigid::gear}, // 481, 520
     {0x001e30193ull, Rigid::gear}, // 483, 403
     {0x001e30324ull, Rigid::gear}, // 483, 804
@@ -1077,6 +1105,7 @@
     {0x002110164ull, Rigid::gear}, // 529, 356
     {0x00211021eull, Rigid::gear}, // 529, 542
     {0x002110270ull, Rigid::gear}, // 529, 624
+    {0x0021202f0ull, Rigid::body}, // 530, 752
     {0x002130179ull, Rigid::gear}, // 531, 377
     {0x002130265ull, Rigid::gear}, // 531, 613
     {0x002140193ull, Rigid::gear}, // 532, 403
@@ -1140,9 +1169,13 @@
     {0x0022d0230ull, Rigid::gear}, // 557, 560
     {0x0022d026eull, Rigid::gear}, // 557, 622
     {0x0022e02a1ull, Rigid::gear}, // 558, 673
+    {0x0022e03e4ull, Rigid::hair}, // 558, 996
     {0x0022f0198ull, Rigid::smash}, // 559, 408
     {0x0022f0220ull, Rigid::gear}, // 559, 544
     {0x0022f022aull, Rigid::gear}, // 559, 554
+    {0x0022f0230ull, Rigid::body}, // 559, 560
+    {0x0022f0330ull, Rigid::hair}, // 559, 816
+    {0x0022f03e8ull, Rigid::hair}, // 559, 1000
     {0x002300142ull, Rigid::gear}, // 560, 322
     {0x002300146ull, Rigid::smash}, // 560, 326
     {0x00230015aull, Rigid::vehicle}, // 560, 346
@@ -1160,8 +1193,11 @@
     {0x002370149ull, Rigid::gear}, // 567, 329
     {0x002380173ull, Rigid::vehicle}, // 568, 371
     {0x0023801afull, Rigid::misc}, // 568, 431
+    {0x0023801e6ull, Rigid::body}, // 568, 486
     {0x002390163ull, Rigid::gear}, // 569, 355
+    {0x002390212ull, Rigid::body}, // 569, 530
     {0x00239022eull, Rigid::gear}, // 569, 558
+    {0x0023903daull, Rigid::hair}, // 569, 986
     {0x0023b0147ull, Rigid::gear}, // 571, 327
     {0x0023b0189ull, Rigid::gear}, // 571, 393
     {0x0023b01ceull, Rigid::smash}, // 571, 462
@@ -1188,6 +1224,7 @@
     {0x00245016dull, Rigid::gear}, // 581, 365
     {0x00248020eull, Rigid::gear}, // 584, 526
     {0x0024a0252ull, Rigid::smash}, // 586, 594
+    {0x0024a0416ull, Rigid::hair}, // 586, 1046
     {0x0024c019cull, Rigid::gear}, // 588, 412
     {0x0024c028bull, Rigid::gear}, // 588, 651
     {0x0024d0152ull, Rigid::gear}, // 589, 338
@@ -1212,6 +1249,7 @@
     {0x0025401caull, Rigid::body}, // 596, 458
     {0x002550198ull, Rigid::gear}, // 597, 408
     {0x002550266ull, Rigid::gear}, // 597, 614
+    {0x0025503e8ull, Rigid::hair}, // 597, 1000
     {0x002570320ull, Rigid::gear}, // 599, 800
     {0x00258019bull, Rigid::smash}, // 600, 411
     {0x0025801b4ull, Rigid::smash}, // 600, 436
@@ -1240,6 +1278,7 @@
     {0x00263018bull, Rigid::vehicle}, // 611, 395
     {0x0026301d0ull, Rigid::gear}, // 611, 464
     {0x00264019dull, Rigid::gear}, // 612, 413
+    {0x002640434ull, Rigid::hair}, // 612, 1076
     {0x0026501efull, Rigid::gear}, // 613, 495
     {0x00266016dull, Rigid::gear}, // 614, 365
     {0x0026601c4ull, Rigid::smash}, // 614, 452
@@ -1273,6 +1312,7 @@
     {0x00273021eull, Rigid::smash}, // 627, 542
     {0x002730270ull, Rigid::gear}, // 627, 624
     {0x0027302c0ull, Rigid::gear}, // 627, 704
+    {0x002740376ull, Rigid::body}, // 628, 886
     {0x0027501baull, Rigid::gear}, // 629, 442
     {0x00275028cull, Rigid::gear}, // 629, 652
     {0x0027701eaull, Rigid::gear}, // 631, 490
@@ -1284,6 +1324,7 @@
     {0x0027a0261ull, Rigid::gear}, // 634, 609
     {0x0027a0270ull, Rigid::gear}, // 634, 624
     {0x0027a02a2ull, Rigid::gear}, // 634, 674
+    {0x0027b02f6ull, Rigid::body}, // 635, 758
     {0x0027c025cull, Rigid::gear}, // 636, 604
     {0x0027d0270ull, Rigid::gear}, // 637, 624
     {0x0027d02cfull, Rigid::gear}, // 637, 719
@@ -1346,6 +1387,7 @@
     {0x002950270ull, Rigid::gear}, // 661, 624
     {0x00296021cull, Rigid::body}, // 662, 540
     {0x002960290ull, Rigid::gear}, // 662, 656
+    {0x0029602d4ull, Rigid::hair}, // 662, 724
     {0x0029701f6ull, Rigid::gear}, // 663, 502
     {0x00297022aull, Rigid::smash}, // 663, 554
     {0x002970256ull, Rigid::gear}, // 663, 598
@@ -1356,6 +1398,7 @@
     {0x0029901f2ull, Rigid::gear}, // 665, 498
     {0x0029901faull, Rigid::gear}, // 665, 506
     {0x0029902aaull, Rigid::gear}, // 665, 682
+    {0x0029904acull, Rigid::hair}, // 665, 1196
     {0x0029b0273ull, Rigid::gear}, // 667, 627
     {0x0029c017eull, Rigid::gear}, // 668, 382
     {0x0029c020cull, Rigid::smash}, // 668, 524
@@ -1382,6 +1425,7 @@
     {0x002a30308ull, Rigid::gear}, // 675, 776
     {0x002a30400ull, Rigid::gear}, // 675, 1024
     {0x002a4021cull, Rigid::gear}, // 676, 540
+    {0x002a50410ull, Rigid::body}, // 677, 1040
     {0x002a70199ull, Rigid::gear}, // 679, 409
     {0x002a701b3ull, Rigid::gear}, // 679, 435
     {0x002a701d3ull, Rigid::smash}, // 679, 467
@@ -1389,6 +1433,7 @@
     {0x002a80283ull, Rigid::gear}, // 680, 643
     {0x002a90546ull, Rigid::gear}, // 681, 1350
     {0x002aa0222ull, Rigid::gear}, // 682, 546
+    {0x002aa026aull, Rigid::body}, // 682, 618
     {0x002aa0279ull, Rigid::gear}, // 682, 633
     {0x002ab029eull, Rigid::gear}, // 683, 670
     {0x002ac02e8ull, Rigid::gear}, // 684, 744
@@ -1471,6 +1516,7 @@
     {0x002d402edull, Rigid::smash}, // 724, 749
     {0x002d50232ull, Rigid::gear}, // 725, 562
     {0x002d701c2ull, Rigid::gear}, // 727, 450
+    {0x002d70304ull, Rigid::body}, // 727, 772
     {0x002d80222ull, Rigid::gear}, // 728, 546
     {0x002d802eaull, Rigid::gear}, // 728, 746
     {0x002d902a9ull, Rigid::gear}, // 729, 681
@@ -1519,10 +1565,12 @@
     {0x002ec0273ull, Rigid::smash}, // 748, 627
     {0x002ec0337ull, Rigid::gear}, // 748, 823
     {0x002ed02ecull, Rigid::gear}, // 749, 748
+    {0x002ee0496ull, Rigid::body}, // 750, 1174
     {0x002ef0209ull, Rigid::gear}, // 751, 521
     {0x002f00208ull, Rigid::gear}, // 752, 520
     {0x002f00218ull, Rigid::smash}, // 752, 536
     {0x002f1022full, Rigid::gear}, // 753, 559
+    {0x002f1050eull, Rigid::hair}, // 753, 1294
     {0x002f201fbull, Rigid::gear}, // 754, 507
     {0x002f30260ull, Rigid::gear}, // 755, 608
     {0x002f402acull, Rigid::gear}, // 756, 684
@@ -1530,6 +1578,7 @@
     {0x002f601bcull, Rigid::smash}, // 758, 444
     {0x002f6038eull, Rigid::gear}, // 758, 910
     {0x002f80242ull, Rigid::gear}, // 760, 578
+    {0x002f8026eull, Rigid::body}, // 760, 622
     {0x002f901f9ull, Rigid::vehicle}, // 761, 505
     {0x002f90249ull, Rigid::gear}, // 761, 585
     {0x002fa01c8ull, Rigid::gear}, // 762, 456
@@ -1540,7 +1589,9 @@
     {0x002fb02c6ull, Rigid::gear}, // 763, 710
     {0x002fc0238ull, Rigid::gear}, // 764, 568
     {0x002fc02c0ull, Rigid::gear}, // 764, 704
+    {0x002fe0352ull, Rigid::body}, // 766, 850
     {0x002ff02aeull, Rigid::gear}, // 767, 686
+    {0x002ff030full, Rigid::body}, // 767, 783
     {0x0030001acull, Rigid::smash}, // 768, 428
     {0x0030001edull, Rigid::gear}, // 768, 493
     {0x003000205ull, Rigid::gear}, // 768, 517
@@ -1562,11 +1613,14 @@
     {0x003070298ull, Rigid::gear}, // 775, 664
     {0x003080237ull, Rigid::gear}, // 776, 567
     {0x003080239ull, Rigid::gear}, // 776, 569
+    {0x00308032aull, Rigid::body}, // 776, 810
     {0x00309020dull, Rigid::gear}, // 777, 525
     {0x0030a0293ull, Rigid::gear}, // 778, 659
     {0x0030a0360ull, Rigid::gear}, // 778, 864
+    {0x0030a0398ull, Rigid::hair}, // 778, 920
     {0x0030b023cull, Rigid::gear}, // 779, 572
     {0x0030b03a8ull, Rigid::gear}, // 779, 936
+    {0x0030b04c0ull, Rigid::hair}, // 779, 1216
     {0x0030c0234ull, Rigid::smash}, // 780, 564
     {0x0030c02d9ull, Rigid::gear}, // 780, 729
     {0x0030d01f2ull, Rigid::gear}, // 781, 498
@@ -1581,9 +1635,11 @@
     {0x0031302f2ull, Rigid::gear}, // 787, 754
     {0x003140202ull, Rigid::gear}, // 788, 514
     {0x00314023cull, Rigid::gear}, // 788, 572
+    {0x0031402e4ull, Rigid::body}, // 788, 740
     {0x003150296ull, Rigid::gear}, // 789, 662
     {0x00316020full, Rigid::gear}, // 790, 527
     {0x003160264ull, Rigid::gear}, // 790, 612
+    {0x003160322ull, Rigid::body}, // 790, 802
     {0x0031702dfull, Rigid::gear}, // 791, 735
     {0x00317037dull, Rigid::smash}, // 791, 893
     {0x003180294ull, Rigid::gear}, // 792, 660
@@ -1650,6 +1706,7 @@
     {0x0033902d0ull, Rigid::gear}, // 825, 720
     {0x0033902ebull, Rigid::gear}, // 825, 747
     {0x003390331ull, Rigid::smash}, // 825, 817
+    {0x0033a0430ull, Rigid::body}, // 826, 1072
     {0x0033b01e7ull, Rigid::gear}, // 827, 487
     {0x0033c0241ull, Rigid::gear}, // 828, 577
     {0x0033c024eull, Rigid::gear}, // 828, 590
@@ -1665,6 +1722,7 @@
     {0x00343027dull, Rigid::vehicle}, // 835, 637
     {0x0034302e3ull, Rigid::gear}, // 835, 739
     {0x003430338ull, Rigid::gear}, // 835, 824
+    {0x00343036cull, Rigid::hair}, // 835, 876
     {0x003450263ull, Rigid::gear}, // 837, 611
     {0x003450284ull, Rigid::vehicle}, // 837, 644
     {0x0034502cdull, Rigid::gear}, // 837, 717
@@ -1695,6 +1753,7 @@
     {0x0034d0302ull, Rigid::gear}, // 845, 770
     {0x0034d03f2ull, Rigid::gear}, // 845, 1010
     {0x0034e0201ull, Rigid::vehicle}, // 846, 513
+    {0x0034f0346ull, Rigid::body}, // 847, 838
     {0x003500228ull, Rigid::gear}, // 848, 552
     {0x003500260ull, Rigid::gear}, // 848, 608
     {0x00351018cull, Rigid::smash}, // 849, 396
@@ -1703,6 +1762,7 @@
     {0x003530256ull, Rigid::smash}, // 851, 598
     {0x0035303a8ull, Rigid::gear}, // 851, 936
     {0x003540388ull, Rigid::gear}, // 852, 904
+    {0x0035504b2ull, Rigid::body}, // 853, 1202
     {0x003560260ull, Rigid::gear}, // 854, 608
     {0x00356026aull, Rigid::gear}, // 854, 618
     {0x003570235ull, Rigid::gear}, // 855, 565
@@ -1736,6 +1796,7 @@
     {0x00368031eull, Rigid::smash}, // 872, 798
     {0x00369027cull, Rigid::gear}, // 873, 636
     {0x00369031bull, Rigid::smash}, // 873, 795
+    {0x0036a0620ull, Rigid::body}, // 874, 1568
     {0x0036c036dull, Rigid::gear}, // 876, 877
     {0x0036c0380ull, Rigid::smash}, // 876, 896
     {0x0036d0386ull, Rigid::gear}, // 877, 902
@@ -1743,6 +1804,7 @@
     {0x0037001e8ull, Rigid::smash}, // 880, 488
     {0x003700260ull, Rigid::gear}, // 880, 608
     {0x0037002c0ull, Rigid::smash}, // 880, 704
+    {0x0037005a8ull, Rigid::hair}, // 880, 1448
     {0x00372023aull, Rigid::gear}, // 882, 570
     {0x00373029full, Rigid::gear}, // 883, 671
     {0x0037302edull, Rigid::gear}, // 883, 749
@@ -1764,6 +1826,7 @@
     {0x0037c039eull, Rigid::gear}, // 892, 926
     {0x0037c0410ull, Rigid::gear}, // 892, 1040
     {0x0037d029eull, Rigid::gear}, // 893, 670
+    {0x0037d050aull, Rigid::body}, // 893, 1290
     {0x0037e027bull, Rigid::gear}, // 894, 635
     {0x0037e0398ull, Rigid::gear}, // 894, 920
     {0x0037f027bull, Rigid::gear}, // 895, 635
@@ -1812,6 +1875,7 @@
     {0x0039b0366ull, Rigid::gear}, // 923, 870
     {0x0039c0254ull, Rigid::smash}, // 924, 596
     {0x0039c06c0ull, Rigid::gear}, // 924, 1728
+    {0x0039e03d6ull, Rigid::body}, // 926, 982
     {0x0039e040eull, Rigid::smash}, // 926, 1038
     {0x0039f0318ull, Rigid::gear}, // 927, 792
     {0x0039f037eull, Rigid::smash}, // 927, 894
@@ -1872,6 +1936,7 @@
     {0x003c00320ull, Rigid::gear}, // 960, 800
     {0x003c102a8ull, Rigid::gear}, // 961, 680
     {0x003c2030bull, Rigid::vehicle}, // 962, 779
+    {0x003c30376ull, Rigid::body}, // 963, 886
     {0x003c403c0ull, Rigid::body}, // 964, 960
     {0x003c40672ull, Rigid::gear}, // 964, 1650
     {0x003c50318ull, Rigid::gear}, // 965, 792
@@ -1881,6 +1946,7 @@
     {0x003c70285ull, Rigid::gear}, // 967, 645
     {0x003c702cbull, Rigid::gear}, // 967, 715
     {0x003c702d7ull, Rigid::gear}, // 967, 727
+    {0x003c703e8ull, Rigid::body}, // 967, 1000
     {0x003c8025bull, Rigid::gear}, // 968, 603
     {0x003c803c0ull, Rigid::smash}, // 968, 960
     {0x003c80428ull, Rigid::gear}, // 968, 1064
@@ -1898,6 +1964,7 @@
     {0x003d0026full, Rigid::gear}, // 976, 623
     {0x003d0027full, Rigid::smash}, // 976, 639
     {0x003d10314ull, Rigid::gear}, // 977, 788
+    {0x003d103eeull, Rigid::body}, // 977, 1006
     {0x003d20237ull, Rigid::gear}, // 978, 567
     {0x003d20294ull, Rigid::gear}, // 978, 660
     {0x003d202ebull, Rigid::gear}, // 978, 747
@@ -1959,6 +2026,7 @@
     {0x003ef02d1ull, Rigid::gear}, // 1007, 721
     {0x003f0037cull, Rigid::gear}, // 1008, 892
     {0x003f102b4ull, Rigid::vehicle}, // 1009, 692
+    {0x003f103dbull, Rigid::body}, // 1009, 987
     {0x003f202aaull, Rigid::gear}, // 1010, 682
     {0x003f302ceull, Rigid::smash}, // 1011, 718
     {0x003f303c2ull, Rigid::gear}, // 1011, 962
@@ -1981,6 +2049,7 @@
     {0x0040004acull, Rigid::gear}, // 1024, 1196
     {0x004020270ull, Rigid::smash}, // 1026, 624
     {0x00404035bull, Rigid::gear}, // 1028, 859
+    {0x004040392ull, Rigid::body}, // 1028, 914
     {0x0040502b4ull, Rigid::gear}, // 1029, 692
     {0x0040503caull, Rigid::gear}, // 1029, 970
     {0x00405045dull, Rigid::gear}, // 1029, 1117
@@ -1995,6 +2064,7 @@
     {0x0040b021bull, Rigid::smash}, // 1035, 539
     {0x0040b039eull, Rigid::gear}, // 1035, 926
     {0x0040c0362ull, Rigid::gear}, // 1036, 866
+    {0x0040c0428ull, Rigid::body}, // 1036, 1064
     {0x0040e028eull, Rigid::vehicle}, // 1038, 654
     {0x0040f0267ull, Rigid::gear}, // 1039, 615
     {0x004100232ull, Rigid::smash}, // 1040, 562
@@ -2030,8 +2100,10 @@
     {0x004200306ull, Rigid::gear}, // 1056, 774
     {0x004200416ull, Rigid::gear}, // 1056, 1046
     {0x004210407ull, Rigid::gear}, // 1057, 1031
+    {0x0042104b0ull, Rigid::body}, // 1057, 1200
     {0x004210569ull, Rigid::gear}, // 1057, 1385
     {0x0042202baull, Rigid::gear}, // 1058, 698
+    {0x004230438ull, Rigid::body}, // 1059, 1080
     {0x004230452ull, Rigid::smash}, // 1059, 1106
     {0x0042402e1ull, Rigid::gear}, // 1060, 737
     {0x0042502a3ull, Rigid::gear}, // 1061, 675
@@ -2045,6 +2117,7 @@
     {0x0042a0334ull, Rigid::gear}, // 1066, 820
     {0x0042a03e6ull, Rigid::gear}, // 1066, 998
     {0x0042a04daull, Rigid::gear}, // 1066, 1242
+    {0x0042a04ecull, Rigid::body}, // 1066, 1260
     {0x0042b0302ull, Rigid::gear}, // 1067, 770
     {0x0042b0318ull, Rigid::gear}, // 1067, 792
     {0x0042b037full, Rigid::gear}, // 1067, 895
@@ -2061,10 +2134,12 @@
     {0x004320405ull, Rigid::gear}, // 1074, 1029
     {0x0043303b4ull, Rigid::smash}, // 1075, 948
     {0x0043303caull, Rigid::gear}, // 1075, 970
+    {0x004330413ull, Rigid::body}, // 1075, 1043
     {0x004340438ull, Rigid::gear}, // 1076, 1080
     {0x00436026bull, Rigid::vehicle}, // 1078, 619
     {0x004360376ull, Rigid::vehicle}, // 1078, 886
     {0x004360388ull, Rigid::gear}, // 1078, 904
+    {0x0043606aaull, Rigid::body}, // 1078, 1706
     {0x0043802f0ull, Rigid::smash}, // 1080, 752
     {0x004380348ull, Rigid::gear}, // 1080, 840
     {0x0043902d2ull, Rigid::gear}, // 1081, 722
@@ -2084,6 +2159,7 @@
     {0x004410271ull, Rigid::gear}, // 1089, 625
     {0x0044103b6ull, Rigid::gear}, // 1089, 950
     {0x0044104a2ull, Rigid::gear}, // 1089, 1186
+    {0x0044203f2ull, Rigid::body}, // 1090, 1010
     {0x004430260ull, Rigid::smash}, // 1091, 608
     {0x004430342ull, Rigid::gear}, // 1091, 834
     {0x0044403d7ull, Rigid::gear}, // 1092, 983
@@ -2174,6 +2250,7 @@
     {0x0047f03a3ull, Rigid::gear}, // 1151, 931
     {0x0047f0602ull, Rigid::gear}, // 1151, 1538
     {0x0048002e6ull, Rigid::gear}, // 1152, 742
+    {0x004800514ull, Rigid::body}, // 1152, 1300
     {0x004820476ull, Rigid::gear}, // 1154, 1142
     {0x004840371ull, Rigid::gear}, // 1156, 881
     {0x0048403d4ull, Rigid::body}, // 1156, 980
@@ -2186,6 +2263,7 @@
     {0x0048b03e7ull, Rigid::gear}, // 1163, 999
     {0x0048d02ceull, Rigid::vehicle}, // 1165, 718
     {0x0048d065dull, Rigid::smash}, // 1165, 1629
+    {0x0048e0446ull, Rigid::body}, // 1166, 1094
     {0x0048f0566ull, Rigid::gear}, // 1167, 1382
     {0x00491037cull, Rigid::smash}, // 1169, 892
     {0x0049302c3ull, Rigid::gear}, // 1171, 707
@@ -2216,6 +2294,7 @@
     {0x004a5036aull, Rigid::vehicle}, // 1189, 874
     {0x004a5039bull, Rigid::vehicle}, // 1189, 923
     {0x004a503d0ull, Rigid::smash}, // 1189, 976
+    {0x004a504b6ull, Rigid::body}, // 1189, 1206
     {0x004a60384ull, Rigid::gear}, // 1190, 900
     {0x004a60424ull, Rigid::smash}, // 1190, 1060
     {0x004a604ffull, Rigid::gear}, // 1190, 1279
@@ -2224,6 +2303,7 @@
     {0x004a805dbull, Rigid::smash}, // 1192, 1499
     {0x004a90330ull, Rigid::vehicle}, // 1193, 816
     {0x004a9036aull, Rigid::vehicle}, // 1193, 874
+    {0x004aa043eull, Rigid::body}, // 1194, 1086
     {0x004aa049eull, Rigid::smash}, // 1194, 1182
     {0x004ab030eull, Rigid::smash}, // 1195, 782
     {0x004ac0387ull, Rigid::gear}, // 1196, 903
@@ -2240,6 +2320,7 @@
     {0x004b203f2ull, Rigid::gear}, // 1202, 1010
     {0x004b3039eull, Rigid::vehicle}, // 1203, 926
     {0x004b3046cull, Rigid::gear}, // 1203, 1132
+    {0x004b404c8ull, Rigid::body}, // 1204, 1224
     {0x004b502efull, Rigid::gear}, // 1205, 751
     {0x004b5054eull, Rigid::gear}, // 1205, 1358
     {0x004b6037aull, Rigid::gear}, // 1206, 890
@@ -2250,6 +2331,7 @@
     {0x004b802fdull, Rigid::gear}, // 1208, 765
     {0x004b80390ull, Rigid::gear}, // 1208, 912
     {0x004b8047dull, Rigid::gear}, // 1208, 1149
+    {0x004b8048eull, Rigid::body}, // 1208, 1166
     {0x004b805ebull, Rigid::smash}, // 1208, 1515
     {0x004ba04dcull, Rigid::smash}, // 1210, 1244
     {0x004bb02fcull, Rigid::gear}, // 1211, 764
@@ -2273,12 +2355,14 @@
     {0x004c204c5ull, Rigid::gear}, // 1218, 1221
     {0x004c403f3ull, Rigid::gear}, // 1220, 1011
     {0x004c40408ull, Rigid::gear}, // 1220, 1032
+    {0x004c404a4ull, Rigid::body}, // 1220, 1188
     {0x004c503d6ull, Rigid::gear}, // 1221, 982
     {0x004c50477ull, Rigid::gear}, // 1221, 1143
     {0x004c80304ull, Rigid::vehicle}, // 1224, 772
     {0x004c8060cull, Rigid::gear}, // 1224, 1548
     {0x004c90322ull, Rigid::gear}, // 1225, 802
     {0x004c9041bull, Rigid::vehicle}, // 1225, 1051
+    {0x004c9051cull, Rigid::body}, // 1225, 1308
     {0x004ca036eull, Rigid::gear}, // 1226, 878
     {0x004ca03b7ull, Rigid::smash}, // 1226, 951
     {0x004ca03c9ull, Rigid::smash}, // 1226, 969
@@ -2289,6 +2373,7 @@
     {0x004cb04b1ull, Rigid::gear}, // 1227, 1201
     {0x004cc0353ull, Rigid::smash}, // 1228, 851
     {0x004cc048eull, Rigid::gear}, // 1228, 1166
+    {0x004cd041bull, Rigid::body}, // 1229, 1051
     {0x004ce037cull, Rigid::gear}, // 1230, 892
     {0x004ce0408ull, Rigid::gear}, // 1230, 1032
     {0x004d002faull, Rigid::gear}, // 1232, 762
@@ -2302,6 +2387,7 @@
     {0x004d802f2ull, Rigid::smash}, // 1240, 754
     {0x004d80398ull, Rigid::gear}, // 1240, 920
     {0x004d9046cull, Rigid::gear}, // 1241, 1132
+    {0x004da0623ull, Rigid::body}, // 1242, 1571
     {0x004db03c4ull, Rigid::gear}, // 1243, 964
     {0x004db03e0ull, Rigid::gear}, // 1243, 992
     {0x004db059cull, Rigid::gear}, // 1243, 1436
@@ -2321,6 +2407,7 @@
     {0x004e603e7ull, Rigid::gear}, // 1254, 999
     {0x004e7044aull, Rigid::gear}, // 1255, 1098
     {0x004e704e4ull, Rigid::gear}, // 1255, 1252
+    {0x004e7050cull, Rigid::body}, // 1255, 1292
     {0x004e802f4ull, Rigid::gear}, // 1256, 756
     {0x004e80445ull, Rigid::gear}, // 1256, 1093
     {0x004e804e5ull, Rigid::smash}, // 1256, 1253
@@ -2365,6 +2452,7 @@
     {0x00502039dull, Rigid::gear}, // 1282, 925
     {0x0050203eeull, Rigid::gear}, // 1282, 1006
     {0x00504066eull, Rigid::gear}, // 1284, 1646
+    {0x00507055eull, Rigid::body}, // 1287, 1374
     {0x0050802f0ull, Rigid::gear}, // 1288, 752
     {0x005080587ull, Rigid::gear}, // 1288, 1415
     {0x0050b0325ull, Rigid::vehicle}, // 1291, 805
@@ -2380,6 +2468,7 @@
     {0x005100427ull, Rigid::gear}, // 1296, 1063
     {0x00510058aull, Rigid::gear}, // 1296, 1418
     {0x00512046cull, Rigid::gear}, // 1298, 1132
+    {0x0051204b4ull, Rigid::body}, // 1298, 1204
     {0x0051303cbull, Rigid::gear}, // 1299, 971
     {0x0051303edull, Rigid::smash}, // 1299, 1005
     {0x0051602ccull, Rigid::smash}, // 1302, 716
@@ -2414,14 +2503,18 @@
     {0x0052905cdull, Rigid::gear}, // 1321, 1485
     {0x0052a0370ull, Rigid::gear}, // 1322, 880
     {0x0052b0399ull, Rigid::smash}, // 1323, 921
+    {0x0052b05deull, Rigid::body}, // 1323, 1502
+    {0x0052d05b4ull, Rigid::body}, // 1325, 1460
     {0x0052f0423ull, Rigid::gear}, // 1327, 1059
     {0x005300339ull, Rigid::smash}, // 1328, 825
+    {0x00530046cull, Rigid::body}, // 1328, 1132
     {0x0053103f7ull, Rigid::gear}, // 1329, 1015
     {0x0053104c9ull, Rigid::gear}, // 1329, 1225
     {0x005320368ull, Rigid::smash}, // 1330, 872
     {0x0053203a8ull, Rigid::gear}, // 1330, 936
     {0x00532041dull, Rigid::gear}, // 1330, 1053
     {0x0053403a5ull, Rigid::gear}, // 1332, 933
+    {0x0053504dcull, Rigid::body}, // 1333, 1244
     {0x005350559ull, Rigid::gear}, // 1333, 1369
     {0x005360399ull, Rigid::vehicle}, // 1334, 921
     {0x0053703beull, Rigid::smash}, // 1335, 958
@@ -2448,6 +2541,7 @@
     {0x00542042eull, Rigid::smash}, // 1346, 1070
     {0x0054204cdull, Rigid::gear}, // 1346, 1229
     {0x005430508ull, Rigid::smash}, // 1347, 1288
+    {0x005430546ull, Rigid::body}, // 1347, 1350
     {0x005440471ull, Rigid::gear}, // 1348, 1137
     {0x005450380ull, Rigid::gear}, // 1349, 896
     {0x0054504a3ull, Rigid::gear}, // 1349, 1187
@@ -2466,6 +2560,7 @@
     {0x00554039bull, Rigid::vehicle}, // 1364, 923
     {0x005550467ull, Rigid::gear}, // 1365, 1127
     {0x005550471ull, Rigid::gear}, // 1365, 1137
+    {0x005550508ull, Rigid::body}, // 1365, 1288
     {0x00557044eull, Rigid::gear}, // 1367, 1102
     {0x0055704a0ull, Rigid::gear}, // 1367, 1184
     {0x005580368ull, Rigid::smash}, // 1368, 872
@@ -2474,18 +2569,22 @@
     {0x005590458ull, Rigid::gear}, // 1369, 1112
     {0x0055c0402ull, Rigid::gear}, // 1372, 1026
     {0x0055c0457ull, Rigid::gear}, // 1372, 1111
+    {0x0055c04b2ull, Rigid::body}, // 1372, 1202
     {0x0055d0639ull, Rigid::smash}, // 1373, 1593
     {0x0055e045bull, Rigid::smash}, // 1374, 1115
+    {0x0055e0590ull, Rigid::body}, // 1374, 1424
     {0x0055e06ceull, Rigid::gear}, // 1374, 1742
     {0x0055f0399ull, Rigid::vehicle}, // 1375, 921
     {0x0056003a4ull, Rigid::gear}, // 1376, 932
     {0x00560041cull, Rigid::gear}, // 1376, 1052
     {0x0056103e6ull, Rigid::vehicle}, // 1377, 998
+    {0x005610534ull, Rigid::body}, // 1377, 1332
     {0x005620479ull, Rigid::gear}, // 1378, 1145
     {0x005630407ull, Rigid::smash}, // 1379, 1031
     {0x005650399ull, Rigid::vehicle}, // 1381, 921
     {0x005660496ull, Rigid::gear}, // 1382, 1174
     {0x0056604c0ull, Rigid::gear}, // 1382, 1216
+    {0x0056604fcull, Rigid::body}, // 1382, 1276
     {0x005660521ull, Rigid::smash}, // 1382, 1313
     {0x005660579ull, Rigid::gear}, // 1382, 1401
     {0x005670405ull, Rigid::gear}, // 1383, 1029
@@ -2516,6 +2615,7 @@
     {0x0057a04f0ull, Rigid::gear}, // 1402, 1264
     {0x0057b03b4ull, Rigid::gear}, // 1403, 948
     {0x0057c03c4ull, Rigid::smash}, // 1404, 964
+    {0x0057c0543ull, Rigid::body}, // 1404, 1347
     {0x0057d02f2ull, Rigid::smash}, // 1405, 754
     {0x0057f0386ull, Rigid::gear}, // 1407, 902
     {0x0057f0487ull, Rigid::gear}, // 1407, 1159
@@ -2524,6 +2624,7 @@
     {0x00581049aull, Rigid::gear}, // 1409, 1178
     {0x005820387ull, Rigid::gear}, // 1410, 903
     {0x0058403aaull, Rigid::gear}, // 1412, 938
+    {0x00586052cull, Rigid::body}, // 1414, 1324
     {0x005860612ull, Rigid::gear}, // 1414, 1554
     {0x0058703b9ull, Rigid::vehicle}, // 1415, 953
     {0x005870417ull, Rigid::gear}, // 1415, 1047
@@ -2533,6 +2634,7 @@
     {0x00589033cull, Rigid::smash}, // 1417, 828
     {0x0058a04acull, Rigid::gear}, // 1418, 1196
     {0x0058b04edull, Rigid::gear}, // 1419, 1261
+    {0x0058d05acull, Rigid::body}, // 1421, 1452
     {0x0058f053aull, Rigid::gear}, // 1423, 1338
     {0x0059003c2ull, Rigid::gear}, // 1424, 962
     {0x00591044eull, Rigid::gear}, // 1425, 1102
@@ -2550,6 +2652,7 @@
     {0x0059604f5ull, Rigid::gear}, // 1430, 1269
     {0x005960513ull, Rigid::gear}, // 1430, 1299
     {0x00597053aull, Rigid::smash}, // 1431, 1338
+    {0x0059804bcull, Rigid::body}, // 1432, 1212
     {0x00598053aull, Rigid::gear}, // 1432, 1338
     {0x0059a05f2ull, Rigid::gear}, // 1434, 1522
     {0x0059b0482ull, Rigid::gear}, // 1435, 1154
@@ -2574,6 +2677,7 @@
     {0x005ac0417ull, Rigid::vehicle}, // 1452, 1047
     {0x005ac04daull, Rigid::smash}, // 1452, 1242
     {0x005ac04faull, Rigid::smash}, // 1452, 1274
+    {0x005ad0572ull, Rigid::body}, // 1453, 1394
     {0x005af036eull, Rigid::smash}, // 1455, 878
     {0x005b30411ull, Rigid::vehicle}, // 1459, 1041
     {0x005b304b4ull, Rigid::gear}, // 1459, 1204
@@ -2582,10 +2686,13 @@
     {0x005b404bfull, Rigid::gear}, // 1460, 1215
     {0x005b60509ull, Rigid::gear}, // 1462, 1289
     {0x005b7047eull, Rigid::gear}, // 1463, 1150
+    {0x005b7052aull, Rigid::body}, // 1463, 1322
+    {0x005b80466ull, Rigid::body}, // 1464, 1126
     {0x005b80592ull, Rigid::gear}, // 1464, 1426
     {0x005b908e6ull, Rigid::gear}, // 1465, 2278
     {0x005bb052cull, Rigid::gear}, // 1467, 1324
     {0x005bd047full, Rigid::gear}, // 1469, 1151
+    {0x005bf0550ull, Rigid::body}, // 1471, 1360
     {0x005c0041aull, Rigid::gear}, // 1472, 1050
     {0x005c00518ull, Rigid::smash}, // 1472, 1304
     {0x005c00581ull, Rigid::gear}, // 1472, 1409
@@ -2603,26 +2710,31 @@
     {0x005cf0524ull, Rigid::gear}, // 1487, 1316
     {0x005cf05f8ull, Rigid::gear}, // 1487, 1528
     {0x005d00483ull, Rigid::smash}, // 1488, 1155
+    {0x005d205dcull, Rigid::body}, // 1490, 1500
     {0x005d30445ull, Rigid::gear}, // 1491, 1093
     {0x005d40558ull, Rigid::smash}, // 1492, 1368
     {0x005d604b9ull, Rigid::smash}, // 1494, 1209
     {0x005d60680ull, Rigid::gear}, // 1494, 1664
     {0x005d7059bull, Rigid::gear}, // 1495, 1435
+    {0x005d9054cull, Rigid::body}, // 1497, 1356
     {0x005da0390ull, Rigid::smash}, // 1498, 912
     {0x005da04a8ull, Rigid::gear}, // 1498, 1192
     {0x005da04b5ull, Rigid::gear}, // 1498, 1205
     {0x005da04c1ull, Rigid::gear}, // 1498, 1217
     {0x005db0478ull, Rigid::gear}, // 1499, 1144
     {0x005db0480ull, Rigid::gear}, // 1499, 1152
+    {0x005db0586ull, Rigid::body}, // 1499, 1414
     {0x005dc0378ull, Rigid::vehicle}, // 1500, 888
     {0x005de0494ull, Rigid::gear}, // 1502, 1172
     {0x005e003a9ull, Rigid::gear}, // 1504, 937
     {0x005e004ddull, Rigid::gear}, // 1504, 1245
     {0x005e00543ull, Rigid::gear}, // 1504, 1347
+    {0x005e0064cull, Rigid::body}, // 1504, 1612
     {0x005e104e1ull, Rigid::gear}, // 1505, 1249
     {0x005e10533ull, Rigid::gear}, // 1505, 1331
     {0x005e105b8ull, Rigid::gear}, // 1505, 1464
     {0x005e40673ull, Rigid::gear}, // 1508, 1651
+    {0x005e50514ull, Rigid::body}, // 1509, 1300
     {0x005e505c2ull, Rigid::gear}, // 1509, 1474
     {0x005e6040dull, Rigid::gear}, // 1510, 1037
     {0x005e704a6ull, Rigid::gear}, // 1511, 1190
@@ -2635,6 +2747,7 @@
     {0x005eb05d0ull, Rigid::gear}, // 1515, 1488
     {0x005ed056dull, Rigid::smash}, // 1517, 1389
     {0x005ed05bfull, Rigid::gear}, // 1517, 1471
+    {0x005f10694ull, Rigid::body}, // 1521, 1684
     {0x005f40481ull, Rigid::gear}, // 1524, 1153
     {0x005f40505ull, Rigid::smash}, // 1524, 1285
     {0x005f5033eull, Rigid::gear}, // 1525, 830
@@ -2665,6 +2778,8 @@
     {0x0060d03adull, Rigid::vehicle}, // 1549, 941
     {0x0060d0503ull, Rigid::gear}, // 1549, 1283
     {0x0060d052dull, Rigid::smash}, // 1549, 1325
+    {0x0060d05a8ull, Rigid::body}, // 1549, 1448
+    {0x0060f0682ull, Rigid::body}, // 1551, 1666
     {0x006100408ull, Rigid::gear}, // 1552, 1032
     {0x0061004f6ull, Rigid::gear}, // 1552, 1270
     {0x0061105a2ull, Rigid::gear}, // 1553, 1442
@@ -2673,13 +2788,16 @@
     {0x006130448ull, Rigid::gear}, // 1555, 1096
     {0x0061304b0ull, Rigid::vehicle}, // 1555, 1200
     {0x006140488ull, Rigid::gear}, // 1556, 1160
+    {0x0061505c0ull, Rigid::body}, // 1557, 1472
     {0x0061704c0ull, Rigid::gear}, // 1559, 1216
     {0x0061804ceull, Rigid::gear}, // 1560, 1230
     {0x006190431ull, Rigid::smash}, // 1561, 1073
     {0x0061905baull, Rigid::gear}, // 1561, 1466
     {0x0061a0452ull, Rigid::gear}, // 1562, 1106
     {0x0061a0750ull, Rigid::gear}, // 1562, 1872
+    {0x0061b0640ull, Rigid::body}, // 1563, 1600
     {0x0061c04c0ull, Rigid::gear}, // 1564, 1216
+    {0x0061d06c8ull, Rigid::body}, // 1565, 1736
     {0x0061e047eull, Rigid::gear}, // 1566, 1150
     {0x0061f0390ull, Rigid::gear}, // 1567, 912
     {0x006200528ull, Rigid::smash}, // 1568, 1320
@@ -2689,6 +2807,7 @@
     {0x00623040cull, Rigid::gear}, // 1571, 1036
     {0x006230418ull, Rigid::gear}, // 1571, 1048
     {0x00623055aull, Rigid::gear}, // 1571, 1370
+    {0x0062305d2ull, Rigid::body}, // 1571, 1490
     {0x0062404ecull, Rigid::gear}, // 1572, 1260
     {0x00624050bull, Rigid::gear}, // 1572, 1291
     {0x0062704e3ull, Rigid::vehicle}, // 1575, 1251
@@ -2707,9 +2826,11 @@
     {0x0063204cbull, Rigid::smash}, // 1586, 1227
     {0x0063304ccull, Rigid::smash}, // 1587, 1228
     {0x0063406b0ull, Rigid::gear}, // 1588, 1712
+    {0x0063506a8ull, Rigid::body}, // 1589, 1704
     {0x006360415ull, Rigid::gear}, // 1590, 1045
     {0x006360539ull, Rigid::smash}, // 1590, 1337
     {0x0063605acull, Rigid::gear}, // 1590, 1452
+    {0x006390a86ull, Rigid::body}, // 1593, 2694
     {0x0063c0558ull, Rigid::gear}, // 1596, 1368
     {0x0063d0410ull, Rigid::vehicle}, // 1597, 1040
     {0x0063f0542ull, Rigid::gear}, // 1599, 1346
@@ -2725,6 +2846,7 @@
     {0x0064d0590ull, Rigid::gear}, // 1613, 1424
     {0x0064d068bull, Rigid::gear}, // 1613, 1675
     {0x00650051bull, Rigid::gear}, // 1616, 1307
+    {0x006500584ull, Rigid::body}, // 1616, 1412
     {0x006500590ull, Rigid::gear}, // 1616, 1424
     {0x006510660ull, Rigid::gear}, // 1617, 1632
     {0x006520421ull, Rigid::gear}, // 1618, 1057
@@ -2733,6 +2855,8 @@
     {0x006560400ull, Rigid::smash}, // 1622, 1024
     {0x0065704c0ull, Rigid::gear}, // 1623, 1216
     {0x006570525ull, Rigid::gear}, // 1623, 1317
+    {0x0065706eaull, Rigid::body}, // 1623, 1770
+    {0x006580718ull, Rigid::body}, // 1624, 1816
     {0x00659047cull, Rigid::gear}, // 1625, 1148
     {0x0065c04dcull, Rigid::gear}, // 1628, 1244
     {0x0065c0564ull, Rigid::gear}, // 1628, 1380
@@ -2753,6 +2877,7 @@
     {0x0066a06f2ull, Rigid::gear}, // 1642, 1778
     {0x0066b04dcull, Rigid::smash}, // 1643, 1244
     {0x0066c0421ull, Rigid::vehicle}, // 1644, 1057
+    {0x0066d0648ull, Rigid::body}, // 1645, 1608
     {0x0066e04edull, Rigid::gear}, // 1646, 1261
     {0x0066f04e9ull, Rigid::gear}, // 1647, 1257
     {0x0067003efull, Rigid::smash}, // 1648, 1007
@@ -2768,8 +2893,10 @@
     {0x0067a0510ull, Rigid::gear}, // 1658, 1296
     {0x0067a0544ull, Rigid::gear}, // 1658, 1348
     {0x0067b044bull, Rigid::vehicle}, // 1659, 1099
+    {0x0067b05dfull, Rigid::body}, // 1659, 1503
     {0x0067b0670ull, Rigid::smash}, // 1659, 1648
     {0x0067b06b2ull, Rigid::gear}, // 1659, 1714
+    {0x0067c0522ull, Rigid::body}, // 1660, 1314
     {0x0067c0597ull, Rigid::vehicle}, // 1660, 1431
     {0x0067d0632ull, Rigid::gear}, // 1661, 1586
     {0x00680040full, Rigid::gear}, // 1664, 1039
@@ -2784,7 +2911,9 @@
     {0x00687049bull, Rigid::gear}, // 1671, 1179
     {0x0068804ecull, Rigid::gear}, // 1672, 1260
     {0x0068a04f7ull, Rigid::gear}, // 1674, 1271
+    {0x0068b0612ull, Rigid::body}, // 1675, 1554
     {0x0068c046aull, Rigid::vehicle}, // 1676, 1130
+    {0x0068e0734ull, Rigid::body}, // 1678, 1844
     {0x0068f04f9ull, Rigid::gear}, // 1679, 1273
     {0x0068f0590ull, Rigid::gear}, // 1679, 1424
     {0x0069004afull, Rigid::vehicle}, // 1680, 1199
@@ -2794,6 +2923,7 @@
     {0x006910492ull, Rigid::gear}, // 1681, 1170
     {0x006930718ull, Rigid::gear}, // 1683, 1816
     {0x0069404a8ull, Rigid::gear}, // 1684, 1192
+    {0x0069505e8ull, Rigid::body}, // 1685, 1512
     {0x0069505f2ull, Rigid::gear}, // 1685, 1522
     {0x00695063dull, Rigid::gear}, // 1685, 1597
     {0x0069a0496ull, Rigid::gear}, // 1690, 1174
@@ -2839,6 +2969,7 @@
     {0x006be04baull, Rigid::gear}, // 1726, 1210
     {0x006c005cbull, Rigid::gear}, // 1728, 1483
     {0x006c105bcull, Rigid::gear}, // 1729, 1468
+    {0x006c10704ull, Rigid::body}, // 1729, 1796
     {0x006c20670ull, Rigid::gear}, // 1730, 1648
     {0x006c30656ull, Rigid::gear}, // 1731, 1622
     {0x006c30787ull, Rigid::gear}, // 1731, 1927
@@ -2851,11 +2982,14 @@
     {0x006ca0576ull, Rigid::gear}, // 1738, 1398
     {0x006cd05aaull, Rigid::gear}, // 1741, 1450
     {0x006cd0623ull, Rigid::smash}, // 1741, 1571
+    {0x006cd06daull, Rigid::body}, // 1741, 1754
     {0x006cf047eull, Rigid::vehicle}, // 1743, 1150
     {0x006cf04f9ull, Rigid::gear}, // 1743, 1273
     {0x006d005c0ull, Rigid::smash}, // 1744, 1472
+    {0x006d007c2ull, Rigid::body}, // 1744, 1986
     {0x006d1051cull, Rigid::gear}, // 1745, 1308
     {0x006d10589ull, Rigid::gear}, // 1745, 1417
+    {0x006d2060dull, Rigid::body}, // 1746, 1549
     {0x006d2067cull, Rigid::gear}, // 1746, 1660
     {0x006d30526ull, Rigid::gear}, // 1747, 1318
     {0x006d30543ull, Rigid::gear}, // 1747, 1347
@@ -2902,6 +3036,9 @@
     {0x006f80700ull, Rigid::gear}, // 1784, 1792
     {0x006f904daull, Rigid::gear}, // 1785, 1242
     {0x006fa0574ull, Rigid::gear}, // 1786, 1396
+    {0x006fa0610ull, Rigid::body}, // 1786, 1552
+    {0x006fa0725ull, Rigid::body}, // 1786, 1829
+    {0x006fc071eull, Rigid::body}, // 1788, 1822
     {0x006fd05dfull, Rigid::gear}, // 1789, 1503
     {0x006fe04efull, Rigid::gear}, // 1790, 1263
     {0x006ff04e8ull, Rigid::smash}, // 1791, 1256
@@ -2923,6 +3060,7 @@
     {0x0071004ecull, Rigid::vehicle}, // 1808, 1260
     {0x00710056cull, Rigid::smash}, // 1808, 1388
     {0x0071205f9ull, Rigid::smash}, // 1810, 1529
+    {0x00713078cull, Rigid::body}, // 1811, 1932
     {0x00715065cull, Rigid::gear}, // 1813, 1628
     {0x0071604a0ull, Rigid::smash}, // 1814, 1184
     {0x0071606e5ull, Rigid::gear}, // 1814, 1765
@@ -2943,6 +3081,7 @@
     {0x0072705ebull, Rigid::gear}, // 1831, 1515
     {0x0072a066aull, Rigid::smash}, // 1834, 1642
     {0x0072a0712ull, Rigid::gear}, // 1834, 1810
+    {0x0072a088aull, Rigid::body}, // 1834, 2186
     {0x0072e06f0ull, Rigid::gear}, // 1838, 1776
     {0x0072f05ebull, Rigid::gear}, // 1839, 1515
     {0x0072f0796ull, Rigid::gear}, // 1839, 1942
@@ -2952,6 +3091,7 @@
     {0x007340891ull, Rigid::gear}, // 1844, 2193
     {0x00736068aull, Rigid::gear}, // 1846, 1674
     {0x007370766ull, Rigid::gear}, // 1847, 1894
+    {0x007380608ull, Rigid::body}, // 1848, 1544
     {0x0073a0696ull, Rigid::gear}, // 1850, 1686
     {0x0074105c6ull, Rigid::vehicle}, // 1857, 1478
     {0x007410606ull, Rigid::gear}, // 1857, 1542
@@ -2966,6 +3106,7 @@
     {0x00749076bull, Rigid::gear}, // 1865, 1899
     {0x0074b04f5ull, Rigid::gear}, // 1867, 1269
     {0x0074e0620ull, Rigid::gear}, // 1870, 1568
+    {0x0074e06deull, Rigid::body}, // 1870, 1758
     {0x0074e07bcull, Rigid::gear}, // 1870, 1980
     {0x0075105c4ull, Rigid::gear}, // 1873, 1476
     {0x007510604ull, Rigid::gear}, // 1873, 1540
@@ -2993,10 +3134,12 @@
     {0x00777053eull, Rigid::gear}, // 1911, 1342
     {0x0077706a5ull, Rigid::gear}, // 1911, 1701
     {0x0077805a4ull, Rigid::smash}, // 1912, 1444
+    {0x00778072eull, Rigid::body}, // 1912, 1838
     {0x0077905d8ull, Rigid::gear}, // 1913, 1496
     {0x0077e084dull, Rigid::smash}, // 1918, 2125
     {0x007800673ull, Rigid::gear}, // 1920, 1651
     {0x0078105c4ull, Rigid::gear}, // 1921, 1476
+    {0x007810778ull, Rigid::body}, // 1921, 1912
     {0x007840697ull, Rigid::gear}, // 1924, 1687
     {0x00785055eull, Rigid::gear}, // 1925, 1374
     {0x007850696ull, Rigid::smash}, // 1925, 1686
@@ -3051,6 +3194,7 @@
     {0x007bf05c8ull, Rigid::gear}, // 1983, 1480
     {0x007bf0654ull, Rigid::smash}, // 1983, 1620
     {0x007bf06e8ull, Rigid::gear}, // 1983, 1768
+    {0x007bf072eull, Rigid::body}, // 1983, 1838
     {0x007c1059cull, Rigid::smash}, // 1985, 1436
     {0x007c204ceull, Rigid::gear}, // 1986, 1230
     {0x007c3052aull, Rigid::gear}, // 1987, 1322
@@ -3072,15 +3216,18 @@
     {0x007da05ecull, Rigid::gear}, // 2010, 1516
     {0x007dd050cull, Rigid::vehicle}, // 2013, 1292
     {0x007df0794ull, Rigid::smash}, // 2015, 1940
+    {0x007df07deull, Rigid::body}, // 2015, 2014
     {0x007e0064bull, Rigid::gear}, // 2016, 1611
     {0x007e20517ull, Rigid::gear}, // 2018, 1303
     {0x007e405cbull, Rigid::gear}, // 2020, 1483
     {0x007e504d2ull, Rigid::gear}, // 2021, 1234
+    {0x007e606aaull, Rigid::body}, // 2022, 1706
     {0x007e705dbull, Rigid::gear}, // 2023, 1499
     {0x007e70652ull, Rigid::gear}, // 2023, 1618
     {0x007e80667ull, Rigid::gear}, // 2024, 1639
     {0x007e905e7ull, Rigid::smash}, // 2025, 1511
     {0x007e9060eull, Rigid::gear}, // 2025, 1550
+    {0x007ea087aull, Rigid::body}, // 2026, 2170
     {0x007ea0924ull, Rigid::gear}, // 2026, 2340
     {0x007eb0476ull, Rigid::smash}, // 2027, 1142
     {0x007eb0478ull, Rigid::smash}, // 2027, 1144
@@ -3105,6 +3252,7 @@
     {0x0080c0778ull, Rigid::gear}, // 2060, 1912
     {0x0081006b0ull, Rigid::gear}, // 2064, 1712
     {0x0081007b0ull, Rigid::gear}, // 2064, 1968
+    {0x008110856ull, Rigid::body}, // 2065, 2134
     {0x0081505c0ull, Rigid::gear}, // 2069, 1472
     {0x0081506c8ull, Rigid::vehicle}, // 2069, 1736
     {0x0081605b7ull, Rigid::gear}, // 2070, 1463
@@ -3116,6 +3264,8 @@
     {0x00821060dull, Rigid::gear}, // 2081, 1549
     {0x00821067dull, Rigid::smash}, // 2081, 1661
     {0x0082205c9ull, Rigid::gear}, // 2082, 1481
+    {0x00823076cull, Rigid::body}, // 2083, 1900
+    {0x0082407eeull, Rigid::body}, // 2084, 2030
     {0x0082506b3ull, Rigid::gear}, // 2085, 1715
     {0x008250775ull, Rigid::smash}, // 2085, 1909
     {0x0082605e4ull, Rigid::vehicle}, // 2086, 1508
@@ -3126,6 +3276,7 @@
     {0x008280769ull, Rigid::gear}, // 2088, 1897
     {0x0082a091full, Rigid::gear}, // 2090, 2335
     {0x0082d071cull, Rigid::gear}, // 2093, 1820
+    {0x0082d07c6ull, Rigid::body}, // 2093, 1990
     {0x008300602ull, Rigid::vehicle}, // 2096, 1538
     {0x00831062eull, Rigid::smash}, // 2097, 1582
     {0x00831067aull, Rigid::smash}, // 2097, 1658
@@ -3143,6 +3294,7 @@
     {0x00844081cull, Rigid::gear}, // 2116, 2076
     {0x008470689ull, Rigid::gear}, // 2119, 1673
     {0x0084a08a6ull, Rigid::gear}, // 2122, 2214
+    {0x0084a0b00ull, Rigid::body}, // 2122, 2816
     {0x0084f0734ull, Rigid::vehicle}, // 2127, 1844
     {0x0085006d8ull, Rigid::gear}, // 2128, 1752
     {0x008510647ull, Rigid::gear}, // 2129, 1607
@@ -3153,6 +3305,7 @@
     {0x008540762ull, Rigid::vehicle}, // 2132, 1890
     {0x008560743ull, Rigid::gear}, // 2134, 1859
     {0x0085706d9ull, Rigid::gear}, // 2135, 1753
+    {0x00857078aull, Rigid::body}, // 2135, 1930
     {0x0085a07c3ull, Rigid::gear}, // 2138, 1987
     {0x0085b06e7ull, Rigid::gear}, // 2139, 1767
     {0x0085c05f3ull, Rigid::gear}, // 2140, 1523
@@ -3164,7 +3317,9 @@
     {0x00864060bull, Rigid::gear}, // 2148, 1547
     {0x008690821ull, Rigid::gear}, // 2153, 2081
     {0x0086c06cdull, Rigid::vehicle}, // 2156, 1741
+    {0x0086d08e4ull, Rigid::body}, // 2157, 2276
     {0x00870078cull, Rigid::gear}, // 2160, 1932
+    {0x008740876ull, Rigid::body}, // 2164, 2166
     {0x008750824ull, Rigid::gear}, // 2165, 2084
     {0x0087509a1ull, Rigid::gear}, // 2165, 2465
     {0x008760925ull, Rigid::gear}, // 2166, 2341
@@ -3181,12 +3336,14 @@
     {0x00883070dull, Rigid::vehicle}, // 2179, 1805
     {0x00883072dull, Rigid::gear}, // 2179, 1837
     {0x0088307d6ull, Rigid::gear}, // 2179, 2006
+    {0x008850804ull, Rigid::body}, // 2181, 2052
     {0x0088706fcull, Rigid::gear}, // 2183, 1788
     {0x00888067cull, Rigid::gear}, // 2184, 1660
     {0x0088905f5ull, Rigid::vehicle}, // 2185, 1525
     {0x0088906b0ull, Rigid::smash}, // 2185, 1712
     {0x0088c0765ull, Rigid::gear}, // 2188, 1893
     {0x0088e070dull, Rigid::vehicle}, // 2190, 1805
+    {0x0088f0706ull, Rigid::body}, // 2191, 1798
     {0x0089206edull, Rigid::smash}, // 2194, 1773
     {0x008960752ull, Rigid::gear}, // 2198, 1874
     {0x0089607daull, Rigid::gear}, // 2198, 2010
@@ -3209,6 +3366,7 @@
     {0x008a8062bull, Rigid::gear}, // 2216, 1579
     {0x008a8076dull, Rigid::gear}, // 2216, 1901
     {0x008a90774ull, Rigid::gear}, // 2217, 1908
+    {0x008a907f4ull, Rigid::body}, // 2217, 2036
     {0x008aa06ccull, Rigid::gear}, // 2218, 1740
     {0x008aa0707ull, Rigid::gear}, // 2218, 1799
     {0x008ab05daull, Rigid::gear}, // 2219, 1498
@@ -3218,6 +3376,7 @@
     {0x008b109a6ull, Rigid::gear}, // 2225, 2470
     {0x008b5059cull, Rigid::vehicle}, // 2229, 1436
     {0x008b508f9ull, Rigid::gear}, // 2229, 2297
+    {0x008b70842ull, Rigid::body}, // 2231, 2114
     {0x008bd093aull, Rigid::gear}, // 2237, 2362
     {0x008be06aaull, Rigid::smash}, // 2238, 1706
     {0x008c008c6ull, Rigid::gear}, // 2240, 2246
@@ -3231,6 +3390,7 @@
     {0x008c90608ull, Rigid::vehicle}, // 2249, 1544
     {0x008c9078aull, Rigid::gear}, // 2249, 1930
     {0x008c9078cull, Rigid::gear}, // 2249, 1932
+    {0x008cd078cull, Rigid::body}, // 2253, 1932
     {0x008cd078dull, Rigid::gear}, // 2253, 1933
     {0x008ce07e2ull, Rigid::gear}, // 2254, 2018
     {0x008d005c0ull, Rigid::gear}, // 2256, 1472
@@ -3281,6 +3441,7 @@
     {0x0090c0644ull, Rigid::gear}, // 2316, 1604
     {0x0090c06b4ull, Rigid::smash}, // 2316, 1716
     {0x0090d08bbull, Rigid::gear}, // 2317, 2235
+    {0x0090d09bcull, Rigid::body}, // 2317, 2492
     {0x0090f0796ull, Rigid::gear}, // 2319, 1942
     {0x00912062bull, Rigid::gear}, // 2322, 1579
     {0x0091406cfull, Rigid::gear}, // 2324, 1743
@@ -3303,6 +3464,7 @@
     {0x0094306d1ull, Rigid::gear}, // 2371, 1745
     {0x0094706d4ull, Rigid::gear}, // 2375, 1748
     {0x0094a067dull, Rigid::gear}, // 2378, 1661
+    {0x0094a097cull, Rigid::body}, // 2378, 2428
     {0x009520aceull, Rigid::gear}, // 2386, 2766
     {0x009580598ull, Rigid::gear}, // 2392, 1432
     {0x0095a04caull, Rigid::smash}, // 2394, 1226
@@ -3317,11 +3479,15 @@
     {0x0096606faull, Rigid::gear}, // 2406, 1786
     {0x00966084eull, Rigid::gear}, // 2406, 2126
     {0x009660867ull, Rigid::gear}, // 2406, 2151
+    {0x009660a66ull, Rigid::body}, // 2406, 2662
     {0x009680748ull, Rigid::gear}, // 2408, 1864
     {0x0096c075eull, Rigid::gear}, // 2412, 1886
+    {0x0096d09b8ull, Rigid::body}, // 2413, 2488
+    {0x0096f09d0ull, Rigid::body}, // 2415, 2512
     {0x009700723ull, Rigid::vehicle}, // 2416, 1827
     {0x0097009b0ull, Rigid::gear}, // 2416, 2480
     {0x0097209e1ull, Rigid::gear}, // 2418, 2529
+    {0x0097408aaull, Rigid::body}, // 2420, 2218
     {0x0097508bbull, Rigid::gear}, // 2421, 2235
     {0x0097707c5ull, Rigid::smash}, // 2423, 1989
     {0x009780750ull, Rigid::vehicle}, // 2424, 1872
@@ -3332,6 +3498,7 @@
     {0x00989072bull, Rigid::gear}, // 2441, 1835
     {0x0098c07cfull, Rigid::gear}, // 2444, 1999
     {0x0098c0a31ull, Rigid::smash}, // 2444, 2609
+    {0x0098f0886ull, Rigid::body}, // 2447, 2182
     {0x00990071aull, Rigid::gear}, // 2448, 1818
     {0x009910aa0ull, Rigid::gear}, // 2449, 2720
     {0x009930881ull, Rigid::gear}, // 2451, 2177
@@ -3437,6 +3604,7 @@
     {0x00a31072aull, Rigid::vehicle}, // 2609, 1834
     {0x00a31077cull, Rigid::vehicle}, // 2609, 1916
     {0x00a3209b7ull, Rigid::vehicle}, // 2610, 2487
+    {0x00a330a25ull, Rigid::body}, // 2611, 2597
     {0x00a380938ull, Rigid::vehicle}, // 2616, 2360
     {0x00a390675ull, Rigid::gear}, // 2617, 1653
     {0x00a3a0956ull, Rigid::vehicle}, // 2618, 2390
@@ -3468,8 +3636,10 @@
     {0x00a6808d8ull, Rigid::smash}, // 2664, 2264
     {0x00a6c07b2ull, Rigid::gear}, // 2668, 1970
     {0x00a7209f8ull, Rigid::gear}, // 2674, 2552
+    {0x00a720a88ull, Rigid::body}, // 2674, 2696
     {0x00a7406d0ull, Rigid::gear}, // 2676, 1744
     {0x00a7409cbull, Rigid::gear}, // 2676, 2507
+    {0x00a750d88ull, Rigid::body}, // 2677, 3464
     {0x00a7606aaull, Rigid::gear}, // 2678, 1706
     {0x00a760985ull, Rigid::gear}, // 2678, 2437
     {0x00a7f09b6ull, Rigid::gear}, // 2687, 2486
@@ -3489,6 +3659,7 @@
     {0x00a9306fbull, Rigid::smash}, // 2707, 1787
     {0x00a950848ull, Rigid::gear}, // 2709, 2120
     {0x00a97072full, Rigid::vehicle}, // 2711, 1839
+    {0x00a9a0a30ull, Rigid::body}, // 2714, 2608
     {0x00a9b0a80ull, Rigid::gear}, // 2715, 2688
     {0x00a9e0847ull, Rigid::vehicle}, // 2718, 2119
     {0x00aa00adcull, Rigid::gear}, // 2720, 2780
@@ -3503,6 +3674,7 @@
     {0x00aaf06ddull, Rigid::gear}, // 2735, 1757
     {0x00aaf0892ull, Rigid::gear}, // 2735, 2194
     {0x00ab008f6ull, Rigid::gear}, // 2736, 2294
+    {0x00ab00ba6ull, Rigid::body}, // 2736, 2982
     {0x00ab7071full, Rigid::vehicle}, // 2743, 1823
     {0x00ab80baaull, Rigid::gear}, // 2744, 2986
     {0x00abe0633ull, Rigid::smash}, // 2750, 1587
@@ -3518,6 +3690,7 @@
     {0x00ad00c89ull, Rigid::gear}, // 2768, 3209
     {0x00ad107adull, Rigid::gear}, // 2769, 1965
     {0x00ad107e1ull, Rigid::gear}, // 2769, 2017
+    {0x00ad409e2ull, Rigid::body}, // 2772, 2530
     {0x00ada0797ull, Rigid::gear}, // 2778, 1943
     {0x00ada0a80ull, Rigid::gear}, // 2778, 2688
     {0x00adb081eull, Rigid::gear}, // 2779, 2078
@@ -3535,6 +3708,7 @@
     {0x00aed08ccull, Rigid::gear}, // 2797, 2252
     {0x00aed08eaull, Rigid::smash}, // 2797, 2282
     {0x00aef098dull, Rigid::gear}, // 2799, 2445
+    {0x00af00bd6ull, Rigid::body}, // 2800, 3030
     {0x00af10848ull, Rigid::gear}, // 2801, 2120
     {0x00af3077bull, Rigid::gear}, // 2803, 1915
     {0x00b06081dull, Rigid::gear}, // 2822, 2077
@@ -3545,9 +3719,11 @@
     {0x00b0b0bbaull, Rigid::gear}, // 2827, 3002
     {0x00b0d0b50ull, Rigid::gear}, // 2829, 2896
     {0x00b1407d8ull, Rigid::gear}, // 2836, 2008
+    {0x00b1414f4ull, Rigid::body}, // 2836, 5364
     {0x00b15087cull, Rigid::gear}, // 2837, 2172
     {0x00b16088cull, Rigid::gear}, // 2838, 2188
     {0x00b1809b6ull, Rigid::gear}, // 2840, 2486
+    {0x00b1b0ac6ull, Rigid::body}, // 2843, 2758
     {0x00b1e086aull, Rigid::gear}, // 2846, 2154
     {0x00b1e0a2aull, Rigid::gear}, // 2846, 2602
     {0x00b2007b0ull, Rigid::gear}, // 2848, 1968
@@ -3647,6 +3823,7 @@
     {0x00be00883ull, Rigid::vehicle}, // 3040, 2179
     {0x00be2078aull, Rigid::smash}, // 3042, 1930
     {0x00be50cedull, Rigid::gear}, // 3045, 3309
+    {0x00be60bf4ull, Rigid::body}, // 3046, 3060
     {0x00be709e0ull, Rigid::gear}, // 3047, 2528
     {0x00be70aefull, Rigid::gear}, // 3047, 2799
     {0x00bea0d54ull, Rigid::gear}, // 3050, 3412
@@ -3734,6 +3911,7 @@
     {0x00cb60ad9ull, Rigid::gear}, // 3254, 2777
     {0x00cb710afull, Rigid::gear}, // 3255, 4271
     {0x00cb909a3ull, Rigid::vehicle}, // 3257, 2467
+    {0x00cbd1880ull, Rigid::body}, // 3261, 6272
     {0x00cc0092bull, Rigid::gear}, // 3264, 2347
     {0x00cc60bf4ull, Rigid::vehicle}, // 3270, 3060
     {0x00cc80a11ull, Rigid::gear}, // 3272, 2577
@@ -3758,6 +3936,7 @@
     {0x00ce3093cull, Rigid::gear}, // 3299, 2364
     {0x00ce40c22ull, Rigid::gear}, // 3300, 3106
     {0x00ce41004ull, Rigid::gear}, // 3300, 4100
+    {0x00ce61762ull, Rigid::body}, // 3302, 5986
     {0x00cec0984ull, Rigid::vehicle}, // 3308, 2436
     {0x00cf010adull, Rigid::gear}, // 3312, 4269
     {0x00cf10adcull, Rigid::gear}, // 3313, 2780
@@ -3783,6 +3962,7 @@
     {0x00d180b9aull, Rigid::gear}, // 3352, 2970
     {0x00d1b09c2ull, Rigid::gear}, // 3355, 2498
     {0x00d1f0a7eull, Rigid::gear}, // 3359, 2686
+    {0x00d200feaull, Rigid::body}, // 3360, 4074
     {0x00d2309c4ull, Rigid::gear}, // 3363, 2500
     {0x00d270a43ull, Rigid::body}, // 3367, 2627
     {0x00d2c0af8ull, Rigid::gear}, // 3372, 2808
@@ -3863,10 +4043,12 @@
     {0x00df60b4full, Rigid::gear}, // 3574, 2895
     {0x00df80bf0ull, Rigid::gear}, // 3576, 3056
     {0x00dfa09aaull, Rigid::gear}, // 3578, 2474
+    {0x00e000e42ull, Rigid::body}, // 3584, 3650
     {0x00e090851ull, Rigid::gear}, // 3593, 2129
     {0x00e090d5cull, Rigid::gear}, // 3593, 3420
     {0x00e0b0e9dull, Rigid::smash}, // 3595, 3741
     {0x00e0c0b33ull, Rigid::gear}, // 3596, 2867
+    {0x00e0d0c84ull, Rigid::body}, // 3597, 3204
     {0x00e0f0fcbull, Rigid::smash}, // 3599, 4043
     {0x00e110ac8ull, Rigid::gear}, // 3601, 2760
     {0x00e120d7full, Rigid::smash}, // 3602, 3455
@@ -4069,6 +4251,7 @@
     {0x010200f98ull, Rigid::gear}, // 4128, 3992
     {0x01023112eull, Rigid::gear}, // 4131, 4398
     {0x010280abfull, Rigid::gear}, // 4136, 2751
+    {0x010331301ull, Rigid::body}, // 4147, 4865
     {0x010340a30ull, Rigid::gear}, // 4148, 2608
     {0x010390e7eull, Rigid::body}, // 4153, 3710
     {0x0103d0dcaull, Rigid::gear}, // 4157, 3530
@@ -4231,6 +4414,7 @@
     {0x012070de9ull, Rigid::gear}, // 4615, 3561
     {0x0120a0ee5ull, Rigid::vehicle}, // 4618, 3813
     {0x0121410caull, Rigid::vehicle}, // 4628, 4298
+    {0x012161012ull, Rigid::body}, // 4630, 4114
     {0x012180f56ull, Rigid::gear}, // 4632, 3926
     {0x0121d0e4cull, Rigid::gear}, // 4637, 3660
     {0x0121e0c99ull, Rigid::gear}, // 4638, 3225
@@ -4250,6 +4434,7 @@
     {0x012390dbaull, Rigid::gear}, // 4665, 3514
     {0x0123b168full, Rigid::smash}, // 4667, 5775
     {0x0123c0da5ull, Rigid::gear}, // 4668, 3493
+    {0x0123f11ceull, Rigid::body}, // 4671, 4558
     {0x012460c9bull, Rigid::gear}, // 4678, 3227
     {0x012470fa6ull, Rigid::gear}, // 4679, 4006
     {0x012490ea8ull, Rigid::gear}, // 4681, 3752
@@ -4383,6 +4568,7 @@
     {0x0143c0cebull, Rigid::smash}, // 5180, 3307
     {0x0143f1528ull, Rigid::gear}, // 5183, 5416
     {0x014420d23ull, Rigid::smash}, // 5186, 3363
+    {0x01445137aull, Rigid::body}, // 5189, 4986
     {0x0144a129cull, Rigid::smash}, // 5194, 4764
     {0x0144d0fa7ull, Rigid::gear}, // 5197, 4007
     {0x01456133aull, Rigid::vehicle}, // 5206, 4922
@@ -6384,6 +6570,7 @@
     {0x101e9080aull, Rigid::gear}, // 489, 2058
     {0x101ea030cull, Rigid::vehicle}, // 490, 780
     {0x101ea030full, Rigid::vehicle}, // 490, 783
+    {0x101ea04bcull, Rigid::body}, // 490, 1212
     {0x101ea05cdull, Rigid::gear}, // 490, 1485
     {0x101ea0729ull, Rigid::gear}, // 490, 1833
     {0x101eb0412ull, Rigid::gear}, // 491, 1042
@@ -7516,6 +7703,7 @@
     {0x10d511467ull, Rigid::vehicle}, // 3409, 5223
     {0x10d9014adull, Rigid::vehicle}, // 3472, 5293
     {0x10db1146eull, Rigid::vehicle}, // 3505, 5230
+    {0x10dff1ee8ull, Rigid::body}, // 3583, 7912
     {0x10e0114c7ull, Rigid::smash}, // 3585, 5319
     {0x10e0214aaull, Rigid::smash}, // 3586, 5290
     {0x10e061588ull, Rigid::smash}, // 3590, 5512

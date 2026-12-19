@@ -122,6 +122,17 @@ void shadow_test(IDirect3DDevice9* d,const wchar_t* world,const wchar_t* item,co
         require(rigidRole(false,1684,1192)==Rigid::gear && rigidRole(false,889,734)==Rigid::gear &&
                 rigidRole(true,419,682)==Rigid::gear && rigidRole(true,727,1112)==Rigid::gear &&
                 rigidRole(false,533,919)!=Rigid::gear,"equipment variants and topology");
+        for (auto [v,t] : {std::pair{180,236}, {612,1076}, {277,454}, {753,1294}, {1078,1706},
+                          {597,1000}, {569,986}, {481,510}, {889,734}, {665,1196}, {1675,1554},
+                          {779,1216}, {2736,2982}}) {
+            auto role=rigidRole(false,v,t,true);
+            require(role==Rigid::body || role==Rigid::gear,"character creation hairstyle");
+        }
+        require(rigidRole(false,569,986)==Rigid::other && rigidRole(true,569,986,true)==Rigid::other &&
+                rigidRole(false,16,8,true)==Rigid::other && rigidRole(false,81,80,true)==Rigid::other,
+                "hair must not promote loose bricks or shared scenery");
+        require(rigidRole(true,490,1212,true)==Rigid::body && rigidRole(true,3583,7912,true)==Rigid::body,
+                "older hair strips");
         lu::BrickMotion motion;
         for (int step : {0,1,1,2}) {
             float fixed[12]{},moving[12]{1};
