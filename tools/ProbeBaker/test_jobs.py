@@ -6,7 +6,7 @@ from unittest.mock import patch, Mock
 from types import SimpleNamespace
 from zipfile import ZipFile
 import bake, pack, session as runner, travel, workspace
-import test_pack
+import test_pack, player
 
 class Jobs(unittest.TestCase):
     setUp=test_pack.Pack.setUp
@@ -57,6 +57,27 @@ class Jobs(unittest.TestCase):
         self.assertNotEqual(original[1],later[1])
         self.assertNotEqual(original[0],baseline[0])
         self.assertEqual(later,state())
+
+    def test_player_release(self):
+        ini=self.root/'probes.ini'
+        ini.write_text('[1000]\nPosition=1,2,3\n[1001]\nPosition=0,0,0')
+        base=self.root/'dev.zip'
+        target=self.root/'player.zip'
+        with ZipFile(base,'w') as z:
+            for name in ['d3d9.dll','mods/','mods/lugraphics/','mods/lugraphics/lugraphics.dll']:
+                z.writestr(name,b'')
+            z.write(ini,'mods/lugraphics/probes.ini')
+        record=dict(source='stock',format=pack.FORMAT,position=[1,2,3],
+                    sha256=pack.encode(test_pack.EXE,self.source,self.root,'1000'))
+        bake.publish(self.root/'manifest.json',{'1000':record})
+        player.assemble(base,self.root,target,ini,{'1001'})
+        with ZipFile(target) as z:
+            self.assertEqual(pack.validate(z.read('mods/lugraphics/probes/1000.dds')),record['sha256'])
+        original=target.read_bytes()
+        with self.assertRaises(ValueError): player.assemble(base,self.root,target,ini,set())
+        with ZipFile(base,'a') as z: z.writestr('mods/lugraphics/WorldServer.exe',b'')
+        with self.assertRaises(ValueError): player.assemble(base,self.root,target,ini,{'1001'})
+        self.assertEqual(target.read_bytes(),original)
 
     def test_interrupted_job(self):
         ini=self.root/'probes.ini'

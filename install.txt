@@ -19,5 +19,14 @@ LUGraphics
 Launch the game. Press Ctrl+0 to compare with the original graphics.
 Settings are in mods/lugraphics/graphics.ini.
 
+For baked environment reflections set Enabled=1 under [PBR]. The default
+keeps these off. CharactersOnly, Strength and Roughness apply at runtime.
+SSR hits take priority. Without a usable probe, SSR still works.
+
+Leave the baseline DDS files in mods/lugraphics/probes. Optional overrides
+go in mods/lugraphics/probes/local with the same section names as probes.ini.
+Back up your overrides before replacing them. Restart after changing packs.
+Remove an override to restore its baseline. No capture hotkey is needed.
+
 To uninstall, close the game and remove the LUGraphics line if you added it.
 Delete mods/lugraphics and the mod's d3d9.dll, then restore any backup.
