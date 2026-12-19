@@ -11,7 +11,10 @@
 
 namespace lu {
 #ifdef LU_PROBE_BAKER
-namespace face { void bakeScene(IDirect3DDevice9*,IDirect3DSurface9*); }
+namespace face {
+bool awaitingSky();
+void bakeScene(IDirect3DDevice9*,IDirect3DSurface9*);
+}
 #endif
 struct Renderer {
     ViewSelection view;
@@ -36,6 +39,11 @@ struct Renderer {
 
     // Lighting can finish before transparency while bloom keeps the scene open.
     bool pending() const {
+#ifdef LU_PROBE_BAKER
+        // A sky-only view may have no opaque geometry in the replay queue.
+        // Preserve its color before LU clears depth for the interface.
+        if (face::awaitingSky()) return true;
+#endif
         return lightingDone || camera.pending || bloom.pending() || (lighting && lighting->geometry.pending(view.mode==RenderView::casters));
     }
 };

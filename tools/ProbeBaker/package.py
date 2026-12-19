@@ -27,6 +27,7 @@ def application(root):
             'site-packages','__pycache__','*.pyc','*.lib','*.sh','test','tests','idlelib','ensurepip','venv','turtledemo'))
     (runtime/'python314._pth').write_text('.\nLib\nDLLs\n../app\n')
     copy(HERE/'AUTHOR.md',root/'README.md')
+    copy(HERE/'DISTRIBUTION.md',root/'DISTRIBUTION.md')
     for name in ('bake.py','gui.py','pack.py','session.py','provision.py','travel.py','workspace.py','server/character.xml'):
         copy(HERE/name,root/'app'/name)
     run=compiler('x64')

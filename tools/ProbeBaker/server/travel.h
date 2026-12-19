@@ -47,5 +47,9 @@ static void BakerTick() {
     if (!character) return;
     last = seq;
     if (target != world) character->SendToZone(target);
-    else GameMessages::SendTeleport(id, pos, player->GetRotation(), player->GetSystemAddress());
+    else {
+        // Colliders can arrive after the teleport, especially in Nexus Tower.
+        GameMessages::SendSetGravityScale(id, 0.0f, player->GetSystemAddress());
+        GameMessages::SendTeleport(id, pos, player->GetRotation(), player->GetSystemAddress());
+    }
 }

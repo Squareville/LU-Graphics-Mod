@@ -176,6 +176,10 @@ static void pollBake() {
 
 // Resolve the entire multisampled target before cropping. D3D9 does not
 // support a stretched partial resolve. Retain the existing cube handedness.
+bool awaitingSky() {
+    return bake.sample && bake.verified && !bake.copied && gameplay.sky;
+}
+
 void bakeScene(IDirect3DDevice9* d,IDirect3DSurface9* color) {
     if (!bake.sample || bake.copied || d!=device || !draws) return;
     D3DSURFACE_DESC desc{};
@@ -244,7 +248,7 @@ static unsigned bakeFrame(BYTE* owner,float time,float dt) {
     memcpy(pose+9,bake.pos.data(),12);
     pose[12]=1;
     float aspect=float(desc.Width)/desc.Height;
-    float lens[]={-aspect,aspect,1,-1,0.5f,2000,0};
+    float lens[]={-aspect,aspect,1,-1,0.5f,frustum[5],0};
     apply(pose,lens);
     counts=&gameplay;
     draws=gameplay.terrain=gameplay.sky=0;

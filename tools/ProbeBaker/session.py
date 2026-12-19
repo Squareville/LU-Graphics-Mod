@@ -106,8 +106,11 @@ def drive(job, run, trace, keys, route, *, settled=None, failed=None, start_seq=
                 phase = 'login'
                 lighting.reset()
                 deadline = time.monotonic()+120
-            if phase=='login' and (run/'login.txt').exists():
-                if any(s in (run/'login.txt').read_text() for s in ['failed','unexpected','unsupported']):
+            if phase=='login':
+                # LU can still have the progress file open for exclusive writing.
+                try: status=(run/'login.txt').read_text()
+                except (FileNotFoundError,PermissionError): status=''
+                if any(s in status for s in ['failed','unexpected','unsupported']):
                     raise RuntimeError('See login.txt for client failure')
             try:
                 if time.time()-(run/'ready').stat().st_mtime>2:

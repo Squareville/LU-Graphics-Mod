@@ -6,12 +6,14 @@ from pathlib import Path
 
 CHARACTER = (1 << 60) | 900001
 SMOKE = ('1200.Group4','1200.Group3','1100.SEN_Camp','1200.Group4')
-# Walkable stage in Concert. The lens stays at the shared Red Blocks position.
-STAGES = {'1200.Group3': (244.0,258.72,-524.0), '1200.Group4': (231.561,262.25,-572.217)}
+# Separate trigger points only for known lenses that resolve to a different
+# environment. Custom coordinates always stage at their own lens.
+STAGES = {'1200.Group3': (244.0,258.72,-524.0), '1200.Group4': (231.561,262.25,-572.217),
+          '1900': (-149.6,1182.99,-652.0)}
 
 def staging(key,lens):
-    # Only the original shared lens needs separate walkable ground.
-    return STAGES.get(key,lens) if lens==(243.561,264.451,-572.217) else lens
+    original=(-143.2,1182.99,-648.8) if key=='1900' else (243.561,264.451,-572.217)
+    return STAGES.get(key,lens) if lens==original else lens
 
 
 def positions(path):

@@ -6,7 +6,7 @@ from contextlib import redirect_stdout
 import io
 import session as runner
 
-from travel import CHARACTER, Ready, Trace, Lighting, positions, SMOKE, STAGES
+from travel import CHARACTER, Ready, Trace, Lighting, positions, SMOKE, STAGES, staging
 
 
 def event(ms, scene=20, group="Group4", mask=0, kind="tick"):
@@ -24,6 +24,10 @@ class TravelTests(unittest.TestCase):
     def test_authored_stages(self):
         for key in SMOKE: self.assertIn(key,self.keys)
         self.assertNotEqual(STAGES["1200.Group3"],self.keys["1200.Group4"])
+        for key,point in STAGES.items():
+            self.assertEqual(staging(key,self.keys[key]),point)
+            self.assertEqual(staging(key,(1,2,3)),(1,2,3))
+        self.assertEqual(staging("1900",self.keys["1200.Group4"]),self.keys["1200.Group4"])
 
     def test_change_after_idle(self):
         feed = lambda ms, **kw: self.light.feed(event(ms,**kw),"1200.Group4")
@@ -109,6 +113,14 @@ class TravelTests(unittest.TestCase):
                          settled=lambda k,s,r:result.append(r.xyz))
         self.assertEqual(result,[(11,2,3)])
         self.assertEqual(list(frames),[])
+
+    def test_locked_login_file_is_retried_without_hiding_login_failures(self):
+        with patch.object(runner.time,'sleep'), patch.object(Path,'read_text',
+                side_effect=[PermissionError(),'login failed']) as read:
+            with self.assertRaisesRegex(RuntimeError,'login.txt'):
+                runner.drive(unittest.mock.Mock(),self.run,Trace(self.run/'events'),
+                             {'1200':(0,0,0)},['1200'])
+            self.assertEqual(read.call_count,2)
 
     def test_failed_lighting_never_passes(self):
         run = self.run
