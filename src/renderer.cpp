@@ -10,6 +10,9 @@
 #include <cstring>
 
 namespace lu {
+#ifdef LU_PROBE_BAKER
+namespace face { void bakeScene(IDirect3DDevice9*,IDirect3DSurface9*); }
+#endif
 struct Renderer {
     ViewSelection view;
     bool showEmission=false, lightingDone=false;
@@ -188,6 +191,9 @@ static void finish_lighting(Renderer* frame, IDirect3DDevice9* d) {
 void finish_scene(Renderer* frame, IDirect3DDevice9* d) {
     if (!frame || !frame->scene) return;
     finish_lighting(frame,d);
+#ifdef LU_PROBE_BAKER
+    face::bakeScene(d,frame->scene.get());
+#endif
     frame->bloom.finish(d,frame->scene.get(),frame->showEmission);
     if (frame->camera.pending) {
         const auto status=frame->camera.render(d,frame->scene.get(),frame->depth.get());

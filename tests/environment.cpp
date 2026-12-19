@@ -1,5 +1,6 @@
 #include "../src/lighting_passes.h"
 #include "../src/probe_cube.h"
+#include "../src/probe_pack.h"
 #include "../src/visibility.h"
 #include "../shared/rigid_trace.h"
 #include <cstdio>
@@ -225,6 +226,31 @@ int wmain() {
     }
     frame.selection={};
     Com<IDirect3DCubeTexture9> cube;
+    {
+        auto bytes=std::make_unique<probe::Packed>();
+        memcpy(bytes->data(),probe::dds::header.data(),128);
+        for (size_t index=128;index<bytes->size();++index) (*bytes)[index]=BYTE(index%251);
+        check(!probe::dds::valid(bytes->data(),bytes->size()-1),"truncated packed cube");
+        (*bytes)[84]=0;
+        check(!probe::uploadPacked(d,*bytes,cube) && !cube,"reject unknown compression");
+        (*bytes)[84]='D';
+        check(probe::uploadPacked(d,*bytes,cube) && cube,"packed upload");
+        size_t index=128;
+        auto raw=cube.get();
+        for (unsigned face=0;face<6;++face) for (unsigned mip=0;mip<8;++mip) {
+            auto f=D3DCUBEMAP_FACES(face);
+            D3DLOCKED_RECT bits{};
+            check(SUCCEEDED(raw->lpVtbl->LockRect(raw,f,mip,&bits,nullptr,D3DLOCK_READONLY)),"lock packed face");
+            auto blocks=probe::dds::blocks(mip);
+            for (unsigned y=0;y<blocks;++y) {
+                check(!memcmp(bytes->data()+index,static_cast<BYTE*>(bits.pBits)+y*bits.Pitch,8*blocks),"BC1 row order");
+                index+=8*blocks;
+            }
+            raw->lpVtbl->UnlockRect(raw,f,mip);
+        }
+        check(index==bytes->size(),"entire BC1 chain");
+        cube.reset();
+    }
     check(probe::upload(d,source,cube),"upload");
     cache.publish(std::move(cube));
     check(pass.prepareEnvironment(d),"prepare reflections");

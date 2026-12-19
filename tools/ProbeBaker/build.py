@@ -71,7 +71,12 @@ def client():
         'lucurate.lib','/FeProbeTravel.dll')
 
 
+def encoder():
+    compiler('x64')('cl','/nologo','/MT','/O2','/std:c++20','/EHsc',HERE/'encode.cpp','/FeProbeEncode.exe')
+
+
 if __name__ == '__main__':
     OUT.mkdir(parents=True,exist_ok=True)
     server()
     client()
+    encoder()

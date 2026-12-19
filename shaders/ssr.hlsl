@@ -369,6 +369,8 @@ float4 EnvironmentSpecular(float2 uv:TEXCOORD0,out float zOut:DEPTH):COLOR0 {
         float3 prior=texCUBElod(PreviousEnvironment,float4(world,rough*Camera.w)).rgb;
         radiance=lerp(prior*prior,radiance,WorldY.w);
     }
+    // Fade only baked radiance, reaching zero twenty degrees below the horizon.
+    radiance*=1-smoothstep(0,0.34202014,-world.y);
     // SSR is premultiplied in display space. Decode each source before mixing.
     float3 screen=saturate(hit.rgb/max(hit.a,.001));
     float3 incoming=lerp(radiance*Settings.x,screen*screen,hit.a);
