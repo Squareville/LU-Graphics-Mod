@@ -71,6 +71,18 @@ float2 TileRange(float2 cell,float size) {
     [branch] if (size<=64) return tex2Dlod(Z64,at).rg;
     return tex2Dlod(Z128,at).rg;
 }
+// An integer percentage leaves the high bit free for the metal flag.
+float4 SceneryRoughness : register(c4);
+bool StandardSSR(float a) { return a>100.5/255 && a<103.5/255; }
+float Roughness(float a) {
+    if (StandardSSR(a)) {
+        float r=a<101.5/255 ? SceneryRoughness.x : a<102.5/255 ? SceneryRoughness.y : SceneryRoughness.z;
+        return round(round(r*100)*2.55)/255;
+    }
+    // Preserve the original UNORM8 blur footprint at thin silhouettes.
+    float percent=round(a*255)-128*step(.5,a);
+    return round(percent*2.55)/255;
+}
 float3 Decode(float2 rg) {
     float2 f=rg*2-1;
     float3 n=float3(f,1-dot(abs(f),1));
@@ -208,7 +220,7 @@ float4 TraceRays(float2 uv:TEXCOORD0,out float4 rayLength:COLOR1):COLOR0 {
     }
     if (found.w>0) {
         if (Settings.z==6) return float4(visits/Settings.y,1,0,1);
-        return HitColor(found.xy,found.z,m.a*rayLength.x/(found.z*Camera.y*Pixel.y))*found.w;
+        return HitColor(found.xy,found.z,Roughness(m.a)*rayLength.x/(found.z*Camera.y*Pixel.y))*found.w;
     }
     if (Settings.z==6) return prev<pixels ? float4(1,0,0,1) : float4(0,0,visits/Settings.y,1);
     return 0;
@@ -236,17 +248,17 @@ float4 BlurReflection(float2 uv:TEXCOORD0):COLOR0 {
     float4 m=tex2D(Mask,Receiver(uv));
     float z=tex2D(LinearZ,Receiver(uv)).r;
     float4 total=tex2D(Reflected,uv);
-    if (m.b<=0 || z<=0 || m.a==0) return total;
+    if (m.b<=0 || z<=0 || Roughness(m.a)==0) return total;
     float3 n=Decode(m.xy);
     float2 proj=Camera.xy*float2(2,-2);
     float3 p=float3((Receiver(uv)-.5)*proj,1)*z;
     float2 axis=Settings.w==0 ? float2(Pixel.z,0) : float2(0,Pixel.w);
     float travel=tex2Dlod(Distance,float4(uv,0,0)).r;
-    float sigma=Sigma(m.a,travel,z);
+    float sigma=Sigma(Roughness(m.a),travel,z);
     // Preserve the old 4..12 texel reach. Evaluate adjacent texels separately
     // so depth and normal rejection happen before interpolation. Fractional
     // support fades in the outer pair without resampling the inner taps.
-    float maxSigma=m.a/(90*Pixel.w);
+    float maxSigma=Roughness(m.a)/(90*Pixel.w);
     float support=clamp(2*(travel>0 ? sigma : maxSigma),4,12);
     int limit=int(ceil(support));
     float weights=1;
@@ -260,7 +272,7 @@ float4 BlurReflection(float2 uv:TEXCOORD0):COLOR0 {
         float3 offset=float3((q-.5)*proj,1)*depth-p;
         float error=min(abs(depth-z),abs(dot(n,offset)));
         // On a miss use the donor's radius, so sharp contacts stay sharp.
-        float radius=travel>0 ? sigma : neighbor>0 ? Sigma(m.a,neighbor,z) : maxSigma;
+        float radius=travel>0 ? sigma : neighbor>0 ? Sigma(Roughness(m.a),neighbor,z) : maxSigma;
         float w=exp(-.5*i*i/max(radius*radius,1e-6));
         w*=saturate(support+1-abs(float(i)));
         w*=Agreement(travel,neighbor);
@@ -306,34 +318,81 @@ float4 Reconstruct(float2 uv,float3 n,float z,float roughness) {
     }
     return sum/max(weights,.001);
 }
-float4 ComposeReflection(float2 uv:TEXCOORD0,out float zOut:DEPTH):COLOR0 {
-    float4 m=tex2D(Mask,uv);
-    float z=tex2D(LinearZ,uv).r;
+float ReflectionDepth(float2 uv) {
     // Match GTAO's near side of the pixel footprint on sloped MSAA surfaces.
     float center=tex2D(NativeZ,uv).r;
     float2 dx=float2(Pixel.x,0), dy=float2(0,Pixel.y);
     float sx=min(abs(tex2D(NativeZ,uv+dx).r-center),abs(tex2D(NativeZ,uv-dx).r-center));
     float sy=min(abs(tex2D(NativeZ,uv+dy).r-center),abs(tex2D(NativeZ,uv-dy).r-center));
-    zOut=saturate(center-.5*(sx+sy));
-    if (Settings.z==1) return float4(m.a,m.b,0,1);
+    return saturate(center-.5*(sx+sy));
+}
+samplerCUBE Environment : register(s5);
+sampler2D Brdf : register(s6);
+float4 WorldX : register(c5);
+float4 WorldY : register(c6);
+float4 WorldZ : register(c7);
+sampler2D Visibility : register(s7);
+sampler2D BaseColor : register(s8);
+samplerCUBE PreviousEnvironment : register(s9);
+float4 FilteredHit(float2 uv,float3 n,float z,float rough) {
+    [branch] if (all(Pixel.xy==Pixel.zw)) return tex2Dlod(Reflected,float4(uv,0,0));
+    return Reconstruct(uv,n,z,rough);
+}
+float4 ScreenReflection(float4 hit,float weight,float nv,float strength,float grazing) {
+    // RGB is already premultiplied by confidence. Weight both together.
+    return hit*(weight*lerp(.2*strength,grazing,pow(1-saturate(nv),5)));
+}
+float4 EnvironmentSpecular(float2 uv:TEXCOORD0,out float zOut:DEPTH):COLOR0 {
+    zOut=ReflectionDepth(uv);
+    float4 m=tex2D(Mask,uv);
+    float z=tex2D(LinearZ,uv).r;
+    if (m.b<=0 || z<=0) return 0;
+    float3 n=Decode(m.xy);
+    float3 eye=normalize(float3((uv-.5)*Camera.xy*float2(2,-2),1));
+    float4 hit=0;
+    [branch] if (Settings.y>0) hit=FilteredHit(uv,n,z,m.a);
+    [branch] if (StandardSSR(m.a)) {
+        if (Settings.z>0) return 0;
+        return ScreenReflection(hit,m.b,abs(dot(n,eye)),WorldX.w,WorldZ.w);
+    }
+    float3 r=reflect(eye,n);
+    float3 world=r.x*WorldX.xyz+r.y*WorldY.xyz+r.z*WorldZ.xyz;
+    float nv=saturate(abs(dot(n,eye)));
+    float rough=Roughness(m.a);
+    float2 lookup=(float2(rough,sqrt(1-nv))*63+.5)/64;
+    float2 ab=tex2Dlod(Brdf,float4(lookup,0,0)).xy;
+    float f0=m.a>.5 ? .9 : .04;
+    float response=saturate(lerp(ab.y,ab.x,f0));
+    float3 probe=texCUBElod(Environment,float4(world,rough*Camera.w)).rgb;
+    float3 radiance=probe*probe;
+    [branch] if (WorldY.w<1) {
+        float3 prior=texCUBElod(PreviousEnvironment,float4(world,rough*Camera.w)).rgb;
+        radiance=lerp(prior*prior,radiance,WorldY.w);
+    }
+    // SSR is premultiplied in display space. Decode each source before mixing.
+    float3 screen=saturate(hit.rgb/max(hit.a,.001));
+    float3 incoming=lerp(radiance*Settings.x,screen*screen,hit.a);
+    float ao=1-Settings.w*(1-tex2Dlod(Visibility,float4(uv,0,0)).r);
+    float occlusion=saturate(pow(max(nv+ao,0),exp2(-16*rough-1))-1+ao);
+    float3 indirect=incoming*(response*occlusion*m.b);
+    if (Settings.z>0) return float4(sqrt(indirect),0);
+    float3 base=tex2Dlod(BaseColor,float4(uv,0,0)).rgb;
+    // Keep native MSAA sample differences while adding linear-light energy.
+    float3 lit=sqrt(base*base+indirect);
+    return float4(max(lit-base,0),0);
+}
+float4 ComposeReflection(float2 uv:TEXCOORD0,out float zOut:DEPTH):COLOR0 {
+    float4 m=tex2D(Mask,uv);
+    float z=tex2D(LinearZ,uv).r;
+    zOut=ReflectionDepth(uv);
+    if (Settings.z==1) return float4(Roughness(m.a),m.b,0,1);
     if (Settings.z==2) return m.bbbb;
     if (Settings.z==6) return tex2Dlod(Reflected,float4(uv,0,0));
     if (m.b<=0 || z<=0) return 0;
     float3 n=Decode(m.xy);
-    float4 sum;
-    // Equal pixel pitches mean one trace per native pixel. Do not
-    // reconstruct from neighbors a second time after the spatial blur.
-    [branch] if (all(Pixel.xy==Pixel.zw)) {
-        sum=tex2Dlod(Reflected,float4(uv,0,0));
-    } else {
-        sum=Reconstruct(uv,n,z,m.a);
-    }
+    float4 sum=FilteredHit(uv,n,z,m.a);
     if (Settings.z==3) return float4(sum.rgb/max(sum.a,.001),1);
     if (Settings.z==4) return sum.aaaa;
     float3 eye=normalize(float3((uv-.5)*Camera.xy*float2(2,-2),1));
-    float fresnel=pow(1-saturate(abs(dot(n,eye))),5);
-    float strength=lerp(.2*Settings.x,Settings.w,fresnel);
-    // sum.rgb is already premultiplied by confidence (sum.a). Apply
-    // the same material and Fresnel weight to both exactly once.
-    return sum*(strength*m.b);
+    return ScreenReflection(sum,m.b,abs(dot(n,eye)),Settings.x,Settings.w);
 }

@@ -20,6 +20,7 @@ HRESULT GtaoPass::prepare(const LightingFrame& frame) {
     if (FAILED(hr=shader(ReconstructNormals,normals)) ||
         FAILED(hr=shader(IntegrateHorizons,horizons)) || FAILED(hr=shader(DenoiseVisibility,denoise)) ||
         FAILED(hr=shader(SurfaceAmbient,compose))) return hr;
+    auto& visibility=frame.targets.visibility;
     if (visibility.surface) return S_OK;
     return create_texture_target(d,frame.geometry.width,frame.geometry.height,visibility,D3DFMT_A8R8G8B8);
 }
@@ -41,6 +42,7 @@ bool GtaoPass::resolveBounce(const LightingFrame& frame) {
 
 HRESULT GtaoPass::render(const LightingFrame& frame,bool mrt,bool useBounce) {
     auto& [d,color,depth,geometry,t,effects,selection]=frame;
+    auto& visibility=t.visibility;
     const bool isolated=selection.mode==RenderView::gtaoOnly, preview=selection.mode==RenderView::colorBleed;
     const auto& projection=geometry.projection;
     const auto w=geometry.width, h=geometry.height;

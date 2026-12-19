@@ -58,6 +58,26 @@ Ctrl+L toggles lighting. Ctrl+Y cycles the views below. Lights in debug.ini sele
 
 ## Screen-space reflections
 
+With [PBR] enabled, **Ctrl+9** recaptures the current environment using
+the latest position in probes.ini. Set CaptureFace=1 under [Logging] in
+debug.ini to save six BMPs in logs. Each successful capture replaces the
+same section's images, such as 1100.SEN_Camp-px.bmp or 1200.Scene11-ny.bmp.
+The last 12 successful captures also rotate through probe-history-0 to
+probe-history-11 in logs, shared across sections. Match slots to the current
+face log by cube timestamp. Each entry includes the trigger, camera axes,
+native transition, terrain scene at the authored position, pending object
+count, per-face draw counts, raw RGB hash, mean brightness (0-255) and black
+pixel count. LU-env CSV timestamps use the same millisecond clock.
+A value of -1 means unavailable. Loaded means the scene's pending queue
+is empty. Nearby geometry may still be missing.
+
+> "build the reflection probe diagnostics and try them in my Wonderland client" - 2026-12-19
+
+**Ctrl+E** toggles the full PBR path.
+**Ctrl+Shift+E** shows only the capture's weighted contribution against black.
+Press it again to return to the previous setting. Until a capture succeeds,
+the native cubemap remains active.
+
 **Ctrl+R** toggles only SSR. **Ctrl+T** cycles through the six isolated views
 and back to normal. Ctrl+0 still bypasses the entire mod.
 

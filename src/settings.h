@@ -7,7 +7,7 @@ namespace lu {
 // Values are part of the draw trace format.
 enum class RenderView {
     normal=0, gtaoOnly=1, skipGtao=2, gtaoApplied=3, coverage=4, fresnel=5,
-    shadow=6, normals=7, casters=8, colorBleed=9, specular=10, ssr=11, lights=12
+    shadow=6, normals=7, casters=8, colorBleed=9, specular=10, ssr=11, lights=12, environment=13
 };
 
 constexpr bool diagnostic(RenderView mode) {
@@ -40,6 +40,9 @@ struct SpecularSettings {
 };
 struct ReflectionSettings {
     bool enabled=false, fullResolution=false;
+    bool environment=false, charactersOnly=true;
+    float environmentStrength=.5f, pbrPlastic=.20f;
+    bool active() const { return enabled || environment; }
     int quality=2;
     float strength=.50f, grazing=.50f, plastic=.40f, polished=.10f, brushed=.55f, distance=40;
 };
@@ -62,7 +65,7 @@ struct LightingSettings {
     LightSettings lights;
 
     bool enabled() const {
-        return gtao.enabled || shadows.enabled || specular.enabled || ssr.enabled || lights.enabled;
+        return gtao.enabled || shadows.enabled || specular.enabled || ssr.active() || lights.enabled;
     }
 };
 

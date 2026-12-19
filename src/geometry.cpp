@@ -259,7 +259,7 @@ void GeometryReplay::record(IDirect3DDevice9* d, std::string_view ps, std::strin
     if (state.cutout) state.control[0]=1;
     state.equipment=m->caster==Caster::item;
     if (m->caster!=Caster::other) state.group=Group::characters;
-    if (!state.cutout && options.casters && m->world_normal &&
+    if (!state.cutout && (options.casters || options.characterProbes) && m->world_normal &&
         (draw.type==D3DPT_TRIANGLELIST || draw.type==D3DPT_TRIANGLESTRIP) && !looseMaterial(*m)) {
         const bool hairMaterial=ps=="3cb1e0994afff5c4ea912f6544f6234c386069cf4a97e4dd9fa22d02515a0de6" &&
             vs=="8d9736fa025dc87c8f19a01aa255d1cd8c8dbf62bb2e41bd95d2ce065660022a";
@@ -280,7 +280,7 @@ void GeometryReplay::record(IDirect3DDevice9* d, std::string_view ps, std::strin
         }
     }
     draws.push_back(std::move(draw));
-    receivers |= m->receiver || state.cutout || options.lights;
+    receivers |= m->receiver || state.cutout || options.lights || state.reflection>0;
 } catch (const std::bad_alloc&) { failed = true; }
 
 HRESULT ReplayState::bindGloss(IDirect3DDevice9* d,const ReplayState* prev) const {
@@ -297,8 +297,8 @@ HRESULT ReplayState::bindGloss(IDirect3DDevice9* d,const ReplayState* prev) cons
 
 void GeometryReplay::classify(const Categories& groups) {
     bricks.begin();
+    if (options.casters || options.characterProbes) resolveOwners(*this);
     if (options.casters) {
-        resolveOwners(*this);
         for (size_t i=0;i<states.size();++i) {
             auto& s=states[i];
             const auto& m=*s.material;

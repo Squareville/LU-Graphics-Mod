@@ -193,6 +193,9 @@ HRESULT guides(IDirect3DDevice9* d,const std::vector<LocalLight>& lights,const D
     return api->DrawPrimitiveUP(d,D3DPT_LINELIST,UINT(lines.size()/2),lines.data(),sizeof(LineVertex));
 }
 }
+HRESULT bindBrdf(IDirect3DDevice9* d,Com<IDirect3DTexture9>& table,DWORD slot) {
+    return bindTable(d,table,slot,magnitudeData);
+}
 HRESULT LocalLightPass::render(const LightingFrame& frame) {
     auto& [d,color,depth,geometry,t,effects,selection]=frame;
     auto& states=geometry.states;
@@ -235,7 +238,7 @@ HRESULT LocalLightPass::render(const LightingFrame& frame) {
         if (FAILED(api->SetRenderState(d,k,v))) return E_FAIL;
     if (selection.index==1) return guides(d,lights,projection,width,height);
     const bool hasArea=std::any_of(lights.begin(),lights.end(),[](auto& l){return l.type==LightType::area;});
-    if (hasArea && (FAILED(bindTable(d,ltc[0],4,matrixData)) || FAILED(bindTable(d,ltc[1],5,magnitudeData))))
+    if (hasArea && (FAILED(bindTable(d,ltc[0],4,matrixData)) || FAILED(bindBrdf(d,ltc[1],5))))
         return E_FAIL;
     if (FAILED(frame.resolveScene())) return E_FAIL;
     if (selection.index && FAILED(api->Clear(d,0,nullptr,D3DCLEAR_TARGET,0,1,0))) return E_FAIL;

@@ -1,4 +1,5 @@
 #include "renderer.h"
+#include "probe_cube.h"
 #include "bloom.h"
 #include "camera.h"
 #include "draw_trace.h"
@@ -24,7 +25,7 @@ struct Renderer {
     bool needsLightingDraws() const {
         if (lightingDone || !lighting || showEmission) return false;
         const auto& effects=lighting->settings;
-        return view.mode!=RenderView::skipGtao || effects.shadows.enabled || effects.ssr.enabled ||
+        return view.mode!=RenderView::skipGtao || effects.shadows.enabled || effects.ssr.active() ||
                effects.specular.enabled || effects.lights.enabled;
     }
 
@@ -91,9 +92,11 @@ void present_frame(Renderer* frame,IDirect3DDevice9* device) {
 void begin_scene(Renderer* frame, IDirect3DDevice9* d, const Msaa& aa,
                  const Controls& controls) {
     // Hidden equipment can still expose transforms in character select.
-    const bool checkFrontend=controls.lighting.lights.enabled || controls.view.mode==RenderView::lights;
-    const auto scene=controls.forScene(checkFrontend && frontendActive()==1);
-    const auto mode=scene.view.mode;
+    const bool checkFrontend=controls.lighting.ssr.environment || controls.lighting.lights.enabled ||
+        controls.view.mode==RenderView::lights || controls.view.mode==RenderView::environment;
+    const bool frontend=checkFrontend && frontendActive()==1;
+    auto scene=controls.forScene(frontend);
+
     auto* api=d->lpVtbl;
     IDirect3DSurface9* rt=nullptr;
     if (FAILED(api->GetRenderTarget(d,0,&rt)) || !rt) return;
@@ -103,6 +106,19 @@ void begin_scene(Renderer* frame, IDirect3DDevice9* d, const Msaa& aa,
     IDirect3DSurface9* depth = nullptr;
     if (FAILED(api->GetDepthStencilSurface(d, &depth)) || !depth) return;
     frame->depth.reset(depth);
+    if (scene.effects.ssr.environment) {
+        D3DSURFACE_DESC ds{};
+        if (!frame->lighting ||
+            desc.Format!=D3DFMT_X8R8G8B8 || FAILED(depth->lpVtbl->GetDesc(depth,&ds)) ||
+            ds.Format!=D3DFMT_D24S8 || ds.Width!=desc.Width || ds.Height!=desc.Height ||
+            ds.MultiSampleType!=desc.MultiSampleType || !frame->lighting->reflections.prepareEnvironment(d)) {
+            auto fallback=controls;
+            if (fallback.view.mode==RenderView::environment) fallback.view={};
+            fallback.lighting.ssr.environment=false;
+            scene=fallback.forScene(frontend);
+        }
+    }
+    const auto mode=scene.view.mode;
     if (frame->lighting) {
         auto& lighting=*frame->lighting;
         // The full scene clear above established zero stencil. Only borrow
@@ -117,9 +133,10 @@ void begin_scene(Renderer* frame, IDirect3DDevice9* d, const Msaa& aa,
         geometry.options={
             .rim=mode==RenderView::normal || mode==RenderView::fresnel,
             .specular=effects.specular.enabled || mode==RenderView::specular,
-            .reflections=effects.ssr.enabled,
+            .reflections=effects.ssr.active(),
             .lights=effects.lights.enabled,
-            .casters=effects.shadows.enabled || mode==RenderView::casters
+            .casters=effects.shadows.enabled || mode==RenderView::casters,
+            .characterProbes=effects.ssr.environment && effects.ssr.charactersOnly
         };
     }
     frame->view=scene.view;
@@ -162,6 +179,7 @@ static void finish_lighting(Renderer* frame, IDirect3DDevice9* d) {
         replay=frame->lighting->render(d,frame->scene.get(),frame->depth.get(),frame->view);
     if (frame->trace.sampling) frame->trace.shadowPass(*frame->lighting,frame->view.mode,replay);
     frame->lightingDone=true;
+    if (SUCCEEDED(replay) && !frame->lighting->geometry.draws.empty()) probe::visible=true;
     frame->lighting->geometry.clear();
 }
 

@@ -4,10 +4,10 @@
 #include "keyboard.h"
 #include <cstdio>
 
-static bool focused=true, ctrl=true;
+static bool focused=true, ctrl=true, shift=false;
 static int key;
 bool lu::gameFocused() { return focused; }
-bool lu::keyDown(int code) { return code==VK_CONTROL ? ctrl : code==key; }
+bool lu::keyDown(int code) { return code==VK_CONTROL ? ctrl : code==VK_SHIFT ? shift : code==key; }
 
 #define CHECK(expr) do { if (!(expr)) { std::puts(#expr); return 1; } } while (0)
 // Rank 3 Knight gear switches at 25 and 50 units. The client applies
@@ -108,6 +108,7 @@ int main() {
     CHECK(inspector.view.mode==RenderView::casters);
     defaults.samples=D3DMULTISAMPLE_2_SAMPLES;
     CHECK(defaults.active() && !defaults.needsReplay());
+    defaults.lighting.ssr.environment=true;
     defaults.lighting.ssr.enabled=defaults.lighting.lights.enabled=true;
     defaults.lighting.shadows.enabled=true;
     defaults.lighting.gtao.colorBleed=.75f;
@@ -122,6 +123,8 @@ int main() {
     tap('Y');
     tap(VK_F9);
     tap('R');
+    tap('E');
+    CHECK(controls.lighting.ssr.environment && controls.forScene(true).effects.ssr.environment);
     tap('L');
     CHECK(controls.view.mode==RenderView::normal && !controls.showEmission);
     CHECK(controls.lighting.ssr.enabled && controls.lighting.lights.enabled);
@@ -148,9 +151,23 @@ int main() {
     CHECK(!controls.lighting.ssr.enabled && defaults.lighting.ssr.enabled);
     tap('R');
     CHECK(controls.lighting.ssr.enabled);
+    tap('E');
+    CHECK(!controls.lighting.ssr.environment && controls.lighting.ssr.enabled);
+    shift=true;
+    tap('E');
+    const auto isolated=controls.forScene(false);
+    CHECK(isolated.view.mode==RenderView::environment && isolated.effects.ssr.environment);
+    CHECK(!isolated.effects.ssr.enabled && !isolated.effects.lights.enabled && !isolated.effects.shadows.enabled);
+    CHECK(controls.forScene(true).effects.ssr.environment && controls.forScene(true).view.mode==RenderView::environment);
+    tap('E');
+    shift=false;
+    CHECK(controls.view.mode==RenderView::normal && !controls.lighting.ssr.environment);
+    tap('E');
+    CHECK(controls.forScene(false).effects.ssr.environment);
     for (unsigned i=1;i<=6;++i) {
         tap('T');
         CHECK(controls.view.mode==RenderView::ssr && controls.view.index==i);
+        CHECK(!controls.forScene(false).effects.ssr.environment);
     }
     tap('T');
     CHECK(controls.view.mode==RenderView::normal);

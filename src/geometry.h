@@ -45,7 +45,7 @@ bool modelOrigin(IDirect3DDevice9*, int clip, float* xyz);
 
 // Fixed for a scene. Capture only the attributes needed by enabled passes.
 struct CaptureOptions {
-    bool rim=false, specular=false, reflections=false, lights=false, casters=false;
+    bool rim=false, specular=false, reflections=false, lights=false, casters=false, characterProbes=false;
 };
 
 // Cutouts and textured unlit receivers share the replay color sampler.

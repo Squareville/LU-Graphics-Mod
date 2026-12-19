@@ -68,6 +68,10 @@ static D3DMULTISAMPLE_TYPE readSettings(Settings& config) {
     }
     auto& ssr=config.lighting.ssr;
     ssr.enabled=enabled(L"SSR");
+    ssr.environment=enabled(L"PBR",false);
+    ssr.charactersOnly=option(L"PBR",L"CharactersOnly",1,0,1)!=0;
+    ssr.environmentStrength=.01f*option(L"PBR",L"Strength",50,0,200);
+    ssr.pbrPlastic=percent(L"PBR",L"Roughness",20);
     ssr.fullResolution=option(L"SSR",L"FullResolution",0,0,1)==1;
     ssr.strength=percent(L"SSR",L"Strength",50);
     ssr.grazing=percent(L"SSR",L"GrazingStrength",50);
@@ -127,7 +131,7 @@ static D3DMULTISAMPLE_TYPE readSettings(Settings& config) {
         return GetPrivateProfileIntW(L"ShadowCasters",name,1,casterPath)==1;
     };
     shadows.groups={caster(L"Characters"),caster(L"Smashables"),caster(L"Vehicles"),caster(L"Misc")};
-    if (shadows.enabled || config.debug.hotkeys || config.debug.view.mode==RenderView::casters) {
+    if ((ssr.environment && ssr.charactersOnly) || shadows.enabled || config.debug.hotkeys || config.debug.view.mode==RenderView::casters) {
         static Catalog catalog;
         try { catalog.load(casterPath); shadows.catalog=&catalog; }
         catch (const std::bad_alloc&) { shadows.catalog=nullptr; }

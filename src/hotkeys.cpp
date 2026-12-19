@@ -28,6 +28,7 @@ SceneLighting Controls::forScene(bool frontend) const {
     if (!bleedEnabled && mode!=RenderView::colorBleed) effects.gtao.colorBleed=0;
     if (diagnostic(mode)) {
         effects.lights.enabled=mode==RenderView::lights;
+        effects.ssr.environment=mode==RenderView::environment;
         effects.ssr.enabled=mode==RenderView::ssr;
         effects.shadows.enabled=mode==RenderView::shadow ||
             (mode==RenderView::colorBleed && effects.shadows.enabled);
@@ -61,6 +62,15 @@ TraceAction Controls::update(const Settings& defaults) {
             showEmission=false;
             view.cycle(RenderView::lights,ViewSelection::lightCount);
         }
+    }
+    if (defaults.lighting.ssr.environment && pressed('E')) {
+        if (keyDown(VK_SHIFT)) {
+            view={view.mode==RenderView::environment ? RenderView::normal : RenderView::environment};
+        } else {
+            lighting.ssr.environment=!lighting.ssr.environment;
+            view={};
+        }
+        showEmission=false;
     }
     if (defaults.lighting.ssr.enabled) {
         auto& ssr=lighting.ssr;

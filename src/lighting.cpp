@@ -11,7 +11,6 @@ HRESULT LightingFrame::resolveScene() const {
 void Lighting::releaseTargets() {
     targets={};
     shadow.releaseTargets();
-    gtao.releaseTargets();
     reflections.releaseTargets();
 }
 
@@ -62,13 +61,15 @@ HRESULT Lighting::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3
     idle_frames = 0;
     const bool skipAmbient = mode==RenderView::normals || mode==RenderView::shadow || mode==RenderView::skipGtao;
     const bool classify = mode==RenderView::casters;
-    const bool reflect=mode==RenderView::ssr || (settings.ssr.enabled &&
-        (settings.ssr.strength>0 || settings.ssr.grazing>0) &&
+    const auto& ssr=settings.ssr;
+    const bool trace=ssr.enabled && (ssr.strength>0 || ssr.grazing>0);
+    const bool reflect=mode==RenderView::ssr || mode==RenderView::environment ||
+        ((trace || ssr.environment) &&
         std::any_of(states.begin(),states.end(),[](auto& s){return s.reflection>0;}));
     const bool highlightOnly=mode==RenderView::specular || (mode==RenderView::skipGtao && !settings.shadows.enabled && !reflect && !settings.lights.enabled);
     LightingFrame frame{d,color,depth,geometry,targets,settings,selection};
     const bool coverageOnly=skipAmbient && !reflect;
-    const bool runGtao=!skipAmbient && mode!=RenderView::ssr;
+    const bool runGtao=!skipAmbient && mode!=RenderView::ssr && mode!=RenderView::environment;
     HRESULT hr;
     if (!highlightOnly) {
         if (FAILED(hr=surfaces.prepare(frame,classify,coverageOnly))) return hr;
@@ -108,7 +109,7 @@ HRESULT Lighting::render(IDirect3DDevice9* d, IDirect3DSurface9* color, IDirect3
     };
     try { hr = run(); } catch (const std::bad_alloc&) { hr = E_OUTOFMEMORY; }
     api->SetRenderTarget(d,1,nullptr);
-    for (DWORD i=0;i<(reflect ? 3u+ReflectionPass::hierarchyLevels : 4u);++i) api->SetTexture(d,i,nullptr);
+    for (DWORD i=0;i<(ssr.environment ? 10u : reflect ? 3u+ReflectionPass::hierarchyLevels : 4u);++i) api->SetTexture(d,i,nullptr);
     api->SetDepthStencilSurface(d,nullptr);
     for (auto restored : {api->SetRenderTarget(d,0,color),api->SetDepthStencilSurface(d,depth),
                           block->lpVtbl->Apply(block),api->SetViewport(d,&vp)})

@@ -1,5 +1,7 @@
 #include "lighting_passes.h"
+#include "probe_cube.h"
 #include <bcrypt.h>
+#include <algorithm>
 #include <cstring>
 
 namespace lu {
@@ -15,6 +17,7 @@ namespace {
 #include "ReduceDepth.h"
 #include "TraceRays.h"
 #include "ComposeReflection.h"
+#include "EnvironmentSpecular.h"
 
 bool ensure(IDirect3DDevice9* d,const BYTE* code,Com<IDirect3DPixelShader9>& shader) {
     return shader || SUCCEEDED(create_pixel_shader(d,reinterpret_cast<const DWORD*>(code),shader));
@@ -84,8 +87,6 @@ HRESULT ReflectionPass::render(const LightingFrame& frame) {
     const auto& height=geometry.height;
     const auto& cfg=effects.ssr;
     auto* api=d->lpVtbl;
-    if (!ensure(d,ReduceDepth,reduceDepth) || !ensure(d,TraceRays,traceRays) ||
-        !ensure(d,BlurReflection,blurReflection) || !ensure(d,ComposeReflection,composeReflection)) return E_FAIL;
     // The AO composite has consumed raw visibility. Reuse that RGBA8 target.
     for (DWORD slot=0;slot<4;++slot) api->SetTexture(d,slot,nullptr);
     if (FAILED(api->SetDepthStencilSurface(d,nullptr)) || FAILED(api->SetRenderTarget(d,0,t.raw.surface.get())) ||
@@ -107,7 +108,7 @@ HRESULT ReflectionPass::render(const LightingFrame& frame) {
         if (!ensure(d,programs[index],reflectionMasks[index])) return E_FAIL;
         s.shader=reflectionMasks[index].get();
         s.rim=Rim::none;
-        s.control[0]=m.metal==Metal::none ? cfg.plastic : m.metal==Metal::brushed4 ? cfg.brushed : cfg.polished;
+        s.control[0]=reflectionMaskAlpha(m.metal,s.group,cfg);
         s.control[2]=s.reflection;
         s.values[std::size(ReplayState::keys)-1]=D3DCMP_EQUAL;
         if (FAILED(api->SetRenderState(d,D3DRS_COLORWRITEENABLE,15)) ||
@@ -118,6 +119,10 @@ HRESULT ReflectionPass::render(const LightingFrame& frame) {
     });
     if (FAILED(hr)) return hr;
 
+    if (selection.mode!=RenderView::ssr && (!cfg.enabled || (!cfg.environment && !cfg.strength && !cfg.grazing)))
+        return environment(frame);
+    if (!ensure(d,ReduceDepth,reduceDepth) || !ensure(d,TraceRays,traceRays) ||
+        !ensure(d,BlurReflection,blurReflection) || !ensure(d,ComposeReflection,composeReflection)) return E_FAIL;
     // Take a fresh snapshot after GTAO, including bounce, before any SSR.
     if (FAILED(frame.resolveScene())) return E_FAIL;
     auto& hit=targets.reflections;
@@ -133,7 +138,7 @@ HRESULT ReflectionPass::render(const LightingFrame& frame) {
     auto first=[&](UINT extent) { return cfg.fullResolution || extent%2 ? 0.f : 1.f; };
     float params[]{1/projection._11,1/projection._22,-projection._43/projection._33,cfg.distance,
         1.f/width,1.f/height,1.f/hit.width,1.f/hit.height,cfg.strength,float(16<<cfg.quality),float(selection.index),0,
-        stride,stride,first(width),first(height)};
+        stride,stride,first(width),first(height),cfg.plastic,cfg.polished,cfg.brushed,0};
     // 2x2 through 128x128 cells in native pixels, even at half trace resolution.
     // Separate targets keep the last row and column at odd dimensions.
     IDirect3DTexture9* scene[1+std::tuple_size_v<decltype(targets.hierarchy)>]{t.scene.texture.get()};
@@ -162,9 +167,60 @@ HRESULT ReflectionPass::render(const LightingFrame& frame) {
             blurReflection.get(),t.linear.texture.get(),D3DTEXF_POINT,params,t.raw.texture.get(),false,source,true)))
             return hr;
     }
+    if (cfg.environment && !selection.index) return environment(frame,params);
     params[11]=cfg.grazing;
     IDirect3DTexture9* inputs[]{hit.texture.get(),distance.texture.get(),t.depth.texture.get()};
-    return draw_pixel_pass(d,color,width,height,composeReflection.get(),t.linear.texture.get(),D3DTEXF_POINT,
+    hr=draw_pixel_pass(d,color,width,height,composeReflection.get(),t.linear.texture.get(),D3DTEXF_POINT,
         params,t.raw.texture.get(),true,inputs,false,nullptr,depth,selection.index!=0,true);
+    return hr;
+}
+
+bool ReflectionPass::prepareEnvironment(IDirect3DDevice9* d) {
+    return probe::cache.current && ensure(d,EnvironmentSpecular,environmentShader);
+}
+
+HRESULT ReflectionPass::environment(const LightingFrame& frame,const float* trace) {
+    auto& [d,color,depth,geometry,t,effects,selection]=frame;
+    if (!effects.ssr.environment || !prepareEnvironment(d)) return S_OK;
+    bool isolated=selection.mode==RenderView::environment;
+    if (!trace && !isolated && FAILED(frame.resolveScene())) return E_FAIL;
+    auto* ao=selection.mode==RenderView::normal && effects.gtao.enabled ? t.visibility.texture.get() : nullptr;
+    IDirect3DTexture9* sources[]{ao,t.scene.texture.get()};
+    for (DWORD i=0;i<std::size(sources);++i) {
+        DWORD slot=i+7;
+        if (FAILED(d->lpVtbl->SetTexture(d,slot,reinterpret_cast<IDirect3DBaseTexture9*>(sources[i])))) return E_FAIL;
+        for (auto key:{D3DSAMP_MINFILTER,D3DSAMP_MAGFILTER,D3DSAMP_MIPFILTER,D3DSAMP_SRGBTEXTURE})
+            if (FAILED(d->lpVtbl->SetSamplerState(d,slot,key,
+                key==D3DSAMP_MINFILTER || key==D3DSAMP_MAGFILTER ? D3DTEXF_POINT : 0))) return E_FAIL;
+    }
+    auto api=d->lpVtbl;
+    if (FAILED(bindBrdf(d,brdf,6)) ||
+        FAILED(api->SetTexture(d,5,reinterpret_cast<IDirect3DBaseTexture9*>(probe::cache.current)))) return E_FAIL;
+    auto prior=probe::cache.previous;
+    if (FAILED(api->SetTexture(d,9,reinterpret_cast<IDirect3DBaseTexture9*>(prior ? prior : probe::cache.current)))) return E_FAIL;
+    for (DWORD sampler:{5u,9u}) {
+        for (auto key:{D3DSAMP_MINFILTER,D3DSAMP_MAGFILTER,D3DSAMP_MIPFILTER})
+            if (FAILED(api->SetSamplerState(d,sampler,key,D3DTEXF_LINEAR))) return E_FAIL;
+        for (auto key:{D3DSAMP_MAXMIPLEVEL,D3DSAMP_MIPMAPLODBIAS,D3DSAMP_SRGBTEXTURE})
+            if (FAILED(api->SetSamplerState(d,sampler,key,0))) return E_FAIL;
+    }
+    auto& v=geometry.view;
+    auto& p=geometry.projection;
+    auto w=geometry.width,h=geometry.height;
+    float params[]{1/p._11,1/p._22,0,float(probe::levels-1),1.f/w,1.f/h,0,0,
+        effects.ssr.environmentStrength,trace ? 1.f : 0.f,isolated ? 1.f : 0.f,
+        ao ? std::clamp(effects.gtao.strength,0.f,1.f) : 0.f,
+        0,0,0,0,
+        effects.ssr.plastic,effects.ssr.polished,effects.ssr.brushed,0,
+        v._11,v._21,v._31,effects.ssr.strength,v._12,v._22,v._32,prior ? probe::cache.blend : 1.f,
+        v._13,v._23,v._33,effects.ssr.grazing};
+    if (trace) {
+        std::copy_n(trace+6,2,params+6);
+        std::copy_n(trace+12,4,params+12);
+    }
+    IDirect3DTexture9* inputs[]{trace ? targets.reflections.texture.get() : nullptr,
+        trace ? targets.hitDistance.texture.get() : nullptr,t.depth.texture.get()};
+    return draw_pixel_pass(d,color,w,h,environmentShader.get(),t.linear.texture.get(),D3DTEXF_POINT,
+        params,t.raw.texture.get(),true,inputs,false,nullptr,depth,selection.mode==RenderView::environment,true);
 }
 } // namespace lu

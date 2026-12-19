@@ -1,6 +1,6 @@
 # CPack runs this on the staged tree before writing the ZIP.
 set(expected install.txt d3d9.dll)
-foreach(file IN ITEMS LICENSE lugraphics.dll graphics.ini lights.ini shadowcasters.ini
+foreach(file IN ITEMS LICENSE lugraphics.dll graphics.ini lights.ini probes.ini shadowcasters.ini
         ${CPACK_LIGHT_PRESETS} data/objects.tsv data/emitters.tsv third_party/ltc/LICENSE third_party/ltc/source.txt
         third_party/lucurate-sdk/LICENSE third_party/stlport/LICENSE)
     list(APPEND expected "mods/lugraphics/${file}")

@@ -9,7 +9,7 @@ bool stockMinifigGloss(IDirect3DBaseTexture9* texture);
 // Full-resolution surfaces shared by multiple passes. GTAO finishes reading
 // raw visibility before SSR reuses the same RGBA8 target for material masks.
 struct LightingTargets {
-    TextureTarget depth, coverage, linear, raw, rim, scene;
+    TextureTarget depth, coverage, linear, raw, rim, scene, visibility;
 };
 
 // Borrowed for one replay. Passes own their shaders and private textures.
@@ -63,8 +63,6 @@ struct LocalLightPass {
 };
 
 struct GtaoPass {
-    void releaseTargets() { visibility={}; }
-    TextureTarget visibility;
     Com<IDirect3DPixelShader9> normals, horizons, denoise, compose;
     Com<IDirect3DPixelShader9> bounce, filterBounce, surfaceBounce;
     HRESULT prepare(const LightingFrame&);
@@ -72,7 +70,20 @@ struct GtaoPass {
     HRESULT render(const LightingFrame&,bool mrt,bool useBounce);
 };
 
+inline float reflectionMaskAlpha(Metal metal,Group group,const ReflectionSettings& s) {
+    // Reserve 101..103 between plastic and metal for standard SSR in a mixed frame.
+    if (s.environment && s.charactersOnly && group!=Group::characters)
+        return (metal==Metal::none ? 101.f : metal==Metal::brushed4 ? 103.f : 102.f)/255.f;
+    float rough=metal==Metal::none ? (s.environment ? s.pbrPlastic : s.plastic) : metal==Metal::brushed4 ? s.brushed : s.polished;
+    return (rough*100.f+(metal==Metal::none ? 0.f : 128.f))/255.f;
+}
+HRESULT bindBrdf(IDirect3DDevice9*,Com<IDirect3DTexture9>&,DWORD);
+
 struct ReflectionPass {
+    bool prepareEnvironment(IDirect3DDevice9*);
+    Com<IDirect3DTexture9> brdf;
+    Com<IDirect3DPixelShader9> environmentShader;
+    HRESULT environment(const LightingFrame&,const float* trace=nullptr);
     void releaseTargets() { targets={}; }
     static constexpr size_t hierarchyLevels=7;
     struct Targets {

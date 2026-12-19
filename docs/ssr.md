@@ -4,7 +4,59 @@
 
 [Debug views](diagnostics.md#screen-space-reflections) · [graphics.ini](../graphics.ini)
 
-Set Enabled=0 in [SSR] and restart to disable reflections.
+Set Enabled=0 in [SSR] and restart to disable screen tracing.
+
+## Experimental PBR
+
+Enable [PBR] in graphics.ini. Each authored probe captures six faces on first use.
+The front end waits one second after rendering starts to let the scene load.
+Probes stay in memory until the world changes.
+LU's environment transition clock controls the blend between cached probes.
+Missing or invalid positions skip capture. Standard SSR remains available
+until a complete probe is ready. An explicit Position=0,0,0 is valid.
+
+CharactersOnly=1 limits probe reflections to recognized characters and equipment.
+Character creation hair includes the standard styles and numbered client variants.
+Styles sharing a loose brick signature also require the hair shader pair.
+Live object ownership takes precedence.
+
+> "add all character creation hairstyles to our character mesh classification system" - 2026-12-18
+
+Scenery keeps standard SSR. Set CharactersOnly=0 for all reflective surfaces.
+
+> "implement CharactersOnly for environment reflections" - 2026-12-18
+
+Set world-space positions in [probes.ini](../probes.ini). Use [FrontEnd] for
+the login and character screens, or the world ID followed by a dot and LU's
+environment name. Use just the world ID for an unnamed environment.
+A scene section such as [1200.Scene11] takes priority over its group when
+LU enters that scene. This lets Lup Gate and Pet Cove Launch share the
+Red Blocks sky while using separate reflection probes.
+
+> "disable probe reflections for unauthored environments. SSR should still work in those cases." - 2026-12-18
+
+> "SSR taking precedence, environment reflections being the raymiss fallback" - 2026-12-18
+
+LU draws the original directional highlight, reflection map and colored rim.
+Point and spot lights use Blinn-Phong and area lights use the original LTC
+response. Ambient specular remains a separate effect.
+
+Probe brightness stays at 100% above the horizon and falls smoothly to zero
+20 degrees below it. This scales linear light before
+GGX filtering. Diagnostic BMPs retain the raw capture.
+
+GGX applies only to the added reflections. SSR hit confidence blends screen
+radiance with the environment probe before the integrated BRDF.
+GTAO attenuates indirect specular according to roughness and viewing angle.
+The client supplies an LDR scene, so the composite uses an approximate gamma of two. Native diffuse
+lighting, decals, emission and fog still come from LU.
+
+[PBR] Strength defaults to 50% for the probe contribution, and Roughness
+defaults to 20% for plastic. Metals retain their [SSR] settings. With SSR
+disabled, the probe adds to LU's original reflections. The two SSR strength
+controls and plastic roughness below apply to the standard path.
+
+## Standard SSR
 
 | Setting | Default | Meaning |
 | --- | ---: | --- |
@@ -96,7 +148,7 @@ half-resolution tracing and 40% plastic roughness.
 
 ## Compositing
 
-SSR blends the shaded scene (including LU's cubemap) toward reflected color.
+Standard SSR blends the shaded scene (including LU's cubemap) toward reflected color.
 The blend weight combines Fresnel strength, material weight, fog visibility
 and hit confidence. Dark reflections can darken bright receivers. A miss
 preserves the underlying sample. SSR view 5 isolates weighted reflected color
