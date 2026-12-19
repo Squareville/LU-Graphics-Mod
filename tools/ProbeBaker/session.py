@@ -73,17 +73,15 @@ def sockets():
             yield host,int(port),int(cols[-1])
 
 
-def drive(job, run, trace, keys, route, *, settled=None, failed=None, start_seq=0):
+def drive(job, run, trace, keys, route, *, settled=None, failed=None, start_seq=0, warmup=None):
     seq = start_seq
-    lighting = Lighting(keys)
     def log(message):
         print(message,flush=True)
         with (run/'travel.log').open('a') as file: print(message,file=file)
     failures = []
     for key in route:
         retries = 0
-        lighting.reset()
-        lighting.latest = None
+        lighting = Lighting(keys)
         world = int(key.split('.')[0])
         xyz = staging(key,keys[key])
         phase = 'login'
@@ -122,6 +120,7 @@ def drive(job, run, trace, keys, route, *, settled=None, failed=None, start_seq=
             if phase=='login' or (phase=='transfer' and ready.world==world):
                 seq += 1
                 phase = 'transfer' if ready.world!=world else 'teleport'
+                if phase=='transfer': lighting=Lighting(keys,transferred=True)
                 log(f'{seq} {phase} from {ready.world}/{ready.instance} to {key} {xyz}')
                 ready.request(run,seq,world,xyz)
                 deadline = time.monotonic()+(120 if phase=='transfer' else 35)
@@ -151,6 +150,7 @@ def drive(job, run, trace, keys, route, *, settled=None, failed=None, start_seq=
                     previous = lighting.latest
             if stable:
                 log(f'Settled {key} at {ready.xyz} scene {lighting.latest[1]}')
+                if warmup and lighting.transferred: warmup(key,lighting.latest[1],ready)
                 if settled: settled(key,lighting.latest[1],ready)
                 break
     if failures:

@@ -90,7 +90,7 @@ class Jobs(unittest.TestCase):
             job=Mock()
             jobs.append(job)
             return job
-        def drive(job,run,trace,keys,route,settled,failed):
+        def drive(job,run,trace,keys,route,settled,failed,warmup):
             if len(jobs)==1:
                 settled(route[0],1,None)
                 raise RuntimeError('simulated exit')

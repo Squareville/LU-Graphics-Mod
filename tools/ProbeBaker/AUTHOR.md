@@ -12,6 +12,8 @@ Choose **Bake selected** for one section. **Bake world / all** uses the world dr
 
 ## Command line
 
+After a world transfer the first camera sweep warms up the scene and is discarded. LU can still be rendering the loading tunnel after the environment reports idle. Inspect the finished images before export. A successful readback verifies camera direction and file structure. It cannot tell whether the chosen position has a good view.
+
 Run from the extracted folder in PowerShell. Quote paths and section names containing spaces.
 
 ~~~powershell

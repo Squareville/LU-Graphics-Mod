@@ -81,6 +81,7 @@ class TravelTests(unittest.TestCase):
             (1100,3,2,5000,'SEN_Camp'),  # arrival, drain old events
             (1100,3,2,5500,'SEN_Camp'),
             (1100,3,2,7500,'SEN_Camp'),
+            (1100,3,2,15500,'SEN_Camp'), # zero mask during the loading tunnel
         ])
         class FakeJob:
             def check(self):
@@ -93,9 +94,12 @@ class TravelTests(unittest.TestCase):
                     print(event(ms,12,group).replace(',1200,',f',{world},'),file=trace)
 
         key = '1100.SEN_Camp'
+        calls=[]
         with patch.object(runner.time,'sleep'), redirect_stdout(io.StringIO()):
-            runner.drive(FakeJob(),run,Trace(run/'events'),{key:(1,2,3)},[key])
-        self.assertEqual(commands,[(1,1200,2)]*2+[(2,1100,3)]*4)
+            runner.drive(FakeJob(),run,Trace(run/'events'),{key:(1,2,3)},[key],
+                         warmup=lambda *args:calls.append('warmup'),settled=lambda *args:calls.append('save'))
+        self.assertEqual(calls,['warmup','save'])
+        self.assertEqual(commands,[(1,1200,2)]*2+[(2,1100,3)]*5)
         self.assertIn('Settled '+key,(run/'travel.log').read_text())
 
     def test_confirm_arrival_before_spawn_pad_settling(self):

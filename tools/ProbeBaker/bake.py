@@ -120,10 +120,17 @@ def run_job(args):
             pending.remove(key)
             publish(output/'failures.json',failures)
             print('Failed',key,why,flush=True)
-        def settled(key,scene,ready):
+        def sweep(key,scene,ready):
             nonlocal sequence
             sequence+=1
-            prefix=capture(job,run,trace,keys,key,scene,ready,sequence)
+            return capture(job,run,trace,keys,key,scene,ready,sequence)
+        def warmup(key,scene,ready):
+            # The loading tunnel can finish partway through the first sweep
+            # even with a matching idle environment. Never publish that sweep.
+            prefix=sweep(key,scene,ready)
+            for f in pack.FACES: Path(f'{prefix}-{f}.bmp').unlink(missing_ok=True)
+        def settled(key,scene,ready):
+            prefix=sweep(key,scene,ready)
             try:
                 digest=pack.encode(workspace.PAYLOAD/'ProbeEncode.exe',prefix,output,key)
             except (ValueError,subprocess.SubprocessError) as exc:
@@ -139,7 +146,7 @@ def run_job(args):
             print('Saved',key,len(route)-len(pending),'of',len(route),flush=True)
         try:
             trace=workspace.launch(job,work,run,pending)
-            runner.drive(job,run,trace,keys,pending.copy(),settled=settled,failed=failed)
+            runner.drive(job,run,trace,keys,pending.copy(),settled=settled,failed=failed,warmup=warmup)
         except (TimeoutError,RuntimeError) as exc:
             if not pending: raise
             key=pending[0]

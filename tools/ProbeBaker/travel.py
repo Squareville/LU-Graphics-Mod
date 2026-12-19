@@ -59,8 +59,10 @@ class Ready:
 
 class Lighting:
     """Consume complete environment events in order, including transient changes."""
-    def __init__(self, keys):
+    def __init__(self, keys, *, transferred=False):
         self.keys = keys
+        self.transferred=transferred
+        self.first=None
         self.reset()
         self.latest = None
 
@@ -77,11 +79,15 @@ class Lighting:
         actual = f'{world}.{cols[5]}' if cols[5] else str(world)
         if override in self.keys: actual = override
         self.latest = (actual, scene, mask)
+        # A transfer can report no animated channels during the warp effect.
+        # Allow LU's full transition interval once after a world transfer.
+        if self.transferred and actual==expected and self.first is None:
+            self.first=ms
         if actual!=expected or mask or scene<0 or cols[1]!='tick':
             self.reset()
             return False
         if self.since is None: self.since = ms
-        return ms-self.since>=2000
+        return ms-self.since>=2000 and (not self.transferred or ms-self.first>=float(cols[6])*1000)
 
 
 class Trace:
