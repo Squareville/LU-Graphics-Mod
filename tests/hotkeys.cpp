@@ -70,12 +70,29 @@ static int testGameplayCamera() {
     CHECK(std::abs(step(15,0)-1.5f)<.0001f);
     CHECK(slide.advance(zoom,0,.15f,.5f,0)==0 && slide.phase==0);
     using P=fov::Point;
-    auto clear=[](P,P,P&){return false;};
-    auto wall=[](P,P,P& hit){hit={.75f,1,0};return true;};
-    CHECK(fov::shifted({0,1,0},{1,0,0},1.5f,.25f,wall).x==.5f);
-    CHECK(fov::shifted({0,1,0},{1,0,0},1.5f,1,wall).x==0);
-    CHECK(fov::shifted({0,1,0},{0,0,-1},1.5f,.25f,clear).z==-1.5f);
-    CHECK(fov::shifted({0,1,0},{1,0,0},-1.5f,.25f,clear).x==-1.5f);
+    fov::ShoulderFrame frame;
+    P anchor{10,1,20}, previous{9,1,18}, focus{};
+    for (float offset : {2.f,-2.f,1.f,0.f}) {
+        frame.begin(anchor,previous,{3,0,4},offset);
+        CHECK(std::abs(anchor.x-(10+.6f*offset))<.00001f);
+        CHECK(std::abs(anchor.z-(20+.8f*offset))<.00001f);
+        CHECK(std::abs((anchor.x-previous.x)-1)<.00001f);
+        CHECK(std::abs((anchor.z-previous.z)-2)<.00001f);
+        // Mirror the gameplay update's focus and end-of-frame history copies.
+        focus=previous=anchor;
+        focus.y+=3;
+        frame.finish(anchor,previous,focus);
+        CHECK(anchor.x==10 && anchor.z==20 && previous.x==10 && previous.z==20);
+        CHECK(focus.x==10 && focus.y==4 && focus.z==20);
+        previous={9,1,18};
+    }
+    frame.begin(anchor,previous,{0,1,0},2);
+    CHECK(!frame.shifted && previous.x==9);
+    previous=anchor;
+    frame.begin(anchor,previous,{0,0,-1},2);
+    CHECK(anchor.z==18 && previous.z==18);
+    frame.finish(anchor,previous,focus);
+    CHECK(previous.z==20);
     float smooth=28;
     for (int i=0;i<1000;++i) fov::compensated(zoom,smooth,view.scale,[]{});
     CHECK(zoom.target==28 && smooth==28);

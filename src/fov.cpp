@@ -11,20 +11,24 @@ namespace {
 struct Camera {
     std::byte prefix[0xf0];
     float right;
-    std::byte vertical[8];
-    float nearClip;
-    std::byte gap[0x13c-0x100];
+    std::byte gap[0x13c-0xf4];
     float horizontal,current,normal,aspect;
-    std::byte padding[0x1c0-0x14c];
+    std::byte padding[0x188-0x14c];
+    unsigned targetLow,targetHigh;
+    Point anchor;
+    std::byte axes[0x1c0-0x19c];
     Point rightAxis;
     std::byte reserved[0x1d8-0x1cc];
     Zoom zoom;
-    std::byte middle[0x290-0x1e4];
+    std::byte middle[0x268-0x1e4];
+    Point previous;
+    std::byte history[0x290-0x274];
     Point focus;
     std::byte tail[0x338-0x29c];
     float smooth;
 };
-static_assert(offsetof(Camera,nearClip)==0xfc);
+static_assert(offsetof(Camera,anchor)==0x190);
+static_assert(offsetof(Camera,previous)==0x268);
 static_assert(offsetof(Camera,horizontal)==0x13c);
 static_assert(offsetof(Camera,rightAxis)==0x1c0);
 static_assert(offsetof(Camera,zoom)==0x1d8);
@@ -38,24 +42,21 @@ Rebuild rebuild=nullptr;
 // startupSettings is immutable and lives for the process lifetime.
 std::atomic<const Settings*> active{nullptr};
 
-using Orient=void (__fastcall*)(Camera*,void*,Point*,const Point*);
-using Trace=void (__fastcall*)(Camera*,void*,const Point*,const Point*,Point*,bool*,bool*,unsigned);
-Orient orient=nullptr;
-Trace trace=nullptr;
-thread_local float lateral=0;
+using Refresh=void (__fastcall*)(Camera*,void*);
+Refresh refresh=nullptr;
+struct GameplayFrame {
+    Camera* camera;
+    float lateral;
+    ShoulderFrame shoulder{};
+};
+thread_local GameplayFrame* currentFrame=nullptr;
 
-void __fastcall shoulderView(Camera* c,void*,Point* eye,const Point* focus) {
-    orient(c,nullptr,eye,focus);
-    // Only the gameplay update passes this focus and a writable local eye.
-    if (focus!=&c->focus || c->current!=c->normal) return;
-    const float distance=lateral;
-    if (!distance) return;
-    *eye=shifted(*eye,c->rightAxis,distance,c->nearClip,[&](Point start,Point end,Point& hit) {
-        bool blocked=false,soft=false;
-        // Same collision mask as the native camera's backward probe.
-        trace(c,nullptr,&start,&end,&hit,&blocked,&soft,0x04104543);
-        return blocked;
-    });
+void __fastcall refreshTarget(Camera* c,void*) {
+    refresh(c,nullptr);
+    // Slot E0 runs before LU derives focus and performs its native probes.
+    auto* frame=currentFrame;
+    if (frame && frame->camera==c && (c->targetLow || c->targetHigh) && c->current==c->normal)
+        frame->shoulder.begin(c->anchor,c->previous,c->rightAxis,frame->lateral);
 }
 
 void __fastcall update(Camera* c,void*,float dt) {
@@ -69,13 +70,17 @@ void __fastcall update(Camera* c,void*,float dt) {
         slide={};
     }
     // Advance once per update, before compensation or wall collision changes distance.
+    GameplayFrame frame{c,0};
     if (settings && settings->usesShoulder() && c->current==c->normal)
-        lateral=slide.advance(c->zoom,settings->shoulderOffset,settings->shoulderThreshold,
-                              settings->shoulderTransition,dt);
+        frame.lateral=slide.advance(c->zoom,settings->shoulderOffset,settings->shoulderThreshold,
+                                    settings->shoulderTransition,dt);
     else slide={};
+    auto* outer=currentFrame;
+    currentFrame=frame.lateral ? &frame : nullptr;
     compensated(c->zoom,c->smooth,view.scale,[&]{ original(c,nullptr,dt); });
+    currentFrame=outer;
+    frame.shoulder.finish(c->anchor,c->previous,c->focus);
     if (settings) environment::cameraFocus(c->focus.x,c->focus.z,c->zoom.target);
-    lateral=0;
 
     // Only rebuild when the projection changes. Leave the game's stored
     // FOV intact, including its shared FOV cache and scripted camera changes.
@@ -104,8 +109,7 @@ void configure(const Settings* settings) {
         static const bool installed=[] {
             auto base=clientBase();
             if (!base) return false;
-            trace=reinterpret_cast<Trace>(base+0x73a410);
-            return replaceSlot(base,0x11c1b94,0x73b610,orient,&shoulderView);
+            return replaceSlot(base,0x11c1bb8,0x738ed0,refresh,&refreshTarget);
         }();
         if (!installed && !settings->fovDegrees) {
             active.store(nullptr);

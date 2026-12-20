@@ -47,20 +47,36 @@ struct ShoulderTransition {
     }
 };
 
-template<class Trace>
-Point shifted(Point eye,Point right,float distance,float nearClip,Trace trace) {
-    const float length=std::hypot(right.x,right.z);
-    if (!distance || !(length>0 && nearClip>0)) return eye;
-    const float dx=right.x/length, dz=right.z/length;
-    const float reach=distance+std::copysign(nearClip,distance);
-    Point hit{};
-    if (trace(eye,Point{eye.x+dx*reach,eye.y,eye.z+dz*reach},hit)) {
-        const float along=(hit.x-eye.x)*dx+(hit.z-eye.z)*dz;
-        const float clearance=std::copysign(1.f,distance)*along-nearClip;
-        distance=std::copysign(std::clamp(clearance,0.f,std::abs(distance)),distance);
+// LU copies the refreshed anchor to focus, traces from the anchor plus height,
+// then saves the anchor as history. Translate both samples so the movement
+// detector sees player motion only, even during a slide or a camera turn.
+struct ShoulderFrame {
+    Point player{};
+    bool shifted=false;
+
+    void begin(Point& anchor,Point& previous,Point right,float distance) {
+        if (shifted || !distance) return;
+        const float length=std::hypot(right.x,right.z);
+        if (!(length>0) || !std::isfinite(length)) return;
+        player=anchor;
+        const float dx=right.x/length*distance, dz=right.z/length*distance;
+        anchor.x+=dx;
+        anchor.z+=dz;
+        previous.x+=dx;
+        previous.z+=dz;
+        shifted=true;
     }
-    return {eye.x+dx*distance,eye.y,eye.z+dz*distance};
-}
+
+    void finish(Point& anchor,Point& previous,Point& focus) {
+        if (!shifted) return;
+        // Preserve the native eye and focus height. Restore exact coordinates
+        // for the next frame and for the environment selector.
+        previous=anchor=player;
+        focus.x=player.x;
+        focus.z=player.z;
+        shifted=false;
+    }
+};
 
 template<class Update>
 void compensated(Zoom& zoom,float& smooth,float scale,Update update) {

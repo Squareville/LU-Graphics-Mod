@@ -61,8 +61,14 @@ The optional `[ShoulderCamera]` section defaults to `Enabled=0`. When enabled,
 crossing `Threshold` (15% from closest zoom) triggers a slide to or from
 `Offset` (2 world units right). Negative offsets move left. `Transition`
 defaults to 0.65 seconds. Zero switches instantly. Reversals retrace the
-easing curve. Only requested zoom triggers the slide. LU's camera collision
-query limits lateral movement without changing the camera's orientation.
+easing curve. Only requested zoom triggers the slide. The shoulder offset shifts
+the gameplay camera's target before LU computes focus and checks collision.
+The previous target receives the same offset so that sliding or turning does
+not count as player movement. LU resolves the eye position and recovery.
+Afterward the mod restores the player coordinates for the next update and
+for environment selection.
+
+> "It really should have behavioral parity with the vanilla camera" - 2026-12-20
 
 ## Mesh LOD distance
 
