@@ -10,6 +10,10 @@ Choose **Bake selected** for one section. **Bake world / all** uses the world dr
 
 **Export world / all** checks the selected scope as a set and writes a ZIP. Close the player client before merging that ZIP into the game folder. Back up any existing overrides first. Local files in mods/LUGraphics/probes/local override individual baseline files in mods/LUGraphics/probes. Add custom section entries to the player's probes.ini when needed. Keep manifests, failure reports and raw images outside the game.
 
+## Probe strength
+
+On 19 December 2026 Hollis requested “turn all of nexus tower down to half strength”. Every Nexus Tower section uses `Strength=0.5` in probes.ini. This optional bake multiplier defaults to 1.0. Zero produces a black probe. Values above 1 can clip bright colors. Changing the value requires a new bake and export. It multiplies the global graphics.ini setting and leaves SSR hits unchanged.
+
 ## Command line
 
 After a world transfer the first camera sweep warms up the scene and is discarded. LU can still be rendering the loading tunnel after the environment reports idle. Inspect the finished images before export. A successful readback verifies camera direction and file structure. It cannot tell whether the chosen position has a good view.

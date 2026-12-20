@@ -2,7 +2,7 @@
 import argparse, configparser, json, os, shutil, subprocess, sys, tempfile, time, zipfile
 from pathlib import Path
 import pack, session as runner, workspace
-from travel import Ready, Lighting, positions
+from travel import Ready, Lighting, positions, read_probes
 
 def heartbeat(path):
     deadline=time.monotonic()+2
@@ -44,7 +44,8 @@ def publish(path,obj):
     tmp.write_text(json.dumps(obj,indent=2,sort_keys=True)+'\n',encoding='utf-8')
     tmp.replace(path)
 
-def reusable(output,key,record,source,lens):
+def reusable(output,key,record,source,lens,strength=1.0):
+    if record.get('strength',1.0)!=strength: return False
     if record.get('source')!=source or record.get('position')!=list(lens) or record.get('format')!=pack.FORMAT:
         return False
     try: return pack.validate((output/pack.filename(key)).read_bytes())==record.get('sha256')
@@ -60,7 +61,7 @@ def select(keys,world=None,probe=None):
         if not key.isascii() or len(key)>95: raise ValueError('Unsupported section '+key)
     return result
 
-def export(output,target,keys,route):
+def export(output,target,keys,route,strengths=None):
     if target.suffix.lower()!='.zip': raise ValueError('Choose a .zip filename')
     records=json.loads((output/'manifest.json').read_text(encoding='utf-8'))
     sources=set()
@@ -69,6 +70,8 @@ def export(output,target,keys,route):
         with zipfile.ZipFile(temp,'w',compression=zipfile.ZIP_DEFLATED) as archive:
             for key in route:
                 record=records.get(key,{})
+                if record.get('strength',1.0)!=(strengths or {}).get(key,1.0):
+                    raise ValueError('Rebake after changing strength for '+key)
                 if not record.get('source') or record.get('position')!=list(keys[key]) or record.get('format')!=pack.FORMAT:
                     raise ValueError('Missing or outdated bake for '+key)
                 sources.add(record['source'])
@@ -82,13 +85,13 @@ def export(output,target,keys,route):
 
 def run_job(args):
     ini=args.ini.resolve()
-    keys=positions(ini)
+    keys,strengths=read_probes(ini)
     route=select(keys,args.world,args.probe)
     if args.export:
-        export(args.output.resolve(),args.export.resolve(),keys,route)
+        export(args.output.resolve(),args.export.resolve(),keys,route,strengths)
         return 0
     if args.plan:
-        for key in route: print(key,*keys[key])
+        for key in route: print(key,*keys[key],'Strength='+str(strengths[key]))
         return 0
     if not args.client: raise ValueError('Select a client folder')
     source=args.client.resolve()
@@ -100,7 +103,7 @@ def run_job(args):
     output.mkdir(exist_ok=True,parents=True)
     path=output/'manifest.json'
     records=json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
-    pending=[key for key in route if args.force or not reusable(output,key,records.get(key,{}),tag,keys[key])]
+    pending=[key for key in route if args.force or not reusable(output,key,records.get(key,{}),tag,keys[key],strengths[key])]
     print(f'{len(route)-len(pending)} current, {len(pending)} pending',flush=True)
     if not pending: return 0
     if any(p in workspace.PORTS for _,p,_ in runner.sockets()): raise RuntimeError('Baker ports in use')
@@ -132,10 +135,10 @@ def run_job(args):
         def settled(key,scene,ready):
             prefix=sweep(key,scene,ready)
             try:
-                digest=pack.encode(workspace.PAYLOAD/'ProbeEncode.exe',prefix,output,key)
+                digest=pack.encode(workspace.PAYLOAD/'ProbeEncode.exe',prefix,output,key,strengths[key])
             except (ValueError,subprocess.SubprocessError) as exc:
                 raise RuntimeError('Encoding failed for '+key+' '+str(exc)) from exc
-            records[key]=dict(position=list(keys[key]),source=tag,sha256=digest,scene=scene,format=pack.FORMAT)
+            records[key]=dict(position=list(keys[key]),strength=strengths[key],source=tag,sha256=digest,scene=scene,format=pack.FORMAT)
             publish(path,records)
             if args.raw:
                 folder=output/'raw'/key

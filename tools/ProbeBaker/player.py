@@ -5,12 +5,12 @@ from pathlib import Path
 import os
 import tempfile
 from zipfile import ZipFile, ZIP_DEFLATED
-from travel import positions
+from travel import read_probes
 import pack
 
 
 def assemble(player,folder,target,ini,omit):
-    keys=positions(ini)
+    keys,strengths=read_probes(ini)
     records=json.loads((folder/'manifest.json').read_text(encoding='utf-8'))
     if omit-keys.keys(): raise ValueError('Unexpected omitted section')
     sources=set()
@@ -35,6 +35,7 @@ def assemble(player,folder,target,ini,omit):
                 if key in omit: continue
                 record=records.get(key,{})
                 if (record.get('format')!=pack.FORMAT or record.get('position')!=list(lens)
+                        or record.get('strength',1.0)!=strengths[key]
                         or not record.get('source')):
                     raise ValueError('Missing or outdated bake '+key)
                 name=pack.filename(key)

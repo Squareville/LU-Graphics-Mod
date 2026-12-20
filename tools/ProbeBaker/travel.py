@@ -17,10 +17,14 @@ def staging(key,lens):
 
 
 def positions(path):
+    return read_probes(path)[0]
+
+def read_probes(path):
     ini = configparser.ConfigParser(interpolation=None)
     with path.open(encoding='utf-8-sig') as file:
         ini.read_file(file)
     results = {}
+    strengths = {}
     for key in ini.sections():
         world, separator, label = key.partition('.')
         xyz = tuple(map(float,ini[key]['Position'].split(',')))
@@ -29,7 +33,11 @@ def positions(path):
                 or not all(math.isfinite(x) and abs(x)<4096 for x in xyz)):
             raise ValueError('Invalid probe '+key)
         results[key] = xyz
-    return results
+        strength=ini.getfloat(key,'Strength',fallback=1.0)
+        if not math.isfinite(strength) or strength<0:
+            raise ValueError('Invalid probe strength for '+key)
+        strengths[key]=strength
+    return results,strengths
 
 
 @dataclass(frozen=True)

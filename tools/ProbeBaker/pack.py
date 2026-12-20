@@ -34,12 +34,25 @@ def verify_raw(prefix):
         hashes.add(hashlib.sha256(data[54:]).digest())
     if len(hashes)==1: raise ValueError('All six faces are identical')
 
-def encode(exe,prefix,directory,section):
+def encode(exe,prefix,directory,section,strength=1.0):
     target=directory/filename(section)
     verify_raw(prefix)
     directory.mkdir(exist_ok=True,parents=True)
     with tempfile.TemporaryDirectory(dir=directory) as tmp:
         candidate=Path(tmp)/'candidate.dds'
+        if strength!=1.0:
+            # EnvironmentSpecular decodes RGB by squaring it. Scale linear
+            # radiance before GGX filtering and BC1 compression, leaving raw
+            # captures, alpha and the independent SSR path untouched.
+            gain=strength**0.5
+            lut=bytes(min(255,round(i*gain)) for i in range(256))
+            adjusted=Path(tmp)/'scaled'
+            for face in FACES:
+                bmp=bytearray(Path(f'{prefix}-{face}.bmp').read_bytes())
+                for channel in range(3):
+                    bmp[54+channel::4]=bmp[54+channel::4].translate(lut)
+                Path(f'{adjusted}-{face}.bmp').write_bytes(bmp)
+            prefix=adjusted
         subprocess.run([exe,prefix,candidate],check=True,timeout=60,
                        creationflags=subprocess.CREATE_NO_WINDOW)
         digest=validate(candidate.read_bytes())

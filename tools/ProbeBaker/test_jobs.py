@@ -11,6 +11,30 @@ import test_pack, player
 class Jobs(unittest.TestCase):
     setUp=test_pack.Pack.setUp
 
+    def test_baked_strength(self):
+        key='1900.Scene1'
+        ini=self.root/'test.ini'
+        ini.write_text('[1900]\nPosition=0,0,0\n[1900.Scene1]\nPosition=1,2,3\nStrength=0.5')
+        keys,strengths=travel.read_probes(ini)
+        self.assertEqual(strengths,{'1900':1.0,key:0.5})
+        original=(self.root/'cube-nz.bmp').read_bytes()
+        digest=pack.encode(test_pack.EXE,self.source,self.root,key,strengths[key])
+        data=(self.root/pack.filename(key)).read_bytes()
+        self.assertAlmostEqual((pack.decode(data,5)[-3]/200)**2,0.5,delta=0.04)
+        self.assertEqual(original,(self.root/'cube-nz.bmp').read_bytes())
+        record=dict(source='vanilla',format=pack.FORMAT,position=[1,2,3],sha256=digest,strength=0.5)
+        bake.publish(self.root/'manifest.json',{key:record})
+        self.assertTrue(bake.reusable(self.root,key,record,'vanilla',keys[key],0.5))
+        self.assertFalse(bake.reusable(self.root,key,record,'vanilla',keys[key],1))
+        bake.export(self.root,self.root/'ok.zip',keys,[key],strengths)
+        with self.assertRaises(ValueError): bake.export(self.root,self.root/'bad.zip',keys,[key],{key:1})
+        for bad in ('nan','inf','-1'):
+            ini.write_text('[1900]\nPosition=0,0,0\nStrength='+bad)
+            with self.assertRaises(ValueError): travel.read_probes(ini)
+        _,all_strengths=travel.read_probes(Path(__file__).resolve().parents[2]/'probes.ini')
+        for name,s in all_strengths.items():
+            self.assertEqual(s,0.5 if name.partition('.')[0]=='1900' else 1.0)
+
     def test_selection(self):
         keys=travel.positions(Path(__file__).resolve().parents[2]/'probes.ini')
         self.assertIn('1200.Group7 1',bake.select(keys,1200))
