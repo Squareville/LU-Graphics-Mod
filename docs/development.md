@@ -53,6 +53,24 @@ cpack --config build/CPackConfig.cmake -C Release -B build
 CPack checks the file list and rejects empty catalogs before writing `build/LU-Graphics-dev-win32.zip`.
 For a renderer-only build, leave `LU_SDK` empty and skip packaging.
 
+## Alpha 5 player package
+
+> "Yes enable PBR by default (still off in wonderland client repo)" - Hollis, 2026-12-20
+
+Keep the Wonderland repository's explicit opt-out separate from the public INI.
+Use a player build with `LU_PROBE_BAKER=OFF`. After testing and running CPack,
+point `$pack` at the reviewed bake folder or the extracted Alpha 5
+`mods/lugraphics/probes` directory. It must contain manifest.json and the DDS files.
+
+```powershell
+python tools/ProbeBaker/player.py build/LU-Graphics-dev-win32.zip $pack build/LU-Graphics-v0.1.0-alpha.5-win32.zip --omit 1204 --omit 1900 --omit 1900.Scene16 --omit 1900.Scene56
+```
+
+The [four held captures](../tools/ProbeBaker/VALIDATION.md) stay out of the player ZIP.
+Verify the 134-entry packaged manifest against SHA-256
+`52db59cbbbf5329ed670d38ca67a380e0ae32aa0a7cb06c69ccb99bae541adae`.
+Publish only the player ZIP and its checksum. Keep the baker and server private.
+
 ## MSAA probes
 
 ### Multisampled MRT compatibility

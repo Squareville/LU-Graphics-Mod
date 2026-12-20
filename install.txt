@@ -19,8 +19,9 @@ LUGraphics
 Launch the game. Press Ctrl+0 to compare with the original graphics.
 Settings are in mods/lugraphics/graphics.ini.
 
-For baked environment reflections set Enabled=1 under [PBR]. The default
-keeps these off. CharactersOnly, Strength and Roughness apply at runtime.
+Baked reflections are enabled by default for characters and equipment.
+To disable them, set Enabled=0 under [PBR]. Strength defaults to 50% and
+plastic Roughness to 20%. Set CharactersOnly=0 to include scenery.
 SSR hits take priority. Without a usable probe, SSR still works.
 
 Leave the baseline DDS files in mods/lugraphics/probes. Optional overrides

@@ -5,7 +5,11 @@ A graphics mod for the original 32-bit LEGO Universe client on Windows.
 [Releases](https://github.com/Squareville/LU-Graphics-Mod/releases) · [Installation](install.txt)
 
 4× MSAA, bloom, bokeh background blur, screen-space reflections, ambient specular
-and GTAO with color bleed are enabled by default. To enable optional effects, set
+and GTAO with color bleed are enabled by default. Alpha 5 also enables
+[baked reflections](docs/ssr.md) for characters and equipment. SSR hits
+take priority. Set `Enabled=0` under `[PBR]` to disable the probe fallback.
+
+To enable optional effects, set
 `Enabled=1` under `[Shadows]`, `[Vignette]`, `[ChromaticAberration]` or `[FilmGrain]`
 in `mods/lugraphics/graphics.ini`.
 

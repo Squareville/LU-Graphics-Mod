@@ -1,6 +1,6 @@
 # Local candidate contents
 
-On 19 December 2026 Hollis approved “Produce local release candidates and probe packs.” The two archives are for local review. No publication is authorized.
+On 19 December 2026 Hollis approved “Produce local release candidates and probe packs.” These December 19 candidates were for local review. The December 20 Alpha 5 release covers only the player package and checksum. The author tools and server remain private.
 
 The player archive contains the checked LU Graphics package, its notices, baseline DDS files and their manifest. It contains no server, client assets copied from disk, login helper, Python runtime or raw captures.
 

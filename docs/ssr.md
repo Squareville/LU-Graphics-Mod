@@ -6,14 +6,16 @@
 
 Set Enabled=0 in [SSR] and restart to disable screen tracing.
 
-## Experimental PBR
+## Baked environment reflections
 
-Enable [PBR] in graphics.ini. Each authored probe captures six faces on first use.
-The front end waits one second after rendering starts to let the scene load.
-Probes stay in memory until the world changes.
-LU's environment transition clock controls the blend between cached probes.
-Missing or invalid positions skip capture. Standard SSR remains available
-until a complete probe is ready. An explicit Position=0,0,0 is valid.
+Alpha 5 ships with `Enabled=1` under `[PBR]` in graphics.ini. Set it to 0
+to disable baked reflections independently of SSR. The player loads one of
+134 reviewed cubemaps by environment or scene. LU's transition clock
+controls blending between cached probes. The front end has no probe.
+
+A valid `mods/lugraphics/probes/local/<section>.dds` takes priority over
+`mods/lugraphics/probes/<section>.dds`. If neither is usable, standard SSR
+remains available. Restart the client after replacing files.
 
 CharactersOnly=1 limits probe reflections to recognized characters and equipment.
 Character creation hair includes the standard styles and numbered client variants.
@@ -26,9 +28,10 @@ Scenery keeps standard SSR. Set CharactersOnly=0 for all reflective surfaces.
 
 > "implement CharactersOnly for environment reflections" - 2026-12-18
 
-Set world-space positions in [probes.ini](../probes.ini). Use [FrontEnd] for
-the login and character screens, or the world ID followed by a dot and LU's
-environment name. Use just the world ID for an unnamed environment.
+[probes.ini](../probes.ini) lists the world ID and LU's environment name,
+or just the world ID for an unnamed environment. Position and Strength
+are bake inputs. Nexus Tower uses half strength in the baked data,
+in addition to the global runtime setting.
 A scene section such as [1200.Scene11] takes priority over its group when
 LU enters that scene. This lets Lup Gate and Pet Cove Launch share the
 Red Blocks sky while using separate reflection probes.

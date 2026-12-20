@@ -6,7 +6,7 @@ The vanilla bake produced 138 six-face cubemaps across 24 worlds and instances. 
 
 ## Files
 
-- **LU-Graphics-Player-RC.zip** contains the renderer, companion, settings, install guide and reviewed baseline. Back up the game folder before merging. Enable baked reflections with Enabled=1 under [PBR] in graphics.ini. The release default is off.
+- **LU-Graphics-Player-RC.zip** contains the renderer, companion, settings, install guide and reviewed baseline. Back up the game folder before merging. Enable baked reflections with Enabled=1 under [PBR] in graphics.ini. This local candidate defaulted to off. The Alpha 5 player package enables baked reflections by default.
 - **LU-Probe-Baker-Windows-RC.zip** contains the GUI, CLI, runtime, private server, author renderer and documentation. Extract separately from the game. Open LU Probe Baker.exe or run ProbeBaker.exe --all --plan.
 - **Vanilla-Probes.zip** contains the same 134 cubes in override layout. Skip it if using the player archive unless deliberately overriding an existing pack.
 - **Wonderland-Nimbus-Overrides.zip** contains seven Nimbus Station probes from the isolated Wonderland client.

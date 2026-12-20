@@ -20,10 +20,8 @@ With the game focused, press **Ctrl+0** (top row) to switch to vanilla rendering
 on the next frame. Press again to restore the current effects, runtime tweaks
 and debug view. No debug setting is required. The switch bypasses all mod rendering, including camera effects.
 It ends the draw trace, pauses probe updates and companion logging, and releases
-the renderer and MSAA targets. Captured cubemaps stay cached for reuse.
-Ctrl+E also pauses automatic capture when disabling probes. The isolated
-environment view can still request capture. The proxy stays loaded, leaves the INI
-unchanged and starts enabled again at launch.
+the renderer and MSAA targets. Loaded cubemaps stay cached for reuse.
+The proxy stays loaded and leaves the INI unchanged. The mod starts enabled again at launch.
 
 ## Inspect bloom sources
 
@@ -61,25 +59,13 @@ Ctrl+L toggles lighting. Ctrl+Y cycles the views below. Lights in debug.ini sele
 
 ## Screen-space reflections
 
-With [PBR] enabled, **Ctrl+9** recaptures the current environment using
-the latest position in probes.ini. Set CaptureFace=1 under [Logging] in
-debug.ini to save six BMPs in logs. Each successful capture replaces the
-same section's images, such as 1100.SEN_Camp-px.bmp or 1200.Scene11-ny.bmp.
-The last 12 successful captures also rotate through probe-history-0 to
-probe-history-11 in logs, shared across sections. Match slots to the current
-face log by cube timestamp. Each entry includes the trigger, camera axes,
-native transition, terrain scene at the authored position, pending object
-count, per-face draw counts, raw RGB hash, mean brightness (0-255) and black
-pixel count. LU-env CSV timestamps use the same millisecond clock.
-A value of -1 means unavailable. Loaded means the scene's pending queue
-is empty. Nearby geometry may still be missing.
+With `[PBR]` enabled at launch, **Ctrl+E** toggles baked reflections.
+**Ctrl+Shift+E** isolates the weighted probe contribution against black.
+Press it again to exit. SSR has its own controls.
 
-> "build the reflection probe diagnostics and try them in my Wonderland client" - 2026-12-19
-
-**Ctrl+E** toggles the full PBR path.
-**Ctrl+Shift+E** shows only the capture's weighted contribution against black.
-Press it again to return to the previous setting. Until a capture succeeds,
-the native cubemap remains active.
+Set `LogEnvironment=1` under `[Logging]` in debug.ini to record section
+changes in `logs/face-<pid>.log`. Look for `loaded` or `no cube`. The player
+loads DDS files automatically. Ctrl+9 is no longer needed.
 
 **Ctrl+R** toggles only SSR. **Ctrl+T** cycles through the six isolated views
 and back to normal. Ctrl+0 still bypasses the entire mod.
